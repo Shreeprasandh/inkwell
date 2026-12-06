@@ -9,7 +9,7 @@ import {
   useInkwellPrefs,
   type GameStatEntry,
 } from "@/lib/games/stats";
-import type { GameMeta, MatchConfig, MatchEndOutcome } from "@/lib/ai/types";
+import type { GameId, GameMeta, MatchConfig, MatchEndOutcome } from "@/lib/ai/types";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { AmbientAsciiField } from "@/components/AmbientAsciiField";
 import { MatchOutcomeBanner, type MatchOutcomeKind } from "@/components/MatchOutcomeBanner";
@@ -35,38 +35,87 @@ const FRAME_CONFIG: Record<
     corners: [string, string, string, string];
     badge: string;
     surfaceBg: string;
+    innerBorderStyle: "solid" | "dashed" | "double";
+    ruleGlyph: string;
   }
 > = {
   ARCADE: {
     corners: ["╔", "╗", "╚", "╝"],
     badge: "CRT CABINET",
     surfaceBg: "#06080d",
+    innerBorderStyle: "double",
+    ruleGlyph: "══",
   },
   BOARD: {
     corners: ["┏", "┓", "┗", "┛"],
     badge: "PARLOR INLAY",
     surfaceBg: "#08090c",
+    innerBorderStyle: "double",
+    ruleGlyph: "━━",
   },
   CARD: {
     corners: ["╭", "╮", "╰", "╯"],
     badge: "VELVET SALOON",
     surfaceBg: "#080d0b",
+    innerBorderStyle: "solid",
+    ruleGlyph: "──",
   },
   PAPER: {
     corners: ["+", "+", "+", "+"],
     badge: "INK LEDGER",
     surfaceBg: "#090a0e",
+    innerBorderStyle: "dashed",
+    ruleGlyph: "╌╌",
   },
   STRATEGY: {
     corners: ["┌", "┐", "└", "┘"],
     badge: "TACTICAL HUD",
     surfaceBg: "#070a0d",
+    innerBorderStyle: "solid",
+    ruleGlyph: "┼─",
   },
   MIND: {
     corners: ["◈", "◈", "◈", "◈"],
     badge: "LOGIC VAULT",
     surfaceBg: "#07080d",
+    innerBorderStyle: "solid",
+    ruleGlyph: "◈─",
   },
+};
+
+const GAME_CABINET_LABEL: Record<GameId, string> = {
+  chess: "64-SQUARE GRANDMASTER BOARD",
+  ludo: "FOUR-KINGDOM RACE TRACK",
+  "snakes-ladders": "100-TILE SERPENT ASCENT",
+  checkers: "DIAGONAL CROWN ARENA",
+  reversi: "OTHELLO DISC FLIP GRID",
+  gomoku: "FIVE-IN-A-ROW LATTICE",
+  mancala: "ANCESTRAL STONE PITS",
+  uno: "COLOR-MATCH ACTION DECK",
+  rummy: "13-CARD MELD TABLE",
+  ace: "HIGH-STAKES ACE DUEL",
+  bluff: "DECEPTION CARD PILE",
+  blackjack: "CASINO TWENTY-ONE FELT",
+  "liars-dice": "TAVERN CUP BLUFFS",
+  bingo: "75-BALL CALLER CAGE",
+  "dots-boxes": "CHALK TERRITORY LATTICE",
+  sos: "TRIAD STRIKE LEDGER",
+  hangman: "GALLOWS CIPHER SCRIBE",
+  wordcrack: "FIVE-LETTER CRYPTO GRID",
+  tictactoe: "3×3 CHALKBOARD DUEL",
+  connect4: "7×6 GRAVITY DROP RACK",
+  "ultimate-ttt": "NINE-SECTOR META ARENA",
+  battleship: "SONAR FLEET COMMAND",
+  minesweeper: "HAZARD DETONATION SWEEP",
+  arena: "DUELIST PLASMA FLOOR",
+  starfighter: "VECTOR DEEP-SPACE CABINET",
+  jumpman: "GIRDER PLATFORM RUNNER",
+  snake: "SERPENT ORCHARD WELL",
+  tetris: "TETROMINO DROP MATRIX",
+  breakout: "PRISM PADDLE DEFLECTOR",
+  game2048: "POWERS-OF-TWO SLIDE GRID",
+  sudoku: "9×9 CONSTRAINT VAULT",
+  "twenty-q": "BINARY DEDUCTION ORACLE",
 };
 
 function extractScoreFromStatus(statusLine: string): number | null {
@@ -419,12 +468,41 @@ export function GameShell({
 
         {/* Unique Category & Per-Game Stage Bezel */}
         <div
-          className="relative border p-2.5 sm:p-6 flex-1 flex items-center justify-center transition-colors duration-200"
+          className="relative border pt-7 pb-3.5 px-2.5 sm:pt-8 sm:pb-6 sm:px-6 flex-1 flex items-center justify-center transition-all duration-200 overflow-hidden"
           style={{
             backgroundColor: frame.surfaceBg,
-            borderColor: fxPulse ? game.palette.primary : `${game.palette.primary}52`,
+            borderColor: fxPulse ? game.palette.primary : `${game.palette.primary}62`,
+            boxShadow: fxPulse
+              ? `0 0 28px -6px ${game.palette.primary}66`
+              : `0 0 36px -18px ${game.palette.primary}38`,
           }}
         >
+          {/* Inner Bezel Mat Hairline */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-[5px]"
+            style={{
+              borderWidth: frame.innerBorderStyle === "double" ? 3 : 1,
+              borderStyle: frame.innerBorderStyle,
+              borderColor: `${game.palette.primary}26`,
+            }}
+          />
+
+          {/* Top Cabinet Telemetry Header Strip */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-2 inset-x-5 flex items-center justify-between text-[9px] tracking-[0.16em] select-none"
+          >
+            <span className="truncate pr-2" style={{ color: `${game.palette.primary}cc` }}>
+              {frame.ruleGlyph} {frame.badge} · {GAME_CABINET_LABEL[game.id]}
+            </span>
+            <span className="flex items-center gap-1.5 shrink-0">
+              <span style={{ color: game.palette.primary }}>●</span>
+              <span style={{ color: game.palette.accent }}>●</span>
+              <span className="text-[#8e95aa]">#{game.code}</span>
+            </span>
+          </div>
+
           {/* Corner Frame Ornaments */}
           <span
             aria-hidden="true"
@@ -455,7 +533,7 @@ export function GameShell({
             {frame.corners[3]}
           </span>
 
-          <div className="w-full">{children}</div>
+          <div className="relative z-10 w-full">{children}</div>
         </div>
       </main>
 

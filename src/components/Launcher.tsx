@@ -147,7 +147,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
         hoverGlyph={hoveredGame?.glyph ?? null}
       />
 
-      <header className="relative z-10 border-b border-[#232734] bg-[#0a0c12]/94">
+      <header className="relative z-10 border-b border-[#232734] bg-[#0a0c12]/84">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
             <AsciiControllerLogo />
@@ -158,6 +158,9 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
                 </h1>
                 <span className="text-[10px] px-2 py-0.5 border border-[#2b3040] text-[#9ca3af] tracking-widest">
                   ASCII ARCADE v2.0
+                </span>
+                <span className="hidden sm:inline-block text-[10px] px-2 py-0.5 border border-[#263147] text-[#67e8f9] tracking-wider">
+                  LIVE SCATTER ENGINE
                 </span>
                 {aggregateStats.played > 0 && (
                   <span className="text-[10px] px-2 py-0.5 border border-[#1e3a2e] text-[#4ade80] tabular-nums">
@@ -404,11 +407,22 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
                   key={game.id}
                   onMouseEnter={() => setActiveId(game.id)}
                   onMouseLeave={() => setActiveId(null)}
-                  className="group relative border border-[#232734] bg-[#0a0c12]/94 hover:bg-[#0e1119] transition-colors flex flex-col"
+                  className="group relative border border-[#232734] bg-[#0a0c12]/84 hover:bg-[#0e1119]/92 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col"
                   style={{
                     borderColor: isActive ? game.palette.primary : undefined,
+                    boxShadow: isActive ? `0 10px 28px -12px ${game.palette.primary}66` : undefined,
                   }}
                 >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 text-[9px] tracking-[0.14em] border bg-[#07080c]/90 select-none"
+                    style={{
+                      borderColor: `${game.palette.primary}44`,
+                      color: game.palette.primary,
+                    }}
+                  >
+                    {game.category}
+                  </span>
                   <button
                     type="button"
                     aria-label={isFav ? `Remove ${game.title} from saved` : `Save ${game.title}`}

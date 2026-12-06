@@ -4,17 +4,43 @@ import { useEffect, useRef } from "react";
 import { AsciiCanvasField, INK_GLOW, INK_LIT, INK_SHIMMER, type RGB } from "@/lib/ascii/cellEngine";
 
 interface Swimmer {
+  ox: number;
+  oy: number;
   x: number;
   y: number;
+  dx: number;
+  dy: number;
+  svx: number;
+  svy: number;
   vx: number;
   vy: number;
   dir: 1 | -1;
   color: RGB;
-  kind: "koi" | "spark";
+  ch: string;
+  kind: "koi" | "icon";
+}
+
+interface DropStreak {
+  col: number;
+  y: number;
+  spd: number;
+  len: number;
+  tintIdx: number;
+}
+
+interface Shockwave {
+  col: number;
+  row: number;
+  radius: number;
+  maxRadius: number;
+  color: RGB;
 }
 
 const KOI_RIGHT = "><((º>";
 const KOI_LEFT = "<º))><";
+const ICON_POOL = ["♔", "♠", "♥", "♦", "♣", "▲", "▣", "★", "⚄", "◈", "#"];
+const CONTOUR_RAMP = " ·:;+*";
+const MATRIX_GLYPHS = "01+*◈#=:";
 
 export function LauncherBackground({
   hoverColors,
@@ -48,7 +74,7 @@ export function LauncherBackground({
       canvas.width = w;
       canvas.height = h;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      field.resize(w, h, 20);
+      field.resize(w, h, 18);
     };
     syncSize();
     window.addEventListener("resize", syncSize);
@@ -58,21 +84,41 @@ export function LauncherBackground({
       [56, 189, 248],
       [52, 211, 153],
       [251, 113, 133],
+      [192, 132, 252],
     ];
 
-    const swimmers: Swimmer[] = Array.from({ length: 12 }, (_, i) => {
-      const isKoi = i < 4;
+    const swimmers: Swimmer[] = Array.from({ length: 24 }, (_, i) => {
+      const isKoi = i < 5;
       const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
+      const x = Math.random() * Math.max(40, field.cols);
+      const y = Math.random() * Math.max(20, field.rows);
       return {
-        x: Math.random() * Math.max(40, field.cols),
-        y: Math.random() * Math.max(20, field.rows),
-        vx: dir * (isKoi ? 4.2 + Math.random() * 2.8 : 2 + Math.random() * 2.5),
-        vy: (Math.random() - 0.5) * 1.2,
+        ox: x,
+        oy: y,
+        x,
+        y,
+        dx: 0,
+        dy: 0,
+        svx: 0,
+        svy: 0,
+        vx: dir * (isKoi ? 4.4 + Math.random() * 2.5 : 1.6 + Math.random() * 2.4),
+        vy: (Math.random() - 0.5) * 0.9,
         dir,
         color: palette[i % palette.length],
-        kind: isKoi ? "koi" : "spark",
+        ch: ICON_POOL[i % ICON_POOL.length],
+        kind: isKoi ? "koi" : "icon",
       };
     });
+
+    const streaks: DropStreak[] = Array.from({ length: 18 }, (_, i) => ({
+      col: Math.floor(((i + 0.5) / 18) * Math.max(40, field.cols)),
+      y: Math.random() * Math.max(20, field.rows),
+      spd: 5 + Math.random() * 8,
+      len: 4 + (i % 5),
+      tintIdx: i % palette.length,
+    }));
+
+    const shockwaves: Shockwave[] = [];
 
     const onMove = (e: PointerEvent) => {
       field.pointerX = e.clientX;
@@ -84,15 +130,16 @@ export function LauncherBackground({
       const col = e.clientX / field.cellW;
       const row = e.clientY / field.cellH;
       const tint = hoverColorsRef.current?.[0] ?? [245, 196, 81];
-      field.spawnBurst(col, row, tint, 10, "*+·");
+      field.spawnBurst(col, row, tint, 14, "*+#◈·");
+      shockwaves.push({ col, row, radius: 1, maxRadius: 22, color: tint });
       for (const s of swimmers) {
-        const dx = s.x - col;
-        const dy = s.y - row;
+        const dx = s.x + s.dx - col;
+        const dy = s.y + s.dy - row;
         const dist = Math.hypot(dx, dy);
-        if (dist < 16 && dist > 0.1) {
-          s.vx = (dx / dist) * 12;
-          s.vy = (dy / dist) * 7;
-          s.dir = s.vx >= 0 ? 1 : -1;
+        if (dist < 22 && dist > 0.1) {
+          const push = (1 - dist / 22) * 28;
+          s.svx += (dx / dist) * push;
+          s.svy += (dy / dist) * push * 0.65;
         }
       }
     };
@@ -103,17 +150,76 @@ export function LauncherBackground({
     const drawFrame = (t: number) => {
       const hc = hoverColorsRef.current;
       const hg = hoverGlyphRef.current;
-      field.render(ctx, "#07080c", "rgba(255,255,255,0.025)", t, (putCell) => {
+      const pc = field.pointerX / field.cellW;
+      const pr = field.pointerY / field.cellH;
+
+      field.render(ctx, "#07080c", "rgba(255,255,255,0.03)", t, (putCell, cols, rows) => {
+        const waveCol = hc?.[0] ?? [56, 189, 248];
+        const secCol = hc?.[1] ?? [245, 196, 81];
+
+        // Layer 1: Topographic harmonic contour waves + Codegrid cursor scatter
+        for (let r = 1; r < rows; r += 2) {
+          for (let c = 1; c < cols; c += 3) {
+            const wave = Math.sin(c * 0.085 + t * 0.85) * Math.cos(r * 0.14 - t * 0.6);
+            if (wave > 0.32) {
+              let drawC = c;
+              let drawR = r;
+              let alpha = 0.08 + (wave - 0.32) * 0.22;
+              if (field.pointerActive) {
+                const d = Math.hypot(c - pc, r - pr);
+                if (d < 10 && d > 0.1) {
+                  const push = (1 - d / 10) ** 2 * 2.8;
+                  drawC += ((c - pc) / d) * push;
+                  drawR += ((r - pr) / d) * push * 0.7;
+                  alpha = Math.min(0.45, alpha + 0.16);
+                }
+              }
+              const idx = Math.min(CONTOUR_RAMP.length - 1, Math.floor((wave - 0.3) * 7));
+              const ch = hg && wave > 0.84 ? hg : CONTOUR_RAMP[idx];
+              putCell(drawC, drawR, ch, wave > 0.7 ? secCol : waveCol, INK_GLOW, alpha);
+            }
+          }
+        }
+
+        // Layer 2: Peripheral digital cascade streaks
+        for (const st of streaks) {
+          const streakCol = (st.col % Math.max(10, cols));
+          const colRgb = hc ? (st.tintIdx % 2 === 0 ? hc[0] : hc[1]) : palette[st.tintIdx];
+          for (let k = 0; k < st.len; k++) {
+            const ry = Math.floor(st.y - k);
+            if (ry < 0 || ry >= rows) continue;
+            const ch = MATRIX_GLYPHS[(ry + Math.floor(t * 14) + k) % MATRIX_GLYPHS.length];
+            const isHead = k === 0;
+            putCell(streakCol, ry, ch, colRgb, isHead ? INK_SHIMMER : INK_GLOW, isHead ? 0.32 : 0.14 * (1 - k / st.len));
+          }
+        }
+
+        // Layer 3: Expanding shockwave rings
+        for (const sw of shockwaves) {
+          const alpha = Math.max(0, 1 - sw.radius / sw.maxRadius) * 0.55;
+          const pts = Math.max(14, Math.floor(sw.radius * 3));
+          for (let a = 0; a < pts; a++) {
+            const ang = (a / pts) * Math.PI * 2;
+            const rc = sw.col + Math.cos(ang) * sw.radius;
+            const rr = sw.row + Math.sin(ang) * sw.radius * 0.55;
+            putCell(rc, rr, a % 2 === 0 ? "*" : "·", sw.color, INK_SHIMMER, alpha);
+          }
+        }
+
+        // Layer 4: Orbital Koi & Arcade Artifacts with damped spring offsets
         for (let idx = 0; idx < swimmers.length; idx++) {
           const s = swimmers[idx];
           const col = hc ? (idx % 2 === 0 ? hc[0] : hc[1]) : s.color;
+          const px = s.x + s.dx;
+          const py = s.y + s.dy;
           if (s.kind === "koi") {
             const str = s.dir >= 0 ? KOI_RIGHT : KOI_LEFT;
             for (let i = 0; i < str.length; i++) {
-              putCell(s.x + i, s.y, str[i], col, i === 2 ? INK_LIT : INK_SHIMMER, 0.46);
+              putCell(px + i, py, str[i], col, i === 2 ? INK_LIT : INK_SHIMMER, 0.58);
             }
           } else {
-            putCell(s.x, s.y, hg || "◈", col, INK_GLOW, 0.34);
+            const ch = hg && idx % 3 === 0 ? hg : s.ch;
+            putCell(px, py, ch, col, idx % 4 === 0 ? INK_SHIMMER : INK_GLOW, 0.42);
           }
         }
       });
@@ -151,22 +257,47 @@ export function LauncherBackground({
       const t = now / 1000;
       const pc = field.pointerX / field.cellW;
       const pr = field.pointerY / field.cellH;
+      const damp = Math.pow(0.84, dt * 60);
+
+      for (const st of streaks) {
+        st.y += st.spd * dt;
+        if (st.y - st.len > field.rows) {
+          st.y = 0;
+          st.col = Math.floor(Math.random() * Math.max(40, field.cols));
+        }
+      }
+
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        shockwaves[i].radius += 26 * dt;
+        if (shockwaves[i].radius >= shockwaves[i].maxRadius) {
+          shockwaves.splice(i, 1);
+        }
+      }
 
       for (let i = 0; i < swimmers.length; i++) {
         const s = swimmers[i];
         if (field.pointerActive) {
-          const dx = s.x - pc;
-          const dy = s.y - pr;
-          const d = Math.hypot(dx, dy);
-          if (d < 9 && d > 0.1) {
-            s.vx += (dx / d) * 16 * dt;
-            s.vy += (dy / d) * 10 * dt;
+          const rx = s.x + s.dx - pc;
+          const ry = s.y + s.dy - pr;
+          const d = Math.hypot(rx, ry);
+          if (d < 12 && d > 0.1) {
+            const push = (1 - d / 12) ** 2 * 95 * dt;
+            s.svx += (rx / d) * push;
+            s.svy += (ry / d) * push * 0.65;
           }
         }
 
-        const targetSpeed = s.kind === "koi" ? 4.8 : 2.6;
+        // Spring pull back toward swimmer trajectory
+        s.svx += -s.dx * 24 * dt;
+        s.svy += -s.dy * 24 * dt;
+        s.svx *= damp;
+        s.svy *= damp;
+        s.dx += s.svx * dt;
+        s.dy += s.svy * dt;
+
+        const targetSpeed = s.kind === "koi" ? 4.8 : 2.3;
         s.vx += (s.dir * targetSpeed - s.vx) * 1.2 * dt;
-        s.vy += (Math.sin(t * 1.2 + s.x * 0.15) * 0.7 - s.vy) * 1.4 * dt;
+        s.vy += (Math.sin(t * 1.1 + s.x * 0.12) * 0.7 - s.vy) * 1.3 * dt;
 
         s.x += s.vx * dt;
         s.y += s.vy * dt;
@@ -178,7 +309,7 @@ export function LauncherBackground({
         if (s.y < -2) s.y = field.rows + 1;
 
         if (s.kind === "koi") {
-          field.depositTrail(s.x, s.y, 0.2, hc ? hc[0] : s.color);
+          field.depositTrail(s.x + s.dx, s.y + s.dy, 0.22, hc ? hc[0] : s.color);
         }
       }
 

@@ -122,6 +122,35 @@ body {
   animation: float-callout 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes card-slap {
+  0% { transform: scale(1.18) translateY(-6px); opacity: 0.45; }
+  65% { transform: scale(0.96) translateY(1px); opacity: 1; }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+
+.animate-card-slap {
+  animation: card-slap 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes card-flip {
+  0% { transform: scaleX(0.25) scaleY(1.06); opacity: 0.5; }
+  100% { transform: scaleX(1) scaleY(1); opacity: 1; }
+}
+
+.animate-card-flip {
+  animation: card-flip 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes tile-pop {
+  0% { transform: scale(0.75); }
+  55% { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+
+.animate-tile-pop {
+  animation: tile-pop 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 .crt-scanlines {
   background-image: repeating-linear-gradient(
     to bottom,
