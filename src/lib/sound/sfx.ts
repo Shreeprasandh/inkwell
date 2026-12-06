@@ -1,0 +1,83 @@
+/**
+ * Zero-asset Web Audio API 8-bit retro synthesizer for Inkwell.
+ */
+class RetroSfx {
+  private ctx: AudioContext | null = null;
+  muted = false;
+
+  private ensure(): AudioContext | null {
+    if (this.muted || typeof window === "undefined") return null;
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx.state === "suspended") {
+      this.ctx.resume().catch(() => {});
+    }
+    return this.ctx;
+  }
+
+  private tone(freq: number, dur: number, type: OscillatorType = "square", gainVal = 0.06, slideTo?: number) {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), now + dur);
+    gain.gain.setValueAtTime(gainVal, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + dur);
+  }
+
+  click() {
+    this.tone(520, 0.045, "triangle", 0.05, 320);
+  }
+
+  drop() {
+    this.tone(360, 0.09, "sine", 0.07, 150);
+  }
+
+  capture() {
+    this.tone(240, 0.08, "sawtooth", 0.06, 520);
+  }
+
+  sonar() {
+    this.tone(880, 0.24, "sine", 0.05, 860);
+  }
+
+  explosion() {
+    this.tone(130, 0.28, "sawtooth", 0.09, 38);
+  }
+
+  dice() {
+    this.tone(640, 0.03, "square", 0.04, 420);
+    setTimeout(() => this.tone(760, 0.03, "square", 0.04, 510), 45);
+    setTimeout(() => this.tone(580, 0.04, "square", 0.04, 390), 90);
+  }
+
+  slash() {
+    this.tone(740, 0.11, "sawtooth", 0.07, 160);
+  }
+
+  win() {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, idx) => {
+      setTimeout(() => this.tone(n, 0.14, "triangle", 0.07), idx * 90);
+    });
+  }
+
+  lose() {
+    const notes = [392, 349.23, 311.13, 261.63];
+    notes.forEach((n, idx) => {
+      setTimeout(() => this.tone(n, 0.16, "sawtooth", 0.05), idx * 110);
+    });
+  }
+}
+
+export const sfx = new RetroSfx();

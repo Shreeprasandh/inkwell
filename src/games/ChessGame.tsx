@@ -1,0 +1,604 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { MatchConfig } from "@/lib/ai/types";
+import { getOpponentComment } from "@/lib/ai/ollamaClient";
+import { sfx } from "@/lib/sound/sfx";
+
+type Color = "w" | "b";
+type PieceKind = "p" | "n" | "b" | "r" | "q" | "k";
+interface ChessPiece {
+  color: Color;
+  kind: PieceKind;
+}
+type Square = ChessPiece | null;
+
+interface CastlingRights {
+  wK: boolean;
+  wQ: boolean;
+  bK: boolean;
+  bQ: boolean;
+}
+
+interface ChessState {
+  board: Square[][];
+  turn: Color;
+  castling: CastlingRights;
+  ep: [number, number] | null;
+  halfmove: number;
+}
+
+interface ChessMove {
+  fr: number;
+  fc: number;
+  tr: number;
+  tc: number;
+  promo?: PieceKind;
+  castle?: "K" | "Q";
+  enPassant?: boolean;
+}
+
+const GLYPHS: Record<Color, Record<PieceKind, string>> = {
+  w: { k: "♔", q: "♕", r: "♖", b: "♗", n: "♘", p: "♙" },
+  b: { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" },
+};
+
+const VALS: Record<PieceKind, number> = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+
+function createInitialState(): ChessState {
+  const back: PieceKind[] = ["r", "n", "b", "q", "k", "b", "n", "r"];
+  const board: Square[][] = Array.from({ length: 8 }, () => Array<Square>(8).fill(null));
+  for (let c = 0; c < 8; c++) {
+    board[0][c] = { color: "b", kind: back[c] };
+    board[1][c] = { color: "b", kind: "p" };
+    board[6][c] = { color: "w", kind: "p" };
+    board[7][c] = { color: "w", kind: back[c] };
+  }
+  return {
+    board,
+    turn: "w",
+    castling: { wK: true, wQ: true, bK: true, bQ: true },
+    ep: null,
+    halfmove: 0,
+  };
+}
+
+function cloneBoard(b: Square[][]): Square[][] {
+  return b.map((r) => r.map((sq) => (sq ? { ...sq } : null)));
+}
+
+function isSquareAttacked(b: Square[][], tr: number, tc: number, byColor: Color): boolean {
+  const inB = (r: number, c: number) => r >= 0 && r < 8 && c >= 0 && c < 8;
+  const pDir = byColor === "w" ? 1 : -1;
+  for (const dc of [-1, 1]) {
+    const pr = tr + pDir;
+    const pc = tc + dc;
+    if (inB(pr, pc) && b[pr][pc]?.color === byColor && b[pr][pc]?.kind === "p") return true;
+  }
+  for (const [dr, dc] of [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]]) {
+    const nr = tr + dr;
+    const nc = tc + dc;
+    if (inB(nr, nc) && b[nr][nc]?.color === byColor && b[nr][nc]?.kind === "n") return true;
+  }
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      const nr = tr + dr;
+      const nc = tc + dc;
+      if (inB(nr, nc) && b[nr][nc]?.color === byColor && b[nr][nc]?.kind === "k") return true;
+    }
+  }
+  for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+    let nr = tr + dr;
+    let nc = tc + dc;
+    while (inB(nr, nc)) {
+      const sq = b[nr][nc];
+      if (sq) {
+        if (sq.color === byColor && (sq.kind === "r" || sq.kind === "q")) return true;
+        break;
+      }
+      nr += dr;
+      nc += dc;
+    }
+  }
+  for (const [dr, dc] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+    let nr = tr + dr;
+    let nc = tc + dc;
+    while (inB(nr, nc)) {
+      const sq = b[nr][nc];
+      if (sq) {
+        if (sq.color === byColor && (sq.kind === "b" || sq.kind === "q")) return true;
+        break;
+      }
+      nr += dr;
+      nc += dc;
+    }
+  }
+  return false;
+}
+
+function findKing(b: Square[][], color: Color): [number, number] | null {
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      if (b[r][c]?.color === color && b[r][c]?.kind === "k") return [r, c];
+    }
+  }
+  return null;
+}
+
+function inCheck(b: Square[][], color: Color): boolean {
+  const k = findKing(b, color);
+  if (!k) return true;
+  return isSquareAttacked(b, k[0], k[1], color === "w" ? "b" : "w");
+}
+
+function pseudoMoves(st: ChessState): ChessMove[] {
+  const { board: b, turn: color, castling, ep } = st;
+  const moves: ChessMove[] = [];
+  const inB = (r: number, c: number) => r >= 0 && r < 8 && c >= 0 && c < 8;
+  const opp: Color = color === "w" ? "b" : "w";
+
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = b[r][c];
+      if (!p || p.color !== color) continue;
+
+      if (p.kind === "p") {
+        const dir = color === "w" ? -1 : 1;
+        const start = color === "w" ? 6 : 1;
+        const promoRow = color === "w" ? 0 : 7;
+        if (inB(r + dir, c) && !b[r + dir][c]) {
+          if (r + dir === promoRow) {
+            moves.push({ fr: r, fc: c, tr: r + dir, tc: c, promo: "q" });
+          } else {
+            moves.push({ fr: r, fc: c, tr: r + dir, tc: c });
+            if (r === start && !b[r + dir * 2][c]) {
+              moves.push({ fr: r, fc: c, tr: r + dir * 2, tc: c });
+            }
+          }
+        }
+        for (const dc of [-1, 1]) {
+          const nr = r + dir;
+          const nc = c + dc;
+          if (!inB(nr, nc)) continue;
+          if (b[nr][nc] && b[nr][nc]!.color === opp) {
+            moves.push({ fr: r, fc: c, tr: nr, tc: nc, promo: nr === promoRow ? "q" : undefined });
+          } else if (ep && ep[0] === nr && ep[1] === nc) {
+            moves.push({ fr: r, fc: c, tr: nr, tc: nc, enPassant: true });
+          }
+        }
+      } else if (p.kind === "n") {
+        for (const [dr, dc] of [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]]) {
+          const nr = r + dr;
+          const nc = c + dc;
+          if (inB(nr, nc) && b[nr][nc]?.color !== color) {
+            moves.push({ fr: r, fc: c, tr: nr, tc: nc });
+          }
+        }
+      } else if (p.kind === "k") {
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            if (!dr && !dc) continue;
+            const nr = r + dr;
+            const nc = c + dc;
+            if (inB(nr, nc) && b[nr][nc]?.color !== color) {
+              moves.push({ fr: r, fc: c, tr: nr, tc: nc });
+            }
+          }
+        }
+        const homeRow = color === "w" ? 7 : 0;
+        if (r === homeRow && c === 4 && !inCheck(b, color)) {
+          const canK = color === "w" ? castling.wK : castling.bK;
+          const canQ = color === "w" ? castling.wQ : castling.bQ;
+          if (
+            canK &&
+            !b[homeRow][5] &&
+            !b[homeRow][6] &&
+            b[homeRow][7]?.color === color &&
+            b[homeRow][7]?.kind === "r" &&
+            !isSquareAttacked(b, homeRow, 5, opp) &&
+            !isSquareAttacked(b, homeRow, 6, opp)
+          ) {
+            moves.push({ fr: homeRow, fc: 4, tr: homeRow, tc: 6, castle: "K" });
+          }
+          if (
+            canQ &&
+            !b[homeRow][3] &&
+            !b[homeRow][2] &&
+            !b[homeRow][1] &&
+            b[homeRow][0]?.color === color &&
+            b[homeRow][0]?.kind === "r" &&
+            !isSquareAttacked(b, homeRow, 3, opp) &&
+            !isSquareAttacked(b, homeRow, 2, opp)
+          ) {
+            moves.push({ fr: homeRow, fc: 4, tr: homeRow, tc: 2, castle: "Q" });
+          }
+        }
+      } else {
+        const dirs =
+          p.kind === "b"
+            ? [[-1, -1], [-1, 1], [1, -1], [1, 1]]
+            : p.kind === "r"
+              ? [[-1, 0], [1, 0], [0, -1], [0, 1]]
+              : [[-1, -1], [-1, 1], [1, -1], [1, 1], [-1, 0], [1, 0], [0, -1], [0, 1]];
+        for (const [dr, dc] of dirs) {
+          let nr = r + dr;
+          let nc = c + dc;
+          while (inB(nr, nc)) {
+            if (!b[nr][nc]) {
+              moves.push({ fr: r, fc: c, tr: nr, tc: nc });
+            } else {
+              if (b[nr][nc]!.color === opp) moves.push({ fr: r, fc: c, tr: nr, tc: nc });
+              break;
+            }
+            nr += dr;
+            nc += dc;
+          }
+        }
+      }
+    }
+  }
+  return moves;
+}
+
+function applyMove(st: ChessState, m: ChessMove, promoOverride?: PieceKind): { next: ChessState; captured: ChessPiece | null } {
+  const b = cloneBoard(st.board);
+  const p = b[m.fr][m.fc]!;
+  let captured = b[m.tr][m.tc];
+  b[m.fr][m.fc] = null;
+
+  if (m.enPassant) {
+    captured = b[m.fr][m.tc];
+    b[m.fr][m.tc] = null;
+  }
+
+  const finalKind = promoOverride ?? m.promo ?? p.kind;
+  b[m.tr][m.tc] = { color: p.color, kind: finalKind };
+
+  if (m.castle === "K") {
+    b[m.tr][5] = b[m.tr][7];
+    b[m.tr][7] = null;
+  } else if (m.castle === "Q") {
+    b[m.tr][3] = b[m.tr][0];
+    b[m.tr][0] = null;
+  }
+
+  const castling = { ...st.castling };
+  if (p.kind === "k") {
+    if (p.color === "w") {
+      castling.wK = false;
+      castling.wQ = false;
+    } else {
+      castling.bK = false;
+      castling.bQ = false;
+    }
+  }
+  if (m.fr === 7 && m.fc === 0) castling.wQ = false;
+  if (m.fr === 7 && m.fc === 7) castling.wK = false;
+  if (m.fr === 0 && m.fc === 0) castling.bQ = false;
+  if (m.fr === 0 && m.fc === 7) castling.bK = false;
+  if (m.tr === 7 && m.tc === 0) castling.wQ = false;
+  if (m.tr === 7 && m.tc === 7) castling.wK = false;
+  if (m.tr === 0 && m.tc === 0) castling.bQ = false;
+  if (m.tr === 0 && m.tc === 7) castling.bK = false;
+
+  const ep: [number, number] | null =
+    p.kind === "p" && Math.abs(m.tr - m.fr) === 2 ? [(m.fr + m.tr) / 2, m.fc] : null;
+
+  return {
+    next: {
+      board: b,
+      turn: st.turn === "w" ? "b" : "w",
+      castling,
+      ep,
+      halfmove: p.kind === "p" || captured ? 0 : st.halfmove + 1,
+    },
+    captured,
+  };
+}
+
+function legalMoves(st: ChessState): ChessMove[] {
+  const raw = pseudoMoves(st).filter((m) => !inCheck(applyMove(st, m).next.board, st.turn));
+  // Order captures & promotions first for fast alpha-beta pruning
+  return raw.sort((a, b) => {
+    const capA = st.board[a.tr][a.tc] ? VALS[st.board[a.tr][a.tc]!.kind] : 0;
+    const capB = st.board[b.tr][b.tc] ? VALS[st.board[b.tr][b.tc]!.kind] : 0;
+    return capB + (b.promo ? 800 : 0) - (capA + (a.promo ? 800 : 0));
+  });
+}
+
+function insufficientMaterial(b: Square[][]): boolean {
+  const minors: ChessPiece[] = [];
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = b[r][c];
+      if (!p || p.kind === "k") continue;
+      if (p.kind === "p" || p.kind === "r" || p.kind === "q") return false;
+      minors.push(p);
+    }
+  }
+  return minors.length <= 1;
+}
+
+function evalBoard(b: Square[][]): number {
+  let score = 0;
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = b[r][c];
+      if (!p) continue;
+      const centerBonus = (3.5 - Math.abs(3.5 - r)) * 4 + (3.5 - Math.abs(3.5 - c)) * 4;
+      const v = VALS[p.kind] + centerBonus;
+      score += p.color === "b" ? v : -v;
+    }
+  }
+  return score;
+}
+
+function alphabeta(st: ChessState, depth: number, alpha: number, beta: number, maxing: boolean): number {
+  const moves = legalMoves(st);
+  if (moves.length === 0) return inCheck(st.board, st.turn) ? (maxing ? -99999 - depth : 99999 + depth) : 0;
+  if (depth === 0) return evalBoard(st.board);
+
+  if (maxing) {
+    let best = -Infinity;
+    for (const m of moves) {
+      best = Math.max(best, alphabeta(applyMove(st, m).next, depth - 1, alpha, beta, false));
+      alpha = Math.max(alpha, best);
+      if (alpha >= beta) break;
+    }
+    return best;
+  } else {
+    let best = Infinity;
+    for (const m of moves) {
+      best = Math.min(best, alphabeta(applyMove(st, m).next, depth - 1, alpha, beta, true));
+      beta = Math.min(beta, best);
+      if (alpha >= beta) break;
+    }
+    return best;
+  }
+}
+
+export function ChessGame({
+  config,
+  onStatusChange,
+  onCommentary,
+}: {
+  config: MatchConfig;
+  onStatusChange: (s: string) => void;
+  onCommentary: (t: string) => void;
+}) {
+  const [state, setState] = useState<ChessState>(() => createInitialState());
+  const [selected, setSelected] = useState<[number, number] | null>(null);
+  const [lastMove, setLastMove] = useState<{ fr: number; fc: number; tr: number; tc: number } | null>(null);
+  const [pendingPromo, setPendingPromo] = useState<ChessMove | null>(null);
+  const [capturedW, setCapturedW] = useState<string[]>([]);
+  const [capturedB, setCapturedB] = useState<string[]>([]);
+  const [moveLog, setMoveLog] = useState<string[]>([]);
+  const [gameOver, setGameOver] = useState<string | null>(null);
+
+  const moves = useMemo(() => legalMoves(state), [state]);
+  const isCheck = useMemo(() => inCheck(state.board, state.turn), [state.board, state.turn]);
+  const kingSquare = useMemo(() => (isCheck ? findKing(state.board, state.turn) : null), [isCheck, state.board, state.turn]);
+  const isAiTurn = config.opponent !== "friend" && state.turn === "b" && !gameOver;
+
+  useEffect(() => {
+    if (gameOver) {
+      onStatusChange(gameOver);
+    } else {
+      onStatusChange(
+        `${state.turn === "w" ? "WHITE (GOLD)" : config.opponent === "friend" ? "BLACK (IVORY)" : "LUNA (BLACK)"} TO MOVE${isCheck ? " · CHECK!" : ""}`,
+      );
+    }
+  }, [gameOver, state.turn, isCheck, config.opponent, onStatusChange]);
+
+  const commitMove = useCallback(
+    (m: ChessMove, promoChoice?: PieceKind): string => {
+      const movingPiece = state.board[m.fr][m.fc]!;
+      const { next, captured } = applyMove(state, m, promoChoice);
+      if (captured) {
+        sfx.capture();
+        const glyph = GLYPHS[captured.color][captured.kind];
+        if (captured.color === "w") setCapturedW((p) => [...p, glyph]);
+        else setCapturedB((p) => [...p, glyph]);
+      } else {
+        sfx.click();
+      }
+
+      const files = "abcdefgh";
+      const notation = m.castle
+        ? m.castle === "K"
+          ? "O-O"
+          : "O-O-O"
+        : `${GLYPHS[state.turn][movingPiece.kind]} ${files[m.fc]}${8 - m.fr}→${files[m.tc]}${8 - m.tr}${
+            promoChoice ? `=${promoChoice.toUpperCase()}` : ""
+          }`;
+      setMoveLog((prev) => [notation, ...prev.slice(0, 15)]);
+      setLastMove({ fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc });
+      setState(next);
+      setSelected(null);
+      setPendingPromo(null);
+
+      const nextMoves = legalMoves(next);
+      const nextInCheck = inCheck(next.board, next.turn);
+      if (nextMoves.length === 0) {
+        if (nextInCheck) {
+          const winnerLabel = state.turn === "w" ? "WHITE" : config.opponent === "friend" ? "BLACK" : "LUNA";
+          setGameOver(`CHECKMATE! ${winnerLabel} WINS!`);
+          if (state.turn === "w" || config.opponent === "friend") sfx.win();
+          else sfx.lose();
+          return `Checkmate with ${notation}!`;
+        } else {
+          setGameOver("STALEMATE // DRAW");
+          return "Stalemate.";
+        }
+      }
+      if (insufficientMaterial(next.board)) {
+        setGameOver("DRAW // INSUFFICIENT MATERIAL");
+        return "Draw by insufficient material.";
+      } else if (next.halfmove >= 100) {
+        setGameOver("DRAW // 50-MOVE RULE");
+        return "Draw by 50-move rule.";
+      }
+      if (nextInCheck) return `${notation} — Check!`;
+      if (captured) return `Captured with ${notation}.`;
+      return `Played ${notation}.`;
+    },
+    [state, config.opponent],
+  );
+
+  useEffect(() => {
+    if (!isAiTurn || moves.length === 0) return;
+    const timer = setTimeout(() => {
+      let chosen = moves[0];
+      if (config.difficulty === "casual" && Math.random() < 0.45) {
+        chosen = moves[Math.floor(Math.random() * moves.length)];
+      } else {
+        const depth = config.difficulty === "casual" ? 1 : config.difficulty === "tactical" ? 2 : 3;
+        let best = -Infinity;
+        for (const m of moves) {
+          const score = alphabeta(applyMove(state, m).next, depth - 1, -Infinity, Infinity, false);
+          if (score > best) {
+            best = score;
+            chosen = m;
+          }
+        }
+      }
+      const context = commitMove(chosen, chosen.promo);
+      getOpponentComment(config, "Chess", context).then(onCommentary);
+    }, 320);
+    return () => clearTimeout(timer);
+  }, [isAiTurn, moves, state, config, commitMove, onCommentary]);
+
+  const selectedTargets = useMemo(() => {
+    if (!selected) return [];
+    return moves.filter((m) => m.fr === selected[0] && m.fc === selected[1]);
+  }, [selected, moves]);
+
+  const files = ["a", "b", "c", "d", "e", "f", "g", "h"];
+
+  return (
+    <div className="flex flex-col lg:flex-row items-center justify-center gap-6">
+      <div className="relative border-2 border-[#2a2518] bg-[#09090d] p-2.5">
+        <div className="flex">
+          <div className="flex flex-col justify-around pr-1.5 text-[10px] text-[#6b7280] select-none">
+            {Array.from({ length: 8 }).map((_, r) => (
+              <span key={r} className="h-9 sm:h-11 flex items-center">{8 - r}</span>
+            ))}
+          </div>
+          <div>
+            <div className="grid grid-cols-8 gap-0.5">
+              {state.board.map((row, r) =>
+                row.map((sq, c) => {
+                  const dark = (r + c) % 2 === 1;
+                  const isSel = selected && selected[0] === r && selected[1] === c;
+                  const isLast =
+                    lastMove &&
+                    ((lastMove.fr === r && lastMove.fc === c) || (lastMove.tr === r && lastMove.tc === c));
+                  const isKingCheck = kingSquare && kingSquare[0] === r && kingSquare[1] === c;
+                  const target = selectedTargets.find((m) => m.tr === r && m.tc === c);
+                  const canPick = !isAiTurn && !gameOver && !pendingPromo && sq?.color === state.turn;
+
+                  return (
+                    <button
+                      key={`${r}-${c}`}
+                      type="button"
+                      onClick={() => {
+                        if (isAiTurn || gameOver || pendingPromo) return;
+                        if (target) {
+                          if (target.promo) {
+                            setPendingPromo(target);
+                          } else {
+                            commitMove(target);
+                          }
+                        } else if (canPick) {
+                          sfx.click();
+                          setSelected([r, c]);
+                        } else {
+                          setSelected(null);
+                        }
+                      }}
+                      className={`w-9 h-9 sm:w-11 sm:h-11 border flex items-center justify-center text-xl sm:text-2xl transition-all ${
+                        target || canPick ? "cursor-pointer" : "cursor-default"
+                      } ${isKingCheck ? "animate-pulse" : ""}`}
+                      style={{
+                        backgroundColor: isKingCheck
+                          ? "rgba(239,68,68,0.28)"
+                          : isSel
+                            ? "rgba(245,196,81,0.24)"
+                            : target
+                              ? "rgba(245,196,81,0.12)"
+                              : isLast
+                                ? "rgba(245,196,81,0.07)"
+                                : dark
+                                  ? "#111218"
+                                  : "#090a0e",
+                        borderColor: isKingCheck
+                          ? "#ef4444"
+                          : isSel
+                            ? "#f5c451"
+                            : target
+                              ? "rgba(245,196,81,0.55)"
+                              : "#1b1d26",
+                        color: sq?.color === "w" ? "#f5c451" : sq?.color === "b" ? "#e2dfd5" : "#4b5563",
+                      }}
+                    >
+                      {sq ? GLYPHS[sq.color][sq.kind] : target ? "·" : ""}
+                    </button>
+                  );
+                }),
+              )}
+            </div>
+            <div className="grid grid-cols-8 gap-0.5 pt-1 text-[10px] text-[#6b7280] text-center select-none">
+              {files.map((f) => (
+                <span key={f}>{f}</span>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {pendingPromo && (
+          <div className="absolute inset-0 bg-black/85 flex flex-col items-center justify-center gap-3 z-10">
+            <span className="text-xs font-bold text-[#f5c451]">PROMOTE PAWN TO:</span>
+            <div className="flex gap-2">
+              {(["q", "r", "b", "n"] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => commitMove(pendingPromo, k)}
+                  className="w-12 h-12 border border-[#f5c451] bg-[#09090d] text-2xl text-[#f5c451] hover:bg-[#f5c451]/15 cursor-pointer"
+                >
+                  {GLYPHS[state.turn][k]}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setPendingPromo(null)}
+              className="text-[11px] text-[#9ca3af] hover:text-[#e6e4dd] border border-[#2b3040] px-3 py-1 cursor-pointer"
+            >
+              [ CANCEL ]
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="w-full max-w-xs border border-[#232734] bg-[#07080c] p-3 text-xs space-y-3">
+        <div>
+          <div className="text-[10px] text-[#7c8296]">CAPTURED</div>
+          <div className="text-sm text-[#e2dfd5] min-h-5">{capturedB.join(" ") || "—"}</div>
+          <div className="text-sm text-[#f5c451] min-h-5">{capturedW.join(" ") || "—"}</div>
+        </div>
+        <div className="text-[11px] text-[#f5c451] font-bold border-b border-[#232734] pb-1.5">
+          MOVE LOG
+        </div>
+        <div className="space-y-1 max-h-56 overflow-y-auto text-[#9ca3af]">
+          {moveLog.length === 0 ? (
+            <div className="opacity-50">Waiting for 1. White...</div>
+          ) : (
+            moveLog.map((m, i) => <div key={i}>{m}</div>)
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
