@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
+import { CardTableDesk } from "@/components/CardTableDesk";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { sfx } from "@/lib/sound/sfx";
 
@@ -53,8 +54,18 @@ export function AceGame({
   const [curtainOpen, setCurtainOpen] = useState(config.opponent !== "friend");
   const [banner, setBanner] = useState(`HOLDER OF A♠ LEADS (P${init.starter})`);
   const [winner, setWinner] = useState<1 | 2 | null>(null);
+  const [resolving, setResolving] = useState(false);
+  const [oppAction, setOppAction] = useState("");
+  const [callout, setCallout] = useState<{ id: number; text: string; color: string } | null>(null);
+  const resolveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner;
+  useEffect(() => {
+    return () => {
+      if (resolveTimerRef.current) clearTimeout(resolveTimerRef.current);
+    };
+  }, []);
+
+  const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner && !resolving;
 
   useEffect(() => {
     if (winner === 1) onStatusChange("PLAYER 1 SHED ALL CARDS — VICTORY!");
@@ -67,7 +78,7 @@ export function AceGame({
 
   const playCard = useCallback(
     (card: ACard, by: 1 | 2) => {
-      if (winner) return;
+      if (winner || resolving) return;
       const curHand = by === 1 ? p1Hand : p2Hand;
       const hasLed = ledSuit ? curHand.some((c) => c.suit === ledSuit) : true;
       if (ledSuit && hasLed && card.suit !== ledSuit) return; // Must follow suit if holding one
@@ -76,16 +87,16 @@ export function AceGame({
       if (by === 1) setP1Hand(nextCur);
       else setP2Hand(nextCur);
 
-      const nextTrick = [...trick, { by, card }];
-
-      if (nextCur.length === 0 && nextTrick.length < 2) {
-        // Wait if trick still needs resolution unless opponent also empty
+      if (by === 2) {
+        setOppAction(`${config.opponent === "friend" ? "P2" : "LUNA"} PLAYED ${card.rank}${card.suit}`);
       }
+
+      const nextTrick = [...trick, { by, card }];
+      setTrick(nextTrick);
 
       // First card of trick
       if (nextTrick.length === 1) {
-        setTrick(nextTrick);
-        sfx.click();
+        sfx.cardSlap();
         setBanner(`P${by} LED ${card.rank}${card.suit} — FOLLOW ${card.suit}`);
         if (nextCur.length === 0) {
           setWinner(by);
@@ -99,21 +110,43 @@ export function AceGame({
         return;
       }
 
-      // Second card played -> check CUT vs FOLLOW SUIT
+      // Second card played -> pause briefly on the desk so both cards & cut/clear effect are clearly visible
       const first = nextTrick[0];
       const isCut = card.suit !== first.card.suit;
+      setResolving(true);
 
       if (isCut) {
-        // CUT! Highest card of led suit (the first card in 2P) picks up BOTH cards!
-        const taker = first.by;
-        const picked = nextTrick.map((t) => t.card);
-        if (taker === 1) setP1Hand((h) => [...h, ...picked]);
-        else setP2Hand((h) => [...h, ...picked]);
-        setTrick([]);
         sfx.explosion();
         emitAsciiFx("capture");
-        setBanner(`CUT! ${card.rank}${card.suit} FORCED P${taker} TO PICK UP ${picked.length} CARDS!`);
-        setTurn(taker);
+        const taker = first.by;
+        setCallout({ id: Date.now(), text: `✂ THULLA CUT! P${taker} PICKS UP`, color: "#f43f5e" });
+        setBanner(`CUT! ${card.rank}${card.suit} FORCES P${taker} TO PICK UP ${nextTrick.length} CARDS!`);
+        resolveTimerRef.current = setTimeout(() => {
+          const picked = nextTrick.map((t) => t.card);
+          if (taker === 1) setP1Hand((h) => [...h, ...picked]);
+          else setP2Hand((h) => [...h, ...picked]);
+          setTrick([]);
+          setResolving(false);
+          if (nextCur.length === 0) {
+            setWinner(by);
+            emitAsciiFx("win");
+            if (by === 1 || config.opponent === "friend") sfx.win();
+            else sfx.lose();
+            return;
+          }
+          setTurn(taker);
+          if (config.opponent === "friend") setCurtainOpen(false);
+        }, 680);
+        return;
+      }
+
+      const trickWinner = first.card.power >= card.power ? first.by : by;
+      sfx.cardSlap();
+      setCallout({ id: Date.now(), text: `TRICK CLEARED · P${trickWinner} LEADS`, color: "#fb923c" });
+      setBanner(`TRICK CLEARED — P${trickWinner} PLAYED HIGHEST & LEADS NEXT`);
+      resolveTimerRef.current = setTimeout(() => {
+        setTrick([]);
+        setResolving(false);
         if (nextCur.length === 0) {
           setWinner(by);
           emitAsciiFx("win");
@@ -121,26 +154,11 @@ export function AceGame({
           else sfx.lose();
           return;
         }
+        setTurn(trickWinner);
         if (config.opponent === "friend") setCurtainOpen(false);
-        return;
-      }
-
-      // Both followed suit -> highest card wins & clears trick, leads next
-      const trickWinner = first.card.power >= card.power ? first.by : by;
-      setTrick([]);
-      sfx.drop();
-      setBanner(`TRICK CLEARED — P${trickWinner} PLAYED HIGHEST & LEADS NEXT`);
-      if (nextCur.length === 0) {
-        setWinner(by);
-        emitAsciiFx("win");
-        if (by === 1 || config.opponent === "friend") sfx.win();
-        else sfx.lose();
-        return;
-      }
-      setTurn(trickWinner);
-      if (config.opponent === "friend") setCurtainOpen(false);
+      }, 650);
     },
-    [winner, p1Hand, p2Hand, ledSuit, trick, config.opponent],
+    [winner, resolving, p1Hand, p2Hand, ledSuit, trick, config.opponent],
   );
 
   useEffect(() => {
@@ -180,68 +198,80 @@ export function AceGame({
 
   const activeHand = turn === 1 || config.opponent !== "friend" ? p1Hand : p2Hand;
   const hasLed = ledSuit ? activeHand.some((c) => c.suit === ledSuit) : true;
+  const isP2View = config.opponent === "friend" && turn === 2;
+  const oppCount = isP2View ? p1Hand.length : p2Hand.length;
+  const oppSeatLabel = config.opponent === "friend" ? (isP2View ? "PLAYER 1" : "PLAYER 2") : "LUNA SEAT";
 
   return (
-    <div className="flex flex-col items-center gap-5">
-      <div className="flex items-center gap-6 text-xs">
-        <span className="text-[#fb923c] font-bold">P1 CARDS: {p1Hand.length}</span>
-        <span className="text-[#7c8296]">|</span>
-        <span className="text-[#e2e8f0] font-bold">
-          {config.opponent === "friend" ? "P2" : "LUNA"} CARDS: {p2Hand.length}
-        </span>
-      </div>
-
-      {/* Trick Floor */}
-      <div className="border border-[#3d2817] bg-[#0c0806]/90 px-8 py-5 flex flex-col items-center gap-2 min-w-[280px]">
-        <span className="text-[11px] text-[#7c8296]">
-          {ledSuit ? `LED SUIT: ${ledSuit}` : "OPEN LEAD — PLAY ANY CARD"}
-        </span>
-        <div className="flex gap-3 min-h-[76px] items-center">
-          {trick.length === 0 ? (
-            <span className="text-xs text-[#52525b]">[ FLOOR CLEAR ]</span>
-          ) : (
-            trick.map((t, i) => (
-              <pre
-                key={i}
-                className="text-xs leading-tight font-bold"
-                style={{ color: t.card.suit === "♥" || t.card.suit === "♦" ? "#fb7185" : "#e2e8f0" }}
-              >
-                {`┌───┐\n│${t.card.rank.padEnd(2, " ")} │\n│ ${t.card.suit} │\n└───┘`}
-              </pre>
-            ))
-          )}
+    <CardTableDesk
+      accentColor="#fb923c"
+      opponentLabel={oppSeatLabel}
+      opponentCount={oppCount}
+      opponentTurn={turn === 2 && !winner}
+      opponentAction={oppAction}
+      playerLabel={isP2View ? "PLAYER 2 HAND" : "YOUR HAND (P1)"}
+      playerCount={activeHand.length}
+      playerTurn={turn === 1 && !winner && !resolving}
+      tableTag={ledSuit ? `LED SUIT: ${ledSuit}` : "OPEN LEAD — PLAY ANY CARD"}
+      callout={callout}
+      centerContent={
+        <div className="flex flex-col items-center gap-2 py-2">
+          <div className="flex gap-5 min-h-[92px] items-center">
+            {trick.length === 0 ? (
+              <span className="text-xs text-[#64748b] border border-dashed border-[#2b3040] px-6 py-4">
+                [ FLOOR CLEAR · LEAD A CARD ]
+              </span>
+            ) : (
+              trick.map((t, i) => (
+                <div key={`${t.card.id}-${i}`} className="flex flex-col items-center gap-1 animate-card-slam">
+                  <pre
+                    className="text-xs leading-tight font-bold px-2 py-1 border bg-[#0a0705]"
+                    style={{
+                      borderColor: t.by === 1 ? "#fb923c" : "#e2e8f0",
+                      color: t.card.suit === "♥" || t.card.suit === "♦" ? "#fb7185" : "#e2e8f0",
+                    }}
+                  >
+                    {`┌───┐\n│${t.card.rank.padEnd(2, " ")} │\n│ ${t.card.suit} │\n└───┘`}
+                  </pre>
+                  <span className="text-[10px] font-bold text-[#9ca3af]">
+                    {t.by === 1 ? "P1" : config.opponent === "friend" ? "P2" : "LUNA"}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
         </div>
-      </div>
-
-      {/* Player Hand */}
-      <div className="flex flex-wrap justify-center gap-1.5 max-w-4xl">
-        {activeHand.map((card) => {
-          const legal = !isAiTurn && !winner && (!ledSuit || !hasLed || card.suit === ledSuit);
-          const red = card.suit === "♥" || card.suit === "♦";
-          return (
-            <button
-              key={card.id}
-              type="button"
-              disabled={!legal}
-              onClick={() => legal && playCard(card, turn)}
-              className={`p-1 border transition-all ${
-                legal
-                  ? "cursor-pointer hover:-translate-y-1.5 hover:border-[#fb923c]"
-                  : "cursor-default opacity-35"
-              }`}
-              style={{
-                borderColor: legal ? "#3f2c1c" : "#1f1f24",
-                backgroundColor: "#0a0705",
-                color: red ? "#fb7185" : "#e2e8f0",
-              }}
-            >
-              <pre className="text-[11px] leading-tight font-bold">
-                {`┌───┐\n│${card.rank.padEnd(2, " ")} │\n│ ${card.suit} │\n└───┘`}
-              </pre>
-            </button>
-          );
-        })}
-      </div>
-    </div>
+      }
+      handContent={
+        <div className="flex flex-wrap justify-center gap-1.5 max-w-4xl">
+          {activeHand.map((card) => {
+            const legal = !isAiTurn && !resolving && !winner && (!ledSuit || !hasLed || card.suit === ledSuit);
+            const red = card.suit === "♥" || card.suit === "♦";
+            return (
+              <button
+                key={card.id}
+                type="button"
+                disabled={!legal}
+                onClick={() => legal && playCard(card, turn)}
+                className={`p-1 border transition-all ${
+                  legal
+                    ? "cursor-pointer hover:-translate-y-2 hover:border-[#fb923c]"
+                    : "cursor-default opacity-35"
+                }`}
+                style={{
+                  borderColor: legal ? "#3f2c1c" : "#1f1f24",
+                  backgroundColor: "#0a0705",
+                  color: red ? "#fb7185" : "#e2e8f0",
+                }}
+              >
+                <pre className="text-[11px] leading-tight font-bold">
+                  {`┌───┐\n│${card.rank.padEnd(2, " ")} │\n│ ${card.suit} │\n└───┘`}
+                </pre>
+              </button>
+            );
+          })}
+        </div>
+      }
+    />
   );
 }

@@ -5,6 +5,7 @@ import type { MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
+import { CardTableDesk } from "@/components/CardTableDesk";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { sfx } from "@/lib/sound/sfx";
 
@@ -88,6 +89,10 @@ export function UnoGame({
   const [pendingWild, setPendingWild] = useState<UnoCard | null>(null);
   const [unoCalled, setUnoCalled] = useState(false);
   const [winner, setWinner] = useState<1 | 2 | null>(null);
+  const [reversed, setReversed] = useState(false);
+  const [playSeq, setPlaySeq] = useState(0);
+  const [oppAction, setOppAction] = useState<string>("");
+  const [callout, setCallout] = useState<{ id: number; text: string; color: string } | null>(null);
 
   const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner;
 
@@ -144,8 +149,10 @@ export function UnoGame({
       setTopCard(card);
       setActiveColor(nextColor);
       setPendingWild(null);
+      setPlaySeq((n) => n + 1);
 
       let keepTurn = false;
+      const actor = turn === 1 ? "P1" : config.opponent === "friend" ? "P2" : "LUNA";
       if (card.kind === "+2") {
         const d2 = drawFromDeck(2, nextDeck);
         nextOpp = [...nextOpp, ...d2.drawn];
@@ -153,6 +160,7 @@ export function UnoGame({
         keepTurn = true;
         sfx.explosion();
         emitAsciiFx("capture");
+        setCallout({ id: Date.now(), text: `${actor} HIT +2 DRAW!`, color: "#facc15" });
       } else if (card.kind === "W+4") {
         const d4 = drawFromDeck(4, nextDeck);
         nextOpp = [...nextOpp, ...d4.drawn];
@@ -160,11 +168,28 @@ export function UnoGame({
         keepTurn = true;
         sfx.explosion();
         emitAsciiFx("explosion");
+        setCallout({ id: Date.now(), text: `${actor} DROPPED WILD +4!`, color: "#f43f5e" });
       } else if (card.kind === "SKIP" || card.kind === "REV") {
         keepTurn = true;
+        if (card.kind === "REV") setReversed((r) => !r);
         sfx.capture();
+        setCallout({
+          id: Date.now(),
+          text: card.kind === "REV" ? `${actor} REVERSED TURN!` : `${actor} SKIPPED OPPONENT!`,
+          color: COLOR_META[nextColor].hex,
+        });
       } else {
-        sfx.click();
+        sfx.cardSlap();
+        setCallout(
+          nextCur.length === 1
+            ? { id: Date.now(), text: `${actor} SHOUTED UNO!`, color: "#facc15" }
+            : null,
+        );
+      }
+      if (turn === 2) {
+        setOppAction(
+          `${config.opponent === "friend" ? "P2" : "LUNA"} PLAYED ${card.kind} ${COLOR_META[nextColor].name}`,
+        );
       }
 
       setCur(nextCur);
@@ -194,7 +219,10 @@ export function UnoGame({
     const curHand = turn === 1 ? p1Hand : p2Hand;
     const setCur = turn === 1 ? setP1Hand : setP2Hand;
     setCur([...curHand, ...drawn]);
-    sfx.drop();
+    sfx.cardFlip();
+    if (turn === 2) {
+      setOppAction(`${config.opponent === "friend" ? "P2" : "LUNA"} DREW FROM DECK`);
+    }
     setTurn(turn === 1 ? 2 : 1);
     if (config.opponent === "friend") setCurtainOpen(false);
   }, [winner, deck, turn, p1Hand, p2Hand, drawFromDeck, config.opponent]);
@@ -242,81 +270,91 @@ export function UnoGame({
   }
 
   const activeHand = turn === 1 || config.opponent !== "friend" ? p1Hand : p2Hand;
+  const isP2View = config.opponent === "friend" && turn === 2;
+  const oppCount = isP2View ? p1Hand.length : p2Hand.length;
+  const oppSeatLabel = config.opponent === "friend" ? (isP2View ? "PLAYER 1" : "PLAYER 2") : "LUNA SEAT";
 
   return (
-    <div className="flex flex-col items-center gap-6">
-      <div className="flex items-center gap-6 text-xs">
-        <span className="text-[#f43f5e] font-bold">P1 CARDS: {p1Hand.length}</span>
-        <span className="text-[#7c8296]">|</span>
-        <span className="text-[#facc15] font-bold">
-          {config.opponent === "friend" ? "P2" : "LUNA"} CARDS: {p2Hand.length}
-        </span>
-      </div>
-
-      {/* Table Top */}
-      <div className="flex items-center gap-6 border border-[#2d1a21] bg-[#0c0709]/90 px-8 py-5">
-        <button
-          type="button"
-          disabled={isAiTurn || Boolean(winner)}
-          onClick={handleDraw}
-          className="border border-[#3f3f46] bg-[#14141a] px-4 py-3 text-xs font-bold text-[#cbd5e1] hover:border-[#facc15] cursor-pointer disabled:opacity-40"
-        >
-          <pre className="leading-tight">{"┌─────┐\n│ UNO │\n│+DRAW│\n└─────┘"}</pre>
-        </button>
-
-        <div className="text-center">
-          <div className="text-[10px] mb-1 font-bold" style={{ color: COLOR_META[activeColor].hex }}>
-            ACTIVE: {COLOR_META[activeColor].name}
-          </div>
-          <pre
-            className="text-xs leading-tight font-bold px-2 py-1 border"
-            style={{
-              borderColor: COLOR_META[activeColor].hex,
-              color: COLOR_META[topCard.color].hex,
-            }}
-          >
-            {`┌─────┐\n│ ${topCard.kind.padEnd(4, " ")}│\n│ ${COLOR_META[topCard.color].name} │\n└─────┘`}
-          </pre>
-        </div>
-      </div>
-
-      {/* Wild Color Picker */}
-      {pendingWild && (
-        <div className="flex items-center gap-2 border border-[#2b3040] bg-[#07080c] p-3">
-          <span className="text-xs text-[#e2e8f0] mr-2">CHOOSE WILD COLOR:</span>
-          {(["R", "G", "B", "Y"] as const).map((col) => (
-            <button
-              key={col}
-              type="button"
-              onClick={() => playCard(pendingWild, col)}
-              className="px-3 py-1.5 text-xs font-bold border cursor-pointer"
-              style={{ borderColor: COLOR_META[col].hex, color: COLOR_META[col].hex }}
-            >
-              {COLOR_META[col].name}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Active Hand */}
-      <div className="flex flex-col items-center gap-3 w-full max-w-3xl">
-        {activeHand.length === 2 && !isAiTurn && !winner && (
+    <CardTableDesk
+      accentColor={COLOR_META[activeColor].hex}
+      opponentLabel={oppSeatLabel}
+      opponentCount={oppCount}
+      opponentTurn={turn === 2 && !winner}
+      opponentAction={oppAction}
+      opponentUno={oppCount === 1}
+      playerLabel={isP2View ? "PLAYER 2 HAND" : "YOUR HAND (P1)"}
+      playerCount={activeHand.length}
+      playerTurn={turn === 1 && !winner}
+      tableTag={`${reversed ? "↺ REVERSED" : "↻ CLOCKWISE"} · ${deck.length} IN DECK`}
+      callout={callout}
+      centerContent={
+        <div className="flex items-center justify-center gap-8 py-2">
           <button
             type="button"
-            onClick={() => {
-              sfx.capture();
-              setUnoCalled(true);
-            }}
-            className={`px-4 py-1.5 text-xs font-bold border cursor-pointer ${
-              unoCalled
-                ? "border-[#4ade80] bg-[#4ade80]/15 text-[#4ade80]"
-                : "border-[#facc15] text-[#facc15] animate-pulse"
-            }`}
+            disabled={isAiTurn || Boolean(winner)}
+            onClick={handleDraw}
+            className="border border-[#3f3f46] bg-[#14141a] px-4 py-3 text-xs font-bold text-[#cbd5e1] hover:border-[#facc15] hover:-translate-y-0.5 transition-all cursor-pointer disabled:opacity-40"
           >
-            {unoCalled ? "[ UNO! CALLED ✓ ]" : "[ ! CALL UNO! BEFORE PLAYING ]"}
+            <pre className="leading-tight">{"┌─────┐\n│ UNO │\n│+DRAW│\n└─────┘"}</pre>
+            <div className="text-[9px] text-[#7c8296] mt-1">{deck.length} LEFT</div>
           </button>
-        )}
 
+          <div className="text-center">
+            <div className="text-[10px] mb-1.5 font-bold tracking-widest" style={{ color: COLOR_META[activeColor].hex }}>
+              ACTIVE: {COLOR_META[activeColor].name}
+            </div>
+            <pre
+              key={playSeq}
+              className="text-xs leading-tight font-bold px-3 py-2 border-2 animate-card-slam bg-[#09070b]"
+              style={{
+                borderColor: COLOR_META[activeColor].hex,
+                color: COLOR_META[topCard.color].hex,
+                boxShadow: `0 0 18px ${COLOR_META[activeColor].hex}30`,
+              }}
+            >
+              {`┌─────┐\n│ ${topCard.kind.padEnd(4, " ")}│\n│ ${COLOR_META[topCard.color].name} │\n└─────┘`}
+            </pre>
+          </div>
+        </div>
+      }
+      controls={
+        <>
+          {pendingWild && (
+            <div className="flex items-center gap-2 border border-[#2b3040] bg-[#07080c] p-3 animate-card-draw">
+              <span className="text-xs text-[#e2e8f0] mr-2">CHOOSE WILD COLOR:</span>
+              {(["R", "G", "B", "Y"] as const).map((col) => (
+                <button
+                  key={col}
+                  type="button"
+                  onClick={() => playCard(pendingWild, col)}
+                  className="px-3 py-1.5 text-xs font-bold border cursor-pointer hover:scale-105 transition-transform"
+                  style={{ borderColor: COLOR_META[col].hex, color: COLOR_META[col].hex }}
+                >
+                  {COLOR_META[col].name}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeHand.length === 2 && !isAiTurn && !winner && (
+            <button
+              type="button"
+              onClick={() => {
+                sfx.capture();
+                setUnoCalled(true);
+              }}
+              className={`px-4 py-1.5 text-xs font-bold border cursor-pointer ${
+                unoCalled
+                  ? "border-[#4ade80] bg-[#4ade80]/15 text-[#4ade80]"
+                  : "border-[#facc15] text-[#facc15] animate-pulse"
+              }`}
+            >
+              {unoCalled ? "[ UNO! CALLED ✓ ]" : "[ ! CALL UNO! BEFORE PLAYING ]"}
+            </button>
+          )}
+        </>
+      }
+      handContent={
         <div className="flex flex-wrap justify-center gap-2">
           {activeHand.map((card) => {
             const playable = !isAiTurn && !winner && canPlay(card, topCard, activeColor);
@@ -332,13 +370,14 @@ export function UnoGame({
                 }}
                 className={`p-1.5 border transition-all ${
                   playable
-                    ? "cursor-pointer hover:-translate-y-1.5 hover:scale-105"
-                    : "cursor-default opacity-45"
+                    ? "cursor-pointer hover:-translate-y-2 hover:scale-105"
+                    : "cursor-default opacity-40"
                 }`}
                 style={{
                   borderColor: playable ? COLOR_META[card.color].hex : "#27272a",
                   color: COLOR_META[card.color].hex,
                   backgroundColor: "#0a080c",
+                  boxShadow: playable ? `0 4px 12px ${COLOR_META[card.color].hex}18` : "none",
                 }}
               >
                 <pre className="text-[11px] leading-tight font-bold">
@@ -348,7 +387,7 @@ export function UnoGame({
             );
           })}
         </div>
-      </div>
-    </div>
+      }
+    />
   );
 }

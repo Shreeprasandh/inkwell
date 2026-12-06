@@ -5,6 +5,7 @@ import type { MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
+import { CardTableDesk } from "@/components/CardTableDesk";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { sfx } from "@/lib/sound/sfx";
 
@@ -150,6 +151,9 @@ export function RummyGame({
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [curtainOpen, setCurtainOpen] = useState(config.opponent !== "friend");
   const [winner, setWinner] = useState<1 | 2 | null>(null);
+  const [discardSeq, setDiscardSeq] = useState(0);
+  const [oppAction, setOppAction] = useState("");
+  const [callout, setCallout] = useState<{ id: number; text: string; color: string } | null>(null);
 
   const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner;
   const activeHand = turn === 1 || config.opponent !== "friend" ? p1Hand : p2Hand;
@@ -183,12 +187,19 @@ export function RummyGame({
         setDeck(nextDeck);
       }
       if (!drawn) return;
-      sfx.drop();
+      sfx.cardFlip();
+      if (turn === 2) {
+        setOppAction(
+          source === "discard"
+            ? `${config.opponent === "friend" ? "P2" : "LUNA"} TOOK ${drawn.rank}${drawn.suit}`
+            : `${config.opponent === "friend" ? "P2" : "LUNA"} DREW STOCK`,
+        );
+      }
       if (turn === 1) setP1Hand((h) => [...h, drawn]);
       else setP2Hand((h) => [...h, drawn]);
       setPhase("discard");
     },
-    [winner, phase, discard, deck, turn],
+    [winner, phase, discard, deck, turn, config.opponent],
   );
 
   const discardCard = useCallback(
@@ -202,9 +213,14 @@ export function RummyGame({
       else setP2Hand(nextHand);
 
       setDiscard((d) => [...d, card]);
+      setDiscardSeq((n) => n + 1);
       setSelectedId(null);
       setPhase("draw");
-      sfx.click();
+      sfx.cardSlap();
+
+      if (turn === 2) {
+        setOppAction(`${config.opponent === "friend" ? "P2" : "LUNA"} DISCARDED ${card.rank}${card.suit}`);
+      }
 
       setTurn(turn === 1 ? 2 : 1);
       if (config.opponent === "friend") setCurtainOpen(false);
@@ -217,10 +233,12 @@ export function RummyGame({
     const rem = activeHand.filter((c) => c.id !== selectedId);
     const check = isValidRummyHand(rem, init.wildRank);
     if (!check.validShow) {
+      setCallout({ id: Date.now(), text: "INVALID SHOW — NEED PURE SEQ + 2ND LIFE!", color: "#f43f5e" });
       onCommentary("Invalid Show! Need Pure Sequence + 2nd Sequence + valid sets.");
       sfx.explosion();
       return;
     }
+    setCallout({ id: Date.now(), text: "RUMMY SHOW DECLARED!", color: "#facc15" });
     setWinner(turn);
     emitAsciiFx("win");
     if (turn === 1 || config.opponent === "friend") sfx.win();
@@ -272,119 +290,145 @@ export function RummyGame({
   }
 
   const topDiscard = discard[discard.length - 1];
+  const isP2View = config.opponent === "friend" && turn === 2;
+  const oppCount = isP2View ? p1Hand.length : p2Hand.length;
+  const oppSeatLabel = config.opponent === "friend" ? (isP2View ? "PLAYER 1" : "PLAYER 2") : "LUNA SEAT";
 
   return (
-    <div className="flex flex-col items-center gap-5">
-      <div className="flex flex-wrap items-center justify-center gap-4 text-xs">
-        <span className="text-[#facc15] font-bold">WILD JOKER: {init.wildRank}</span>
-        <span className="text-[#7c8296]">|</span>
-        <span className={handEval.hasPure ? "text-[#4ade80]" : "text-[#7c8296]"}>
-          PURE SEQ {handEval.hasPure ? "✓" : "○"}
-        </span>
-        <span className={handEval.hasSecondLife ? "text-[#4ade80]" : "text-[#7c8296]"}>
-          2ND LIFE {handEval.hasSecondLife ? "✓" : "○"}
-        </span>
-      </div>
-
-      {/* Draw & Discard Piles */}
-      <div className="flex items-center gap-6 border border-[#193329] bg-[#060b09]/90 px-8 py-4">
-        <button
-          type="button"
-          disabled={isAiTurn || phase !== "draw" || Boolean(winner)}
-          onClick={() => drawCard("deck")}
-          className="border border-[#34d399] px-4 py-2 text-xs font-bold text-[#34d399] disabled:opacity-35 cursor-pointer hover:bg-emerald-500/10"
-        >
-          <pre className="leading-tight">{"┌─────┐\n│DECK │\n│DRAW │\n└─────┘"}</pre>
-        </button>
-
-        <button
-          type="button"
-          disabled={isAiTurn || phase !== "draw" || !topDiscard || Boolean(winner)}
-          onClick={() => drawCard("discard")}
-          className="border border-[#facc15] px-4 py-2 text-xs font-bold text-[#facc15] disabled:opacity-35 cursor-pointer hover:bg-yellow-500/10"
-        >
-          <pre className="leading-tight">
-            {topDiscard
-              ? `┌─────┐\n│ ${topDiscard.rank.padEnd(2, " ")}  │\n│  ${topDiscard.suit}  │\n└─────┘`
-              : "EMPTY"}
-          </pre>
-        </button>
-      </div>
-
-      {/* Hand Actions */}
-      <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
-        <button
-          type="button"
-          onClick={() => {
-            sfx.click();
-            const sortFn = (a: RCard, b: RCard) =>
-              SUITS.indexOf(a.suit) - SUITS.indexOf(b.suit) || rankVal(a.rank) - rankVal(b.rank);
-            if (turn === 1) setP1Hand((h) => [...h].sort(sortFn));
-            else setP2Hand((h) => [...h].sort(sortFn));
-          }}
-          className="px-3 py-1 border border-[#2b3040] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
-        >
-          [ SORT SUIT ]
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            sfx.click();
-            const sortFn = (a: RCard, b: RCard) => rankVal(a.rank) - rankVal(b.rank);
-            if (turn === 1) setP1Hand((h) => [...h].sort(sortFn));
-            else setP2Hand((h) => [...h].sort(sortFn));
-          }}
-          className="px-3 py-1 border border-[#2b3040] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
-        >
-          [ SORT RANK ]
-        </button>
-        {!isAiTurn && phase === "discard" && selectedId && (
-          <>
+    <CardTableDesk
+      accentColor="#34d399"
+      opponentLabel={oppSeatLabel}
+      opponentCount={oppCount}
+      opponentTurn={turn === 2 && !winner}
+      opponentAction={oppAction}
+      playerLabel={isP2View ? "PLAYER 2 HAND" : "YOUR HAND (P1)"}
+      playerCount={activeHand.length}
+      playerTurn={turn === 1 && !winner}
+      tableTag={`WILD JOKER: ${init.wildRank} · PURE SEQ ${handEval.hasPure ? "✓" : "○"} · 2ND LIFE ${handEval.hasSecondLife ? "✓" : "○"}`}
+      callout={callout}
+      centerContent={
+        <div className="flex flex-col items-center gap-3 py-1">
+          <div className="flex items-center gap-8">
             <button
               type="button"
-              onClick={() => discardCard(selectedId)}
-              className="px-4 py-1.5 font-bold border border-[#34d399] text-[#34d399] cursor-pointer"
-            >
-              [ DISCARD SELECTED ]
-            </button>
-            <button
-              type="button"
-              onClick={declareShow}
-              className="px-4 py-1.5 font-bold border border-[#facc15] bg-[#facc15]/15 text-[#facc15] cursor-pointer"
-            >
-              [ ★ DECLARE SHOW ]
-            </button>
-          </>
-        )}
-      </div>
-
-      {/* 13/14-Card Hand */}
-      <div className="flex flex-wrap justify-center gap-1.5 max-w-4xl">
-        {activeHand.map((c) => {
-          const sel = selectedId === c.id;
-          const isWild = c.rank === init.wildRank;
-          const red = c.suit === "♥" || c.suit === "♦";
-          return (
-            <button
-              key={c.id}
-              type="button"
-              disabled={isAiTurn || Boolean(winner)}
-              onClick={() => {
-                sfx.click();
-                setSelectedId(sel ? null : c.id);
-              }}
-              className={`p-1 border transition-all cursor-pointer ${
-                sel ? "-translate-y-2 border-[#34d399] bg-[#34d399]/15" : isWild ? "border-[#facc15]/60 bg-[#0b100d]" : "border-[#27272a] bg-[#080d0a]"
+              disabled={isAiTurn || phase !== "draw" || Boolean(winner)}
+              onClick={() => drawCard("deck")}
+              className={`border px-4 py-2 text-xs font-bold transition-all cursor-pointer disabled:opacity-35 ${
+                !isAiTurn && phase === "draw"
+                  ? "border-[#34d399] text-[#34d399] hover:bg-emerald-500/15 hover:-translate-y-0.5"
+                  : "border-[#273831] text-[#34d399]"
               }`}
-              style={{ color: red ? "#fb7185" : "#e2e8f0" }}
             >
-              <pre className="text-[11px] leading-tight font-bold">
-                {`┌───┐\n│${c.rank.padEnd(2, " ")}${isWild ? "*" : " "}│\n│ ${c.suit} │\n└───┘`}
-              </pre>
+              <pre className="leading-tight">{"┌─────┐\n│DECK │\n│DRAW │\n└─────┘"}</pre>
+              <div className="text-[9px] text-[#7c8296] mt-1">{deck.length} LEFT</div>
             </button>
-          );
-        })}
-      </div>
-    </div>
+
+            <button
+              type="button"
+              disabled={isAiTurn || phase !== "draw" || !topDiscard || Boolean(winner)}
+              onClick={() => drawCard("discard")}
+              className={`border px-4 py-2 text-xs font-bold transition-all cursor-pointer disabled:opacity-35 ${
+                !isAiTurn && phase === "draw" && topDiscard
+                  ? "border-[#facc15] text-[#facc15] hover:bg-yellow-500/15 hover:-translate-y-0.5"
+                  : "border-[#3f3820] text-[#facc15]"
+              }`}
+            >
+              <pre key={discardSeq} className="leading-tight animate-card-slam">
+                {topDiscard
+                  ? `┌─────┐\n│ ${topDiscard.rank.padEnd(2, " ")}  │\n│  ${topDiscard.suit}  │\n└─────┘`
+                  : "EMPTY"}
+              </pre>
+              <div className="text-[9px] text-[#7c8296] mt-1">OPEN DISCARD ({discard.length})</div>
+            </button>
+          </div>
+          <div className="text-[11px] text-[#9ca3af]">
+            {isAiTurn
+              ? "LUNA ARRANGING HER HAND..."
+              : phase === "draw"
+                ? "STEP 1: CLICK STOCK DECK OR OPEN DISCARD TO DRAW"
+                : "STEP 2: SELECT ANY CARD BELOW & DISCARD (OR DECLARE SHOW)"}
+          </div>
+        </div>
+      }
+      controls={
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              sfx.click();
+              const sortFn = (a: RCard, b: RCard) =>
+                SUITS.indexOf(a.suit) - SUITS.indexOf(b.suit) || rankVal(a.rank) - rankVal(b.rank);
+              if (turn === 1) setP1Hand((h) => [...h].sort(sortFn));
+              else setP2Hand((h) => [...h].sort(sortFn));
+            }}
+            className="px-3 py-1.5 text-xs border border-[#2b3040] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
+          >
+            [ SORT SUIT ]
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              sfx.click();
+              const sortFn = (a: RCard, b: RCard) => rankVal(a.rank) - rankVal(b.rank);
+              if (turn === 1) setP1Hand((h) => [...h].sort(sortFn));
+              else setP2Hand((h) => [...h].sort(sortFn));
+            }}
+            className="px-3 py-1.5 text-xs border border-[#2b3040] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
+          >
+            [ SORT RANK ]
+          </button>
+          {!isAiTurn && phase === "discard" && selectedId && (
+            <>
+              <button
+                type="button"
+                onClick={() => discardCard(selectedId)}
+                className="px-4 py-1.5 text-xs font-bold border border-[#34d399] bg-[#34d399]/10 text-[#34d399] cursor-pointer"
+              >
+                [ DISCARD SELECTED ]
+              </button>
+              <button
+                type="button"
+                onClick={declareShow}
+                className="px-4 py-1.5 text-xs font-bold border border-[#facc15] bg-[#facc15]/15 text-[#facc15] cursor-pointer"
+              >
+                [ ★ DECLARE SHOW ]
+              </button>
+            </>
+          )}
+        </>
+      }
+      handContent={
+        <div className="flex flex-wrap justify-center gap-1.5 max-w-4xl">
+          {activeHand.map((c) => {
+            const sel = selectedId === c.id;
+            const isWild = c.rank === init.wildRank;
+            const red = c.suit === "♥" || c.suit === "♦";
+            return (
+              <button
+                key={c.id}
+                type="button"
+                disabled={isAiTurn || Boolean(winner)}
+                onClick={() => {
+                  sfx.click();
+                  setSelectedId(sel ? null : c.id);
+                }}
+                className={`p-1 border transition-all cursor-pointer ${
+                  sel
+                    ? "-translate-y-2.5 scale-105 border-[#34d399] bg-[#34d399]/15"
+                    : isWild
+                      ? "border-[#facc15]/60 bg-[#0b100d] hover:-translate-y-1"
+                      : "border-[#27272a] bg-[#080d0a] hover:-translate-y-1"
+                }`}
+                style={{ color: red ? "#fb7185" : "#e2e8f0" }}
+              >
+                <pre className="text-[11px] leading-tight font-bold">
+                  {`┌───┐\n│${c.rank.padEnd(2, " ")}${isWild ? "*" : " "}│\n│ ${c.suit} │\n└───┘`}
+                </pre>
+              </button>
+            );
+          })}
+        </div>
+      }
+    />
   );
 }

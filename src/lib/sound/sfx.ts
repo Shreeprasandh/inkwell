@@ -61,6 +61,23 @@ class RetroSfx {
     setTimeout(() => this.tone(580, 0.04, "square", 0.04, 390), 90);
   }
 
+  dieTick(step = 0) {
+    this.tone(420 + (step % 4) * 55, 0.025, "triangle", 0.03, 280);
+  }
+
+  dieLand() {
+    this.tone(280, 0.06, "sine", 0.07, 140);
+    setTimeout(() => this.tone(620, 0.05, "triangle", 0.04), 35);
+  }
+
+  cardSlap() {
+    this.tone(240, 0.055, "triangle", 0.07, 110);
+  }
+
+  cardFlip() {
+    this.tone(480, 0.035, "sine", 0.045, 720);
+  }
+
   slash() {
     this.tone(740, 0.11, "sawtooth", 0.07, 160);
   }

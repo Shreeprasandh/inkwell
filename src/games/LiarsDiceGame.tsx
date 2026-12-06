@@ -6,18 +6,10 @@ import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
+import { DIE_FACES } from "@/components/AsciiDie";
 import { sfx } from "@/lib/sound/sfx";
 
 const FACES = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
-
-const ASCII_DIE: Record<number, [string, string, string, string, string]> = {
-  1: ["┌─────┐", "│     │", "│  ●  │", "│     │", "└─────┘"],
-  2: ["┌─────┐", "│ ●   │", "│     │", "│   ● │", "└─────┘"],
-  3: ["┌─────┐", "│ ●   │", "│  ●  │", "│   ● │", "└─────┘"],
-  4: ["┌─────┐", "│ ● ● │", "│     │", "│ ● ● │", "└─────┘"],
-  5: ["┌─────┐", "│ ● ● │", "│  ●  │", "│ ● ● │", "└─────┘"],
-  6: ["┌─────┐", "│ ● ● │", "│ ● ● │", "│ ● ● │", "└─────┘"],
-};
 
 function rollDice(n: number): number[] {
   return Array.from({ length: n }, () => 1 + Math.floor(Math.random() * 6));
@@ -47,6 +39,7 @@ export function LiarsDiceGame({
   } | null>(null);
   const [winner, setWinner] = useState<1 | 2 | null>(null);
   const [rolling, setRolling] = useState(false);
+  const [rollSeed, setRollSeed] = useState(0);
 
   const totalDice = p1Dice.length + p2Dice.length;
   const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner && !revealState;
@@ -77,18 +70,28 @@ export function LiarsDiceGame({
   const startNextRound = useCallback(
     (p1Count: number, p2Count: number, starter: 1 | 2) => {
       setRolling(true);
+      setRevealState(null);
       sfx.dice();
-      setTimeout(() => {
+      let step = 0;
+      const tumbleInterval = setInterval(() => {
+        step++;
+        sfx.dieTick(step);
         setP1Dice(rollDice(p1Count));
         setP2Dice(rollDice(p2Count));
-        setCurrentBid(null);
-        setBidQty(1);
-        setBidFace(2);
-        setRevealState(null);
-        setTurn(starter);
-        setRolling(false);
-        if (config.opponent === "friend") setCurtainOpen(false);
-      }, 360);
+        setRollSeed((s) => s + 1);
+        if (step >= 7) {
+          clearInterval(tumbleInterval);
+          sfx.dieLand();
+          setP1Dice(rollDice(p1Count));
+          setP2Dice(rollDice(p2Count));
+          setCurrentBid(null);
+          setBidQty(1);
+          setBidFace(2);
+          setTurn(starter);
+          setRolling(false);
+          if (config.opponent === "friend") setCurtainOpen(false);
+        }
+      }, 85);
     },
     [config.opponent],
   );
@@ -205,13 +208,13 @@ export function LiarsDiceGame({
         <div className="flex flex-wrap justify-center items-center gap-3">
           {(revealState ? p1Dice : activeDice).map((d, i) => (
             <pre
-              key={i}
-              className={`text-xs leading-[1.15] font-bold transition-transform ${
-                rolling ? "animate-ascii-shake" : "hover:scale-105"
+              key={`${i}-${rollSeed}`}
+              className={`text-xs leading-[1.12] font-bold transition-transform ${
+                rolling ? "animate-dice-tumble" : rollSeed > 0 ? "animate-dice-land" : "hover:scale-105"
               }`}
-              style={{ color: "#fbbf24" }}
+              style={{ color: rolling ? "#fde68a" : "#fbbf24" }}
             >
-              {ASCII_DIE[d].join("\n")}
+              {(DIE_FACES[d] ?? DIE_FACES[1]).join("\n")}
             </pre>
           ))}
         </div>
@@ -223,11 +226,11 @@ export function LiarsDiceGame({
             <div className="flex flex-wrap justify-center items-center gap-3">
               {p2Dice.map((d, i) => (
                 <pre
-                  key={i}
-                  className="text-xs leading-[1.15] font-bold"
-                  style={{ color: "#f43f5e" }}
+                  key={`rev-${i}`}
+                  className="text-xs leading-[1.12] font-bold animate-card-slam"
+                  style={{ color: "#f43f5e", animationDelay: `${i * 55}ms` }}
                 >
-                  {ASCII_DIE[d].join("\n")}
+                  {(DIE_FACES[d] ?? DIE_FACES[1]).join("\n")}
                 </pre>
               ))}
             </div>

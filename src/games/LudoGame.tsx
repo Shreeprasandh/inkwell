@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
+import { AsciiDie, useAnimatedDieRoll } from "@/components/AsciiDie";
 import { sfx } from "@/lib/sound/sfx";
 
 // 52-cell outer track coordinates [row, col] on 15x15 Ludo grid (clockwise from Red start (6,1))
@@ -33,15 +34,6 @@ const RED_HOME: Array<[number, number]> = [
 const YELLOW_HOME: Array<[number, number]> = [
   [7, 13], [7, 12], [7, 11], [7, 10], [7, 9], [7, 8],
 ];
-
-const DIE_ART: Record<number, [string, string, string]> = {
-  1: ["┌───┐", "│ ● │", "└───┘"],
-  2: ["┌───┐", "│● ●│", "└───┘"],
-  3: ["┌───┐", "│●●●│", "└───┘"],
-  4: ["┌───┐", "│: :│", "└───┘"],
-  5: ["┌───┐", "│:●:│", "└───┘"],
-  6: ["┌───┐", "│:::│", "└───┘"],
-};
 
 // Token progress: -1 = yard, 0..50 = outer track steps from player's start, 51..56 = home col, 57 = crown!
 function getCoord(player: 1 | 2, prog: number): [number, number] | null {
@@ -72,16 +64,18 @@ export function LudoGame({
   const [p2Tokens, setP2Tokens] = useState<number[]>([-1, -1, -1, -1]);
   const [turn, setTurn] = useState<1 | 2>(1);
   const [die, setDie] = useState<number | null>(null);
+  const [spinFace, setSpinFace] = useState(6);
   const [rolling, setRolling] = useState(false);
+  const [hopJob, setHopJob] = useState<{
+    player: 1 | 2;
+    tokenIdx: number;
+    targetProg: number;
+    rolled: number;
+  } | null>(null);
   const [winner, setWinner] = useState<1 | 2 | null>(null);
   const [note, setNote] = useState("ROLL DIE TO DEPLOY FROM YARD");
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
+  const { rollWithPhysics } = useAnimatedDieRoll();
+  const stepping = hopJob !== null;
 
   const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner;
 
@@ -104,48 +98,77 @@ export function LudoGame({
   }, [winner, note, config.opponent, onStatusChange]);
 
   const rollDie = useCallback(() => {
-    if (winner || rolling || die !== null) return;
+    if (winner || rolling || stepping || die !== null) return;
     setRolling(true);
-    sfx.dice();
+    const who = turn === 1 ? "P1 RED" : config.opponent === "friend" ? "P2 GOLD" : "LUNA";
+    setNote(`${who} ROLLING...`);
 
-    timerRef.current = setTimeout(() => {
-      const rolled = 1 + Math.floor(Math.random() * 6);
-      setRolling(false);
-      setDie(rolled);
-      const who = turn === 1 ? "P1 RED" : config.opponent === "friend" ? "P2 GOLD" : "LUNA";
+    rollWithPhysics({
+      onFrame: (face) => setSpinFace(face),
+      onSettled: (rolled) => {
+        setRolling(false);
+        setSpinFace(rolled);
+        setDie(rolled);
 
-      const curTokens = turn === 1 ? p1Tokens : p2Tokens;
-      const canMove = curTokens.some((p) => (p === -1 && rolled === 6) || (p >= 0 && p + rolled <= 57));
-      if (!canMove) {
-        setNote(`${who} ROLLED ${rolled} — NO MOVES, TURN PASSES`);
-        timerRef.current = setTimeout(() => {
-          setDie(null);
-          setTurn(turn === 1 ? 2 : 1);
-        }, 700);
-      } else {
-        setNote(`${who} ROLLED ${rolled} — PICK A HIGHLIGHTED TOKEN`);
-      }
-    }, 240);
-  }, [winner, rolling, die, turn, p1Tokens, p2Tokens, config.opponent]);
+        const curTokens = turn === 1 ? p1Tokens : p2Tokens;
+        const canMove = curTokens.some((p) => (p === -1 && rolled === 6) || (p >= 0 && p + rolled <= 57));
+        if (!canMove) {
+          setNote(`${who} ROLLED ${rolled} — NO MOVES, TURN PASSES`);
+        } else {
+          setNote(`${who} ROLLED ${rolled} — PICK A HIGHLIGHTED TOKEN`);
+        }
+      },
+    });
+  }, [winner, rolling, stepping, die, turn, p1Tokens, p2Tokens, config.opponent, rollWithPhysics]);
+
+  // Auto-pass turn cleanly when rolled die has zero legal moves
+  useEffect(() => {
+    if (die === null || rolling || stepping || winner || movableIndices.length > 0) return;
+    const t = setTimeout(() => {
+      setDie(null);
+      const next = turn === 1 ? 2 : 1;
+      setTurn(next);
+      setNote(`${next === 1 ? "P1 RED" : config.opponent === "friend" ? "P2 GOLD" : "LUNA"} TURN — ROLL DIE`);
+    }, 720);
+    return () => clearTimeout(t);
+  }, [die, rolling, stepping, winner, movableIndices.length, turn, config.opponent]);
 
   const moveToken = useCallback(
     (tokenIdx: number) => {
-      if (die === null || winner || !movableIndices.includes(tokenIdx)) return;
+      if (die === null || winner || stepping || !movableIndices.includes(tokenIdx)) return;
       const rolled = die;
-      const myTokens = [...(turn === 1 ? p1Tokens : p2Tokens)];
-      const oppTokens = [...(turn === 1 ? p2Tokens : p1Tokens)];
-      const setMy = turn === 1 ? setP1Tokens : setP2Tokens;
-      const setOpp = turn === 1 ? setP2Tokens : setP1Tokens;
-
-      const curProg = myTokens[tokenIdx];
+      const curProg = (turn === 1 ? p1Tokens : p2Tokens)[tokenIdx];
       const nextProg = curProg === -1 ? 0 : curProg + rolled;
-      myTokens[tokenIdx] = nextProg;
+      setDie(null);
+      setHopJob({ player: turn, tokenIdx, targetProg: nextProg, rolled });
+    },
+    [die, winner, stepping, movableIndices, turn, p1Tokens, p2Tokens],
+  );
 
+  // Animate step-by-step token hopping along the track
+  useEffect(() => {
+    if (!hopJob) return;
+    const { player, tokenIdx, targetProg, rolled } = hopJob;
+    const curTokens = player === 1 ? p1Tokens : p2Tokens;
+    const curProg = curTokens[tokenIdx];
+
+    if (curProg < targetProg) {
+      const nextStep = curProg === -1 ? 0 : curProg + 1;
+      const t = setTimeout(() => {
+        sfx.click();
+        const setCur = player === 1 ? setP1Tokens : setP2Tokens;
+        setCur((prev) => prev.map((v, i) => (i === tokenIdx ? nextStep : v)));
+      }, 90);
+      return () => clearTimeout(t);
+    }
+
+    const t = setTimeout(() => {
+      const oppTokens = [...(player === 1 ? p2Tokens : p1Tokens)];
       let captured = false;
-      const landingTrack = getGlobalTrackIdx(turn, nextProg);
+      const landingTrack = getGlobalTrackIdx(player, targetProg);
       if (landingTrack !== null && !SAFE_TRACK.has(landingTrack)) {
         oppTokens.forEach((op, oi) => {
-          const oppTrack = getGlobalTrackIdx(turn === 1 ? 2 : 1, op);
+          const oppTrack = getGlobalTrackIdx(player === 1 ? 2 : 1, op);
           if (oppTrack === landingTrack) {
             oppTokens[oi] = -1;
             captured = true;
@@ -153,56 +176,62 @@ export function LudoGame({
         });
       }
 
-      setMy(myTokens);
       if (captured) {
-        setOpp(oppTokens);
+        if (player === 1) setP2Tokens(oppTokens);
+        else setP1Tokens(oppTokens);
         sfx.explosion();
         emitAsciiFx("capture");
-      } else if (nextProg === 57) {
+      } else if (targetProg === 57) {
         sfx.capture();
         emitAsciiFx("capture");
       } else {
         sfx.drop();
       }
 
-      setDie(null);
+      setHopJob(null);
 
-      if (myTokens.every((p) => p === 57)) {
-        setWinner(turn);
+      if (curTokens.every((p) => p === 57)) {
+        setWinner(player);
         emitAsciiFx("win");
-        if (turn === 1 || config.opponent === "friend") sfx.win();
+        if (player === 1 || config.opponent === "friend") sfx.win();
         else sfx.lose();
         return;
       }
 
-      const who = turn === 1 ? "P1 RED" : config.opponent === "friend" ? "P2 GOLD" : "LUNA";
-      const bonus = rolled === 6 || captured || nextProg === 57;
+      const who = player === 1 ? "P1 RED" : config.opponent === "friend" ? "P2 GOLD" : "LUNA";
+      const bonus = rolled === 6 || captured || targetProg === 57;
       if (bonus) {
         setNote(
           captured
             ? `${who} CAPTURED A TOKEN! BONUS ROLL!`
-            : nextProg === 57
+            : targetProg === 57
               ? `${who} TOKEN CROWNED! BONUS ROLL!`
               : `${who} ROLLED 6 — BONUS ROLL!`,
         );
       } else {
-        setTurn(turn === 1 ? 2 : 1);
-        setNote(`${turn === 1 ? (config.opponent === "friend" ? "P2 GOLD" : "LUNA") : "P1 RED"} TURN — ROLL DIE`);
-      }
-
-      if (turn === 2) {
-        const mood = captured ? "big_play" : nextProg === 57 ? "capture" : "move";
-        getOpponentComment(config, "Ludo", captured ? "Captured your token!" : `Moved token to ${nextProg}.`, mood).then(
-          onCommentary,
+        const nextTurn: 1 | 2 = player === 1 ? 2 : 1;
+        setTurn(nextTurn);
+        setNote(
+          `${nextTurn === 1 ? "P1 RED" : config.opponent === "friend" ? "P2 GOLD" : "LUNA"} TURN — ROLL DIE`,
         );
       }
-    },
-    [die, winner, movableIndices, turn, p1Tokens, p2Tokens, config, onCommentary],
-  );
+
+      if (player === 2) {
+        const mood = captured ? "big_play" : targetProg === 57 ? "capture" : "move";
+        getOpponentComment(
+          config,
+          "Ludo",
+          captured ? "Captured your token!" : `Moved token to ${targetProg}.`,
+          mood,
+        ).then(onCommentary);
+      }
+    }, 65);
+    return () => clearTimeout(t);
+  }, [hopJob, p1Tokens, p2Tokens, config, onCommentary]);
 
   // AI Roll + Pick
   useEffect(() => {
-    if (!isAiTurn) return;
+    if (!isAiTurn || stepping) return;
     if (die === null && !rolling) {
       const t = setTimeout(() => rollDie(), humanThinkMs(config.difficulty, "quick"));
       return () => clearTimeout(t);
@@ -236,19 +265,19 @@ export function LudoGame({
       }, humanThinkMs(config.difficulty, "quick"));
       return () => clearTimeout(t);
     }
-  }, [isAiTurn, die, rolling, movableIndices, config.difficulty, p1Tokens, p2Tokens, rollDie, moveToken]);
+  }, [isAiTurn, stepping, die, rolling, movableIndices, config.difficulty, p1Tokens, p2Tokens, rollDie, moveToken]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"]')) return;
-      if (e.code === "Space" && !isAiTurn && die === null && !rolling && !winner) {
+      if (e.code === "Space" && !isAiTurn && die === null && !rolling && !stepping && !winner) {
         e.preventDefault();
         rollDie();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isAiTurn, die, rolling, winner, rollDie]);
+  }, [isAiTurn, die, rolling, stepping, winner, rollDie]);
 
   // Build lookup of board cells -> tokens
   const cellTokens = new Map<string, Array<{ player: 1 | 2; idx: number }>>();
@@ -380,17 +409,36 @@ export function LudoGame({
           </div>
         </div>
 
-        <pre className={`text-sm leading-tight font-bold text-[#fbbf24] ${rolling ? "animate-ascii-shake" : ""}`}>
-          {DIE_ART[die ?? 6].join("\n")}
-        </pre>
+        <AsciiDie
+          value={die ?? spinFace}
+          rolling={rolling}
+          accentColor="#fbbf24"
+          disabled={isAiTurn || rolling || stepping || die !== null || Boolean(winner)}
+          onClick={rollDie}
+          caption={
+            rolling
+              ? "ROLLING..."
+              : stepping
+                ? "STEPPING..."
+                : die !== null
+                  ? `ROLLED ${die}`
+                  : "READY TO ROLL"
+          }
+        />
 
         <button
           type="button"
-          disabled={isAiTurn || rolling || die !== null || Boolean(winner)}
+          disabled={isAiTurn || rolling || stepping || die !== null || Boolean(winner)}
           onClick={rollDie}
           className="px-5 py-2.5 text-xs font-bold border border-[#fbbf24] text-[#fbbf24] hover:bg-amber-500/15 disabled:opacity-35 cursor-pointer"
         >
-          {die !== null ? `ROLLED ${die} — MOVE TOKEN` : "[ ROLL DIE (SPACE) ]"}
+          {rolling
+            ? "[ ROLLING... ]"
+            : stepping
+              ? "[ MOVING... ]"
+              : die !== null
+                ? `ROLLED ${die} — MOVE TOKEN`
+                : "[ ROLL DIE (SPACE) ]"}
         </button>
 
         {movableIndices.length > 0 && !isAiTurn && (
