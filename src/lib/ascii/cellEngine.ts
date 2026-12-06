@@ -109,7 +109,7 @@ export class AsciiCanvasField {
     }
   }
 
-  step(dt: number) {
+  step(dt: number, pointerRgb: RGB = [200, 220, 255]) {
     const decay = Math.pow(0.18, dt);
     for (let i = 0; i < this.trail.length; i++) {
       this.trail[i] *= decay;
@@ -119,7 +119,7 @@ export class AsciiCanvasField {
     if (this.pointerActive) {
       const pc = Math.floor(this.pointerX / this.cellW);
       const pr = Math.floor(this.pointerY / this.cellH);
-      this.depositTrail(pc, pr, 0.35, [200, 220, 255]);
+      this.depositTrail(pc, pr, 0.35, pointerRgb);
     }
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -153,8 +153,8 @@ export class AsciiCanvasField {
     const { cols, rows, cellW, cellH } = this;
     if (cols === 0 || rows === 0) return;
 
-    const w = cols * cellW;
-    const h = rows * cellH;
+    const w = ctx.canvas.width || cols * cellW;
+    const h = ctx.canvas.height || rows * cellH;
     ctx.fillStyle = bgHex;
     ctx.fillRect(0, 0, w, h);
 
@@ -162,12 +162,12 @@ export class AsciiCanvasField {
     ctx.strokeStyle = gridRgba;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let c = 0; c <= cols; c += 2) {
+    for (let c = 0; c <= cols + 1; c += 2) {
       const x = c * cellW + 0.5;
       ctx.moveTo(x, 0);
       ctx.lineTo(x, h);
     }
-    for (let r = 0; r <= rows; r += 2) {
+    for (let r = 0; r <= rows + 1; r += 2) {
       const y = r * cellH + 0.5;
       ctx.moveTo(0, y);
       ctx.lineTo(w, y);

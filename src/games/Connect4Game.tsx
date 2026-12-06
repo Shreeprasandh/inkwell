@@ -1,21 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Difficulty, MatchConfig } from "@/lib/ai/types";
+import type { Difficulty, GameComponentProps } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
+import { getMatchRng } from "@/lib/games/rng";
 import { sfx } from "@/lib/sound/sfx";
 
 const ROWS = 6;
 const COLS = 7;
 type Cell = 0 | 1 | 2;
-
-interface GameProps {
-  config: MatchConfig;
-  onStatusChange: (status: string) => void;
-  onCommentary: (text: string) => void;
-}
 
 function emptyBoard(): Cell[][] {
   return Array.from({ length: ROWS }, () => Array<Cell>(COLS).fill(0));
@@ -114,7 +109,10 @@ function minimax(
     const winner = b[win[0][0]][win[0][1]];
     return { col: -1, score: winner === ai ? 100000 + depth : -100000 - depth };
   }
-  if (validCols.length === 0 || depth === 0) {
+  if (validCols.length === 0) {
+    return { col: -1, score: 0 };
+  }
+  if (depth === 0) {
     return { col: validCols[0] ?? -1, score: evaluate(b, ai) };
   }
 
@@ -154,17 +152,17 @@ function minimax(
   }
 }
 
-function pickAiCol(b: Cell[][], diff: Difficulty): number {
+function pickAiCol(b: Cell[][], diff: Difficulty, rng: () => number): number {
   const valid = [0, 1, 2, 3, 4, 5, 6].filter((c) => getDropRow(b, c) !== -1);
   if (valid.length === 0) return -1;
-  if (diff === "casual" && Math.random() < 0.35) {
-    return valid[Math.floor(Math.random() * valid.length)];
+  if (diff === "casual" && rng() < 0.35) {
+    return valid[Math.floor(rng() * valid.length)];
   }
   const depth = diff === "casual" ? 2 : diff === "tactical" ? 4 : 6;
   return minimax(cloneBoard(b), depth, -Infinity, Infinity, true, 2).col;
 }
 
-export function Connect4Game({ config, onStatusChange, onCommentary }: GameProps) {
+export function Connect4Game({ config, onStatusChange, onCommentary, onMatchEnd }: GameComponentProps) {
   const [board, setBoard] = useState<Cell[][]>(() => emptyBoard());
   const [turn, setTurn] = useState<Cell>(1);
   const [hoverCol, setHoverCol] = useState<number | null>(null);
@@ -172,6 +170,7 @@ export function Connect4Game({ config, onStatusChange, onCommentary }: GameProps
   const [winCells, setWinCells] = useState<Array<[number, number]> | null>(null);
   const [isDraw, setIsDraw] = useState(false);
   const dropTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rngRef = useRef<(() => number) | null>(null);
 
   useEffect(() => {
     return () => {
@@ -223,9 +222,16 @@ export function Connect4Game({ config, onStatusChange, onCommentary }: GameProps
           const win = findWinCells(next);
           if (win) {
             setWinCells(win);
-            emitAsciiFx("win");
-            if (player === 1 || config.opponent === "friend") sfx.win();
-            else sfx.lose();
+            const humanWon = player === 1 || config.opponent === "friend";
+            if (humanWon) {
+              emitAsciiFx("win");
+              sfx.win();
+            } else {
+              sfx.lose();
+            }
+            onMatchEnd?.({
+              kind: player === 1 || config.opponent === "friend" ? "win" : "lose",
+            });
             getOpponentComment(
               config,
               "Connect 4",
@@ -236,6 +242,10 @@ export function Connect4Game({ config, onStatusChange, onCommentary }: GameProps
           }
           if (next[0].every((c) => c !== 0)) {
             setIsDraw(true);
+            onMatchEnd?.({ kind: "draw" });
+            if (player === 2) {
+              getOpponentComment(config, "Connect 4", "All chutes filled — draw!", "draw").then(onCommentary);
+            }
             return;
           }
           const nextTurn: Cell = player === 1 ? 2 : 1;
@@ -247,13 +257,15 @@ export function Connect4Game({ config, onStatusChange, onCommentary }: GameProps
       };
       dropTimerRef.current = setTimeout(step, 34);
     },
-    [board, winCells, isDraw, dropping, config, onCommentary],
+    [board, winCells, isDraw, dropping, config, onCommentary, onMatchEnd],
   );
 
   useEffect(() => {
     if (!isAiTurn || dropping) return;
+    if (!rngRef.current) rngRef.current = getMatchRng("connect4");
+    const rng = rngRef.current;
     const t = setTimeout(() => {
-      const col = pickAiCol(board, config.difficulty);
+      const col = pickAiCol(board, config.difficulty, rng);
       if (col !== -1) executeDrop(col, 2);
     }, humanThinkMs(config.difficulty, "normal"));
     return () => clearTimeout(t);
@@ -284,9 +296,9 @@ export function Connect4Game({ config, onStatusChange, onCommentary }: GameProps
         </span>
       </div>
 
-      {/* Column Hover Preview (matched to border-2 + p-3 of board) */}
-      <div className="border-2 border-transparent px-3">
-        <div className="grid grid-cols-7 gap-2">
+      {/* Column Hover Preview (matched to border-2 + p-1.5/p-3 of board) */}
+      <div className="border-2 border-transparent px-1.5 sm:px-3">
+        <div className="grid grid-cols-7 gap-1 sm:gap-2">
           {Array.from({ length: COLS }).map((_, c) => {
             const canDrop = getDropRow(board, c) !== -1 && !winCells && !isDraw && !isAiTurn && !dropping;
             return (
@@ -297,7 +309,7 @@ export function Connect4Game({ config, onStatusChange, onCommentary }: GameProps
                 onMouseEnter={() => setHoverCol(c)}
                 onMouseLeave={() => setHoverCol(null)}
                 onClick={() => canDrop && executeDrop(c, turn)}
-                className="w-10 sm:w-12 md:w-14 h-7 text-center text-sm font-bold cursor-pointer disabled:cursor-default transition-transform"
+                className="w-9 sm:w-12 md:w-14 h-7 text-center text-sm font-bold cursor-pointer disabled:cursor-default transition-transform"
                 style={{
                   color: turn === 1 ? "#fb923c" : "#60a5fa",
                   opacity: hoverCol === c && canDrop ? 1 : 0.25,
@@ -312,8 +324,8 @@ export function Connect4Game({ config, onStatusChange, onCommentary }: GameProps
       </div>
 
       {/* ASCII Chute Grid */}
-      <div className="border-2 border-[#2b3040] bg-[#06070b] p-3">
-        <div className="grid grid-cols-7 gap-2">
+      <div className="border-2 border-[#2b3040] bg-[#06070b] p-1.5 sm:p-3">
+        <div className="grid grid-cols-7 gap-1 sm:gap-2">
           {board.map((row, r) =>
             row.map((cell, c) => {
               const isDrop = dropping && dropping.col === c && dropping.row === r;
@@ -328,9 +340,9 @@ export function Connect4Game({ config, onStatusChange, onCommentary }: GameProps
                   onMouseEnter={() => setHoverCol(c)}
                   onMouseLeave={() => setHoverCol(null)}
                   onClick={() => canDrop && executeDrop(c, turn)}
-                  className={`w-10 h-10 sm:w-12 sm:h-12 md:w-14 md:h-14 border flex items-center justify-center text-2xl md:text-3xl transition-all ${
+                  className={`w-9 h-9 sm:w-12 sm:h-12 md:w-14 md:h-14 border flex items-center justify-center text-xl sm:text-2xl md:text-3xl transition-all ${
                     canDrop ? "cursor-pointer hover:scale-[1.04] active:scale-95" : "cursor-default"
-                  } ${won ? "animate-pulse scale-105" : ""}`}
+                  } ${won ? "scale-105 ring-1 ring-[#fef08a]" : ""}`}
                   style={{
                     borderColor: won
                       ? "#fef08a"

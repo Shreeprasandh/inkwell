@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { MatchConfig } from "@/lib/ai/types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { GameComponentProps } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
+import { getMatchRng } from "@/lib/games/rng";
 import { sfx } from "@/lib/sound/sfx";
 
 type Piece = 0 | 1 | 2 | 3 | 4;
@@ -123,17 +124,16 @@ export function CheckersGame({
   config,
   onStatusChange,
   onCommentary,
-}: {
-  config: MatchConfig;
-  onStatusChange: (s: string) => void;
-  onCommentary: (t: string) => void;
-}) {
+  onMatchEnd,
+  onScoreChange,
+}: GameComponentProps) {
   const [board, setBoard] = useState<Piece[][]>(() => initCheckers());
   const [turn, setTurn] = useState<1 | 2>(1);
   const [lockedPiece, setLockedPiece] = useState<[number, number] | null>(null);
   const [selected, setSelected] = useState<[number, number] | null>(null);
   const [lastMove, setLastMove] = useState<[number, number] | null>(null);
   const [winner, setWinner] = useState<1 | 2 | null>(null);
+  const rngRef = useRef<(() => number) | null>(null);
 
   const moves = useMemo(() => getAllMoves(board, turn, lockedPiece, false), [board, turn, lockedPiece]);
   const counts = useMemo(() => {
@@ -211,35 +211,55 @@ export function CheckersGame({
 
       setLockedPiece(null);
       setSelected(null);
+      let nextP1 = 0;
+      let nextP2 = 0;
+      for (const row of next) {
+        for (const c of row) {
+          if (isP1(c)) nextP1++;
+          else if (isP2(c)) nextP2++;
+        }
+      }
+      onScoreChange?.(nextP1 - nextP2);
+
       const nextPlayer: 1 | 2 = turn === 1 ? 2 : 1;
       const oppMoves = getAllMoves(next, nextPlayer, null, false);
       if (oppMoves.length === 0) {
         setWinner(turn);
-        emitAsciiFx("win");
-        if (turn === 1 || config.opponent === "friend") sfx.win();
-        else sfx.lose();
+        const humanWon = turn === 1 || config.opponent === "friend";
+        if (humanWon) {
+          emitAsciiFx("win");
+          sfx.win();
+        } else {
+          sfx.lose();
+        }
+        onMatchEnd?.({
+          kind: turn === 1 || config.opponent === "friend" ? "win" : "lose",
+          score: nextP1,
+        });
       } else {
         setTurn(nextPlayer);
       }
     },
-    [board, turn, config.opponent],
+    [board, turn, config.opponent, onMatchEnd, onScoreChange],
   );
 
   useEffect(() => {
     if (!isAiTurn) return;
     const aiMoves = getAllMoves(board, 2, null, true);
     if (aiMoves.length === 0) return;
+    if (!rngRef.current) rngRef.current = getMatchRng("checkers");
+    const rng = rngRef.current;
 
     const t = setTimeout(() => {
       let chosen = aiMoves[0];
       if (config.difficulty === "casual") {
-        chosen = aiMoves[Math.floor(Math.random() * aiMoves.length)];
+        chosen = aiMoves[Math.floor(rng() * aiMoves.length)];
       } else {
         let best = -Infinity;
         for (const m of aiMoves) {
           let score = m.captures.length * 30 + m.tr * 2;
-          if (m.tr === 7) score += 16;
-          score += Math.random() * (config.difficulty === "ruthless" ? 1 : 5);
+          if (!isKing(board[m.fr][m.fc]) && m.tr === 7) score += 16;
+          score += rng() * (config.difficulty === "ruthless" ? 1 : 5);
           if (score > best) {
             best = score;
             chosen = m;
@@ -280,7 +300,7 @@ export function CheckersGame({
         </span>
       </div>
 
-      <div className="border border-[#3b2020] bg-[#080506]/90 p-3 shadow-[0_0_24px_rgba(239,68,68,0.06)]">
+      <div className="border border-[#3b2020] bg-[#080506]/90 p-1.5 sm:p-3">
         <div className="text-[10px] text-[#ef4444]/80 pb-1.5 border-b border-[#251515] mb-2 text-center">
           ╔══ CHECKERS BOARD · 8×8 ══╗
         </div>
@@ -306,9 +326,11 @@ export function CheckersGame({
                     else if (canSelect) {
                       sfx.click();
                       setSelected([r, c]);
+                    } else if (!lockedPiece) {
+                      setSelected(null);
                     }
                   }}
-                  className={`w-10 h-10 sm:w-12 sm:h-12 md:w-14 md:h-14 flex items-center justify-center transition-all border ${
+                  className={`w-8 h-8 sm:w-12 sm:h-12 md:w-14 md:h-14 flex items-center justify-center transition-all border ${
                     targetMove || canSelect ? "cursor-pointer hover:scale-[1.04] active:scale-95" : "cursor-default"
                   }`}
                   style={{
@@ -326,17 +348,17 @@ export function CheckersGame({
                   }}
                 >
                   {cell === 1 ? (
-                    <pre className="text-[10px] leading-tight font-bold">{"(●)\n▀▀▀"}</pre>
+                    <pre className="text-[8px] sm:text-[10px] leading-tight font-bold">{"(●)\n▀▀▀"}</pre>
                   ) : cell === 2 ? (
-                    <pre className="text-[10px] leading-tight font-bold">{"+K+\n[●]"}</pre>
+                    <pre className="text-[8px] sm:text-[10px] leading-tight font-bold">{"+K+\n[●]"}</pre>
                   ) : cell === 3 ? (
-                    <pre className="text-[10px] leading-tight font-bold">{"(○)\n▀▀▀"}</pre>
+                    <pre className="text-[8px] sm:text-[10px] leading-tight font-bold">{"(○)\n▀▀▀"}</pre>
                   ) : cell === 4 ? (
-                    <pre className="text-[10px] leading-tight font-bold">{"+K+\n[○]"}</pre>
+                    <pre className="text-[8px] sm:text-[10px] leading-tight font-bold">{"+K+\n[○]"}</pre>
                   ) : targetMove ? (
-                    <span className="text-xs font-bold text-[#fde68a]">[◎]</span>
+                    <span className="text-[10px] sm:text-xs font-bold text-[#fde68a]">[◎]</span>
                   ) : dark ? (
-                    <span className="text-[10px] opacity-25">░░</span>
+                    <span className="text-[8px] sm:text-[10px] opacity-25">░░</span>
                   ) : null}
                 </button>
               );

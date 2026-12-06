@@ -74,7 +74,7 @@ export function DotsBoxesGame({
 
   const claimEdge = useCallback(
     (kind: "h" | "v", r: number, c: number) => {
-      if (winner) return;
+      if (winner || isAiTurn) return;
       if (kind === "h" && hEdges[r][c] !== 0) return;
       if (kind === "v" && vEdges[r][c] !== 0) return;
 
@@ -116,19 +116,22 @@ export function DotsBoxesGame({
           }
         }
         setWinner(p1 > p2 ? 1 : p2 > p1 ? 2 : "DRAW");
-        emitAsciiFx("win");
-        if (p1 > p2 || (config.opponent === "friend" && p2 > p1)) sfx.win();
-        else if (p2 > p1) sfx.lose();
+        if (p1 > p2 || (config.opponent === "friend" && p2 > p1)) {
+          emitAsciiFx("win");
+          sfx.win();
+        } else if (p2 > p1) {
+          sfx.lose();
+        }
         return;
       }
 
       if (gained === 0) {
         setTurn(turn === 1 ? 2 : 1);
-      } else {
+      } else if (turn === 1 || config.opponent === "friend") {
         onCommentary(`Box captured! Bonus turn.`);
       }
     },
-    [winner, hEdges, vEdges, boxes, turn, countBoxSides, config.opponent, onCommentary],
+    [winner, isAiTurn, hEdges, vEdges, boxes, turn, countBoxSides, config.opponent, onCommentary],
   );
 
   useEffect(() => {
@@ -191,7 +194,7 @@ export function DotsBoxesGame({
         </span>
       </div>
 
-      <div className="border border-[#1c2b3a] bg-[#06090f]/90 p-5 select-none">
+      <div className="border border-[#1c2b3a] bg-[#06090f] p-2.5 sm:p-5 select-none max-w-full">
         <div className="flex flex-col">
           {Array.from({ length: DOTS }).map((_, r) => (
             <div key={r}>
@@ -199,7 +202,7 @@ export function DotsBoxesGame({
               <div className="flex items-center">
                 {Array.from({ length: DOTS }).map((__, c) => (
                   <div key={c} className="flex items-center">
-                    <span className="w-5 h-5 flex items-center justify-center text-sm font-bold text-[#e2e8f0]">
+                    <span className="w-4 h-4 sm:w-5 sm:h-5 flex items-center justify-center text-xs sm:text-sm font-bold text-[#e2e8f0]">
                       ●
                     </span>
                     {c < BOXES && (
@@ -208,9 +211,11 @@ export function DotsBoxesGame({
                         disabled={hEdges[r][c] !== 0 || isAiTurn || Boolean(winner)}
                         onClick={() => claimEdge("h", r, c)}
                         aria-label={`Horizontal edge ${r}-${c}`}
-                        className={`w-14 sm:w-16 h-5 flex items-center justify-center text-xs font-bold transition-colors ${
+                        className={`w-11 sm:w-16 h-4 sm:h-5 flex items-center justify-center text-xs font-bold transition-colors whitespace-nowrap overflow-hidden ${
                           hEdges[r][c] === 0 && !isAiTurn && !winner
-                            ? "cursor-pointer text-[#475569] hover:text-[#38bdf8]"
+                            ? turn === 1
+                              ? "cursor-pointer text-[#64748b] hover:text-[#38bdf8]"
+                              : "cursor-pointer text-[#64748b] hover:text-[#fb923c]"
                             : "cursor-default"
                         }`}
                         style={{
@@ -222,7 +227,17 @@ export function DotsBoxesGame({
                                 : undefined,
                         }}
                       >
-                        {hEdges[r][c] ? "━━━━━" : "· · ·"}
+                        {hEdges[r][c] ? (
+                          <>
+                            <span className="sm:hidden">━━━</span>
+                            <span className="hidden sm:inline">━━━━━</span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="sm:hidden">···</span>
+                            <span className="hidden sm:inline">· · ·</span>
+                          </>
+                        )}
                       </button>
                     )}
                   </div>
@@ -239,9 +254,11 @@ export function DotsBoxesGame({
                         disabled={vEdges[r][c] !== 0 || isAiTurn || Boolean(winner)}
                         onClick={() => claimEdge("v", r, c)}
                         aria-label={`Vertical edge ${r}-${c}`}
-                        className={`w-5 h-14 sm:h-16 flex items-center justify-center leading-none transition-colors ${
+                        className={`w-4 sm:w-5 h-11 sm:h-16 flex items-center justify-center leading-none transition-colors ${
                           vEdges[r][c] === 0 && !isAiTurn && !winner
-                            ? "cursor-pointer text-[#475569] hover:text-[#38bdf8]"
+                            ? turn === 1
+                              ? "cursor-pointer text-[#64748b] hover:text-[#38bdf8]"
+                              : "cursor-pointer text-[#64748b] hover:text-[#fb923c]"
                             : "cursor-default"
                         }`}
                         style={{
@@ -261,7 +278,9 @@ export function DotsBoxesGame({
                       </button>
                       {c < BOXES && (
                         <div
-                          className="w-14 sm:w-16 h-14 sm:h-16 flex items-center justify-center text-xs font-bold transition-colors"
+                          className={`w-11 sm:w-16 h-11 sm:h-16 flex items-center justify-center text-xs font-bold transition-colors ${
+                            boxes[r][c] ? "animate-card-slam" : ""
+                          }`}
                           style={{
                             backgroundColor:
                               boxes[r][c] === 1

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
+import { getMatchRng, shuffleInPlace } from "@/lib/games/rng";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { sfx } from "@/lib/sound/sfx";
@@ -12,11 +13,7 @@ const LETTERS = ["B", "I", "N", "G", "O"];
 
 function shuffledCard(): number[] {
   const nums = Array.from({ length: 25 }, (_, i) => i + 1);
-  for (let i = nums.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [nums[i], nums[j]] = [nums[j], nums[i]];
-  }
-  return nums;
+  return shuffleInPlace(nums, getMatchRng("bingo"));
 }
 
 function countCompletedLines(card: number[], called: Set<number>): { count: number; litCells: Set<number> } {
@@ -141,7 +138,6 @@ export function BingoGame({
 
       if (nextP1 >= 5 && nextP2 >= 5) {
         setWinner("DRAW");
-        emitAsciiFx("win");
         sfx.win();
         return;
       }
@@ -153,9 +149,12 @@ export function BingoGame({
       }
       if (nextP2 >= 5) {
         setWinner(2);
-        emitAsciiFx("win");
-        if (config.opponent === "friend") sfx.win();
-        else sfx.lose();
+        if (config.opponent === "friend") {
+          emitAsciiFx("win");
+          sfx.win();
+        } else {
+          sfx.lose();
+        }
         return;
       }
 
@@ -192,18 +191,29 @@ export function BingoGame({
 
   const activeCard = turn === 1 || config.opponent !== "friend" ? p1Card : p2Card;
   const activeLines = turn === 1 || config.opponent !== "friend" ? p1Lines : p2Lines;
+  const lastCall = calledList.length > 0 ? calledList[calledList.length - 1] : null;
+  const canShuffle =
+    !isAiTurn && !winner && ((turn === 1 && calledList.length === 0) || (config.opponent === "friend" && turn === 2 && calledList.length <= 1));
 
   return (
-    <div className="flex flex-col items-center gap-5">
-      <div className="flex items-center gap-6 text-xs">
+    <div className="flex flex-col items-center gap-4">
+      <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6 text-xs tabular-nums">
         <span className="text-[#facc15] font-bold">P1 LINES: {Math.min(5, p1Lines.count)}/5</span>
         <span className="text-[#7c8296]">|</span>
         <span className="text-[#38bdf8] font-bold">
           {config.opponent === "friend" ? "P2" : "LUNA"} LINES: {Math.min(5, p2Lines.count)}/5
         </span>
+        {lastCall !== null && (
+          <span
+            key={lastCall}
+            className="animate-card-slam border border-[#38bdf8] bg-[#38bdf8]/10 px-2 py-0.5 text-[#38bdf8] font-bold"
+          >
+            LAST CALL: #{lastCall}
+          </span>
+        )}
       </div>
 
-      <div className="border-2 border-[#3f3818] bg-[#09090b]/90 p-3 sm:p-4">
+      <div className="border-2 border-[#3f3818] bg-[#09090b] p-2.5 sm:p-4 max-w-full">
         {/* B I N G O Header */}
         <div className="grid grid-cols-5 gap-1.5 mb-2">
           {LETTERS.map((ch, idx) => {
@@ -233,13 +243,13 @@ export function BingoGame({
             const clickable = !struck && !isAiTurn && !winner && !awaitingPass;
             return (
               <button
-                key={idx}
+                key={`${idx}-${struck ? "x" : "o"}`}
                 type="button"
                 disabled={!clickable}
                 onClick={() => clickable && callNumber(num)}
-                className={`w-12 h-12 sm:w-14 sm:h-14 border text-sm sm:text-base font-bold flex items-center justify-center transition-all ${
-                  clickable ? "cursor-pointer hover:border-[#facc15] hover:scale-105 active:scale-95" : "cursor-default"
-                }`}
+                className={`w-11 h-11 sm:w-14 sm:h-14 border text-xs sm:text-base font-bold flex items-center justify-center transition-colors tabular-nums ${
+                  clickable ? "cursor-pointer hover:border-[#facc15] active:scale-95" : "cursor-default"
+                } ${struck && num === lastCall ? "animate-card-slam" : ""}`}
                 style={{
                   borderColor: inLine ? "#facc15" : struck ? "#38bdf8" : "#27272a",
                   backgroundColor: inLine
@@ -256,9 +266,9 @@ export function BingoGame({
           })}
         </div>
 
-        <div className="flex items-center justify-between pt-3 mt-3 border-t border-[#1e1e26] text-[11px] text-[#9ca3af]">
+        <div className="flex items-center justify-between pt-3 mt-3 border-t border-[#1e1e26] text-[11px] text-[#9ca3af] tabular-nums">
           <span>CALLED: {calledList.length}/25</span>
-          {calledList.length === 0 && (
+          {canShuffle && (
             <button
               type="button"
               onClick={() => {

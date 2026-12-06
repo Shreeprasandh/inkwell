@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MatchConfig } from "@/lib/ai/types";
+import type { GameComponentProps } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
+import { getMatchRng } from "@/lib/games/rng";
 import { sfx } from "@/lib/sound/sfx";
 
 function initPits(): number[] {
@@ -38,21 +39,22 @@ export function MancalaGame({
   config,
   onStatusChange,
   onCommentary,
-}: {
-  config: MatchConfig;
-  onStatusChange: (s: string) => void;
-  onCommentary: (t: string) => void;
-}) {
+  onMatchEnd,
+  onScoreChange,
+}: GameComponentProps) {
   const [pits, setPits] = useState<number[]>(() => initPits());
   const [turn, setTurn] = useState<1 | 2>(1);
   const [activePit, setActivePit] = useState<number | null>(null);
   const [sowing, setSowing] = useState(false);
   const [gameOver, setGameOver] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearActiveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rngRef = useRef<(() => number) | null>(null);
 
   useEffect(() => {
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
+      if (clearActiveRef.current) clearTimeout(clearActiveRef.current);
     };
   }, []);
 
@@ -80,6 +82,10 @@ export function MancalaGame({
   const sow = useCallback(
     (pitIdx: number) => {
       if (pits[pitIdx] === 0 || gameOver || sowing) return;
+      if (clearActiveRef.current) {
+        clearTimeout(clearActiveRef.current);
+        clearActiveRef.current = null;
+      }
       setSowing(true);
       const working = [...pits];
       let seeds = working[pitIdx];
@@ -121,7 +127,7 @@ export function MancalaGame({
           }
         }
 
-        timerRef.current = setTimeout(() => setActivePit(null), 220);
+        clearActiveRef.current = setTimeout(() => setActivePit(null), 220);
 
         const p1Empty = working.slice(0, 6).every((v) => v === 0);
         const p2Empty = working.slice(7, 13).every((v) => v === 0);
@@ -131,21 +137,44 @@ export function MancalaGame({
           for (let i = 0; i < 6; i++) working[i] = 0;
           for (let i = 7; i < 13; i++) working[i] = 0;
           setPits([...working]);
+          onScoreChange?.(working[6]);
           setGameOver(true);
           setSowing(false);
-          if (working[6] > working[13] || (config.opponent === "friend" && working[13] > working[6])) {
+          const humanWon = working[6] > working[13] || (config.opponent === "friend" && working[13] > working[6]);
+          if (humanWon) {
+            emitAsciiFx("win");
             sfx.win();
           } else if (working[13] > working[6]) {
             sfx.lose();
           }
+          onMatchEnd?.({
+            kind:
+              working[6] > working[13]
+                ? "win"
+                : working[13] > working[6]
+                  ? config.opponent === "friend"
+                    ? "win"
+                    : "lose"
+                  : "draw",
+            score: working[6],
+          });
+          if (turn === 2 && config.opponent !== "friend") {
+            getOpponentComment(
+              config,
+              "Mancala",
+              `Match over: ${working[13]} vs ${working[6]}.`,
+              working[13] > working[6] ? "win" : working[6] > working[13] ? "lose" : "draw",
+            ).then(onCommentary);
+          }
           return;
         }
 
+        onScoreChange?.(working[6]);
         setPits([...working]);
         setSowing(false);
         const extraTurn = (turn === 1 && idx === 6) || (turn === 2 && idx === 13);
         if (extraTurn) {
-          onCommentary("Landed in store — EXTRA TURN!");
+          onCommentary(`${turn === 1 ? "P1" : config.opponent === "friend" ? "P2" : "Luna"} landed in store — EXTRA TURN!`);
         } else {
           setTurn(turn === 1 ? 2 : 1);
           if (turn === 2) {
@@ -156,22 +185,26 @@ export function MancalaGame({
 
       timerRef.current = setTimeout(step, 85);
     },
-    [pits, gameOver, sowing, turn, config, onCommentary],
+    [pits, gameOver, sowing, turn, config, onCommentary, onMatchEnd, onScoreChange],
   );
 
   useEffect(() => {
     if (!isAiTurn) return;
     const legal = [7, 8, 9, 10, 11, 12].filter((i) => pits[i] > 0);
     if (legal.length === 0) return;
+    if (!rngRef.current) rngRef.current = getMatchRng("mancala");
+    const rng = rngRef.current;
 
     const timer = setTimeout(() => {
       let chosen = legal[0];
       if (config.difficulty === "casual") {
-        chosen = legal[Math.floor(Math.random() * legal.length)];
+        chosen = legal[Math.floor(rng() * legal.length)];
       } else if (config.difficulty === "tactical") {
         let best = -Infinity;
         for (const i of legal) {
-          const score = (i + pits[i] === 13 ? 20 : 0) + pits[i] * 0.5;
+          // Exact step distance to AI store (13) accounting for full 13-pit lap skipping P1 store (6)
+          const wrapsToStore = pits[i] > 0 && (pits[i] - (13 - i)) % 13 === 0;
+          const score = (wrapsToStore ? 20 : 0) + pits[i] * 0.5 + rng() * 0.5;
           if (score > best) {
             best = score;
             chosen = i;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { rollDieFace } from "@/lib/games/rng";
 import { sfx } from "@/lib/sound/sfx";
 
 export const DIE_FACES: Record<number, [string, string, string, string, string]> = {
@@ -15,8 +16,8 @@ export const DIE_FACES: Record<number, [string, string, string, string, string]>
 const ROLL_INTERVALS = [45, 55, 70, 90, 120, 165];
 
 /**
- * Decelerating physics die roller: cycles random faces with friction ticks,
- * then settles onto a crisp final face before invoking `onSettled`.
+ * Decelerating physics die roller: cycles random visual frames with friction ticks,
+ * then settles onto an unbiased `rollDieFace()` outcome before invoking `onSettled`.
  */
 export function useAnimatedDieRoll() {
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -38,7 +39,7 @@ export function useAnimatedDieRoll() {
     timersRef.current.forEach(clearTimeout);
     timersRef.current = [];
 
-    const finalFace = 1 + Math.floor(Math.random() * 6);
+    const finalFace = rollDieFace();
     sfx.dice();
 
     let elapsed = 0;
@@ -108,23 +109,18 @@ export function AsciiDie({
         disabled={disabled || !onClick}
         aria-label={`Dice tray showing ${value}`}
         className={`relative border px-5 py-3 bg-[#06070b] transition-colors ${
-          onClick && !disabled ? "cursor-pointer hover:bg-white/[0.04]" : "cursor-default"
+          onClick && !disabled ? "cursor-pointer hover:bg-white/[0.04] active:scale-[0.98]" : "cursor-default"
         }`}
         style={{
-          borderColor: rolling ? accentColor : landCount > 0 ? `${accentColor}99` : "#2a2f3e",
-          boxShadow: rolling
-            ? `0 0 18px ${accentColor}30`
-            : landCount > 0
-              ? `0 0 10px ${accentColor}1c`
-              : "none",
+          borderColor: rolling ? accentColor : landCount > 0 ? `${accentColor}aa` : "#2a2f3e",
         }}
       >
-        <div className="text-[9px] tracking-[0.2em] text-[#64748b] mb-1 text-center">
+        <div className="text-[9px] tracking-[0.2em] text-[#8e95aa] mb-1 text-center">
           {rolling ? "TUMBLING" : "DICE TRAY"}
         </div>
         <pre
           key={rolling ? "rolling" : `land-${landCount}-${value}`}
-          className={`text-sm sm:text-base leading-[1.12] font-bold select-none ${
+          className={`text-sm sm:text-base leading-[1.12] font-bold select-none tabular-nums ${
             rolling ? "animate-dice-tumble" : landCount > 0 ? "animate-dice-land" : ""
           }`}
           style={{ color: rolling ? "#fde68a" : accentColor }}
@@ -133,7 +129,7 @@ export function AsciiDie({
         </pre>
       </button>
       {caption && (
-        <span className="text-[10px] tracking-widest font-bold" style={{ color: accentColor }}>
+        <span className="text-[10px] tracking-widest font-bold tabular-nums" style={{ color: accentColor }}>
           {caption}
         </span>
       )}

@@ -1,18 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
+import { getMatchRng, rollDieFace } from "@/lib/games/rng";
 import { emitAsciiFx } from "@/lib/ascii/fx";
-import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { DIE_FACES } from "@/components/AsciiDie";
+import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { sfx } from "@/lib/sound/sfx";
 
 const FACES = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
 
 function rollDice(n: number): number[] {
-  return Array.from({ length: n }, () => 1 + Math.floor(Math.random() * 6));
+  const rng = getMatchRng("liars-dice");
+  return Array.from({ length: n }, () => rollDieFace(rng));
 }
 
 export function LiarsDiceGame({
@@ -39,10 +41,17 @@ export function LiarsDiceGame({
   } | null>(null);
   const [winner, setWinner] = useState<1 | 2 | null>(null);
   const [rolling, setRolling] = useState(false);
-  const [rollSeed, setRollSeed] = useState(0);
+  const [landTick, setLandTick] = useState(0);
+  const tumbleTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (tumbleTimerRef.current) clearInterval(tumbleTimerRef.current);
+    };
+  }, []);
 
   const totalDice = p1Dice.length + p2Dice.length;
-  const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner && !revealState;
+  const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner && !revealState && !rolling;
 
   useEffect(() => {
     if (winner) {
@@ -56,6 +65,8 @@ export function LiarsDiceGame({
               : "LUNA WINS!"
         }`,
       );
+    } else if (rolling) {
+      onStatusChange("SHAKING VELVET DICE CUPS...");
     } else if (revealState) {
       onStatusChange(revealState.message);
     } else {
@@ -65,31 +76,39 @@ export function LiarsDiceGame({
           : `OPENING ROUND · P${turn} PLACE FIRST BID`,
       );
     }
-  }, [winner, revealState, currentBid, turn, config.opponent, onStatusChange]);
+  }, [winner, rolling, revealState, currentBid, turn, config.opponent, onStatusChange]);
 
   const startNextRound = useCallback(
     (p1Count: number, p2Count: number, starter: 1 | 2) => {
+      if (tumbleTimerRef.current) clearInterval(tumbleTimerRef.current);
+      if (config.opponent === "friend") setCurtainOpen(false);
       setRolling(true);
       setRevealState(null);
+      setCurrentBid(null);
+      setBidQty(1);
+      setBidFace(2);
+      setTurn(starter);
       sfx.dice();
+
+      const finalP1 = rollDice(p1Count);
+      const finalP2 = rollDice(p2Count);
       let step = 0;
-      const tumbleInterval = setInterval(() => {
+
+      tumbleTimerRef.current = setInterval(() => {
         step++;
         sfx.dieTick(step);
-        setP1Dice(rollDice(p1Count));
-        setP2Dice(rollDice(p2Count));
-        setRollSeed((s) => s + 1);
+        setP1Dice(Array.from({ length: p1Count }, () => 1 + Math.floor(Math.random() * 6)));
+        setP2Dice(Array.from({ length: p2Count }, () => 1 + Math.floor(Math.random() * 6)));
         if (step >= 7) {
-          clearInterval(tumbleInterval);
+          if (tumbleTimerRef.current) {
+            clearInterval(tumbleTimerRef.current);
+            tumbleTimerRef.current = null;
+          }
           sfx.dieLand();
-          setP1Dice(rollDice(p1Count));
-          setP2Dice(rollDice(p2Count));
-          setCurrentBid(null);
-          setBidQty(1);
-          setBidFace(2);
-          setTurn(starter);
+          setP1Dice(finalP1);
+          setP2Dice(finalP2);
+          setLandTick((s) => s + 1);
           setRolling(false);
-          if (config.opponent === "friend") setCurtainOpen(false);
         }
       }, 85);
     },
@@ -98,7 +117,7 @@ export function LiarsDiceGame({
 
   const callLiar = useCallback(
     (caller: 1 | 2) => {
-      if (!currentBid || winner) return;
+      if (!currentBid || winner || rolling) return;
       const all = [...p1Dice, ...p2Dice];
       const actual = all.filter((d) => d === currentBid.face || d === 1).length;
       const bidderWon = actual >= currentBid.qty;
@@ -114,16 +133,19 @@ export function LiarsDiceGame({
 
       if (nextP1 <= 0) {
         setWinner(2);
-        emitAsciiFx("win");
-        if (config.opponent === "friend") sfx.win();
-        else sfx.lose();
+        if (config.opponent === "friend") {
+          emitAsciiFx("win");
+          sfx.win();
+        } else {
+          sfx.lose();
+        }
       } else if (nextP2 <= 0) {
         setWinner(1);
         emitAsciiFx("win");
         sfx.win();
       }
     },
-    [currentBid, winner, p1Dice, p2Dice, config.opponent],
+    [currentBid, winner, rolling, p1Dice, p2Dice, config.opponent],
   );
 
   const isValidRaise = (q: number, f: number) => {
@@ -134,8 +156,12 @@ export function LiarsDiceGame({
 
   const placeBid = useCallback(
     (qty: number, face: number, by: 1 | 2) => {
-      if (qty > totalDice) return;
-      if (!currentBid ? !(qty >= 1 && face >= 2 && face <= 6) : !(qty > currentBid.qty || (qty === currentBid.qty && face > currentBid.face))) {
+      if (rolling || qty > totalDice) return;
+      if (
+        !currentBid
+          ? !(qty >= 1 && face >= 2 && face <= 6)
+          : !(qty > currentBid.qty || (qty === currentBid.qty && face > currentBid.face))
+      ) {
         return;
       }
       sfx.click();
@@ -145,7 +171,7 @@ export function LiarsDiceGame({
       setTurn(by === 1 ? 2 : 1);
       if (config.opponent === "friend") setCurtainOpen(false);
     },
-    [currentBid, totalDice, config.opponent],
+    [rolling, currentBid, totalDice, config.opponent],
   );
 
   useEffect(() => {
@@ -156,10 +182,7 @@ export function LiarsDiceGame({
         const expectedOther = p1Dice.length / 3;
         const threshold =
           config.difficulty === "casual" ? 1.4 : config.difficulty === "tactical" ? 0.9 : 0.4;
-        if (
-          currentBid.qty > myMatch + expectedOther + threshold ||
-          currentBid.qty >= totalDice
-        ) {
+        if (currentBid.qty > myMatch + expectedOther + threshold || currentBid.qty >= totalDice) {
           callLiar(2);
           getOpponentComment(config, "Liar's Dice", "Calling your bluff!", "big_play").then(onCommentary);
           return;
@@ -186,16 +209,16 @@ export function LiarsDiceGame({
   const activeDice = turn === 1 || config.opponent !== "friend" ? p1Dice : p2Dice;
 
   return (
-    <div className="flex flex-col items-center gap-6">
-      <div className="flex items-center gap-8 text-xs">
+    <div className="flex flex-col items-center gap-5 w-full">
+      <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-8 text-xs tabular-nums">
         <span className="text-[#fbbf24] font-bold">P1 DICE: {p1Dice.length}</span>
         <span className="text-[#f43f5e] font-bold">
           {config.opponent === "friend" ? "P2" : "LUNA"} DICE: {p2Dice.length}
         </span>
       </div>
 
-      <div className="border-2 border-[#3f1622] bg-[#0d0609]/90 p-5 flex flex-col items-center gap-4 min-w-[320px] sm:min-w-[440px]">
-        <div className="text-[10px] text-[#f43f5e]/80 tracking-widest">
+      <div className="border-2 border-[#3f1622] bg-[#0d0609] p-3 sm:p-5 flex flex-col items-center gap-4 w-full max-w-[440px]">
+        <div className="text-[9px] sm:text-[10px] text-[#f43f5e] tracking-widest text-center">
           ╔══ VELVET DICE TRAY · 1s ARE WILD ══╗
         </div>
         <span className="text-[11px] text-[#9ca3af]">
@@ -205,12 +228,12 @@ export function LiarsDiceGame({
               ? `PLAYER ${turn} PRIVATE CUP`
               : "YOUR CUP"}
         </span>
-        <div className="flex flex-wrap justify-center items-center gap-3">
+        <div className="flex flex-wrap justify-center items-center gap-2 sm:gap-3">
           {(revealState ? p1Dice : activeDice).map((d, i) => (
             <pre
-              key={`${i}-${rollSeed}`}
-              className={`text-xs leading-[1.12] font-bold transition-transform ${
-                rolling ? "animate-dice-tumble" : rollSeed > 0 ? "animate-dice-land" : "hover:scale-105"
+              key={rolling ? `spin-${i}` : `land-${landTick}-${i}`}
+              className={`text-[10px] sm:text-xs leading-[1.12] font-bold transition-transform ${
+                rolling ? "animate-dice-tumble" : landTick > 0 ? "animate-dice-land" : "hover:scale-105"
               }`}
               style={{ color: rolling ? "#fde68a" : "#fbbf24" }}
             >
@@ -223,11 +246,11 @@ export function LiarsDiceGame({
             <span className="text-[11px] text-[#9ca3af] pt-3 border-t border-[#2a1219] w-full text-center">
               {config.opponent === "friend" ? "PLAYER 2 DICE" : "LUNA DICE"}
             </span>
-            <div className="flex flex-wrap justify-center items-center gap-3">
+            <div className="flex flex-wrap justify-center items-center gap-2 sm:gap-3">
               {p2Dice.map((d, i) => (
                 <pre
                   key={`rev-${i}`}
-                  className="text-xs leading-[1.12] font-bold animate-card-slam"
+                  className="text-[10px] sm:text-xs leading-[1.12] font-bold animate-card-slam"
                   style={{ color: "#f43f5e", animationDelay: `${i * 55}ms` }}
                 >
                   {(DIE_FACES[d] ?? DIE_FACES[1]).join("\n")}
@@ -248,10 +271,10 @@ export function LiarsDiceGame({
         </button>
       )}
 
-      {!winner && !revealState && !isAiTurn && (
-        <div className="flex flex-wrap items-center justify-center gap-3">
+      {!winner && !revealState && !isAiTurn && !rolling && (
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
           <div className="flex items-center gap-1 border border-[#2b3040] px-2 py-1">
-            <span className="text-[11px] text-[#7c8296] mr-1">QTY:</span>
+            <span className="text-[11px] text-[#8e95aa] mr-1">QTY:</span>
             <button
               type="button"
               onClick={() => setBidQty((q) => Math.max(1, q - 1))}
@@ -259,7 +282,7 @@ export function LiarsDiceGame({
             >
               -
             </button>
-            <span className="px-2 text-sm font-bold">{bidQty}</span>
+            <span className="px-2 text-sm font-bold tabular-nums">{bidQty}</span>
             <button
               type="button"
               onClick={() => setBidQty((q) => Math.min(totalDice, q + 1))}
@@ -269,14 +292,14 @@ export function LiarsDiceGame({
             </button>
           </div>
 
-          <div className="flex items-center gap-1 border border-[#2b3040] px-2 py-1">
+          <div className="flex items-center gap-1 border border-[#2b3040] px-1.5 py-1">
             {[2, 3, 4, 5, 6].map((f) => (
               <button
                 key={f}
                 type="button"
                 onClick={() => setBidFace(f)}
-                className={`px-2 py-0.5 text-lg cursor-pointer border ${
-                  bidFace === f ? "border-[#fbbf24] text-[#fbbf24]" : "border-transparent text-[#7c8296]"
+                className={`px-1.5 sm:px-2 py-0.5 text-base sm:text-lg cursor-pointer border ${
+                  bidFace === f ? "border-[#fbbf24] text-[#fbbf24]" : "border-transparent text-[#8e95aa]"
                 }`}
               >
                 {FACES[f]}

@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
+import { getMatchRng } from "@/lib/games/rng";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { sfx } from "@/lib/sound/sfx";
@@ -24,15 +25,16 @@ interface CellState {
 }
 
 function randomFleet(): CellState[][] {
+  const rng = getMatchRng("battleship");
   const b: CellState[][] = Array.from({ length: N }, () =>
     Array.from({ length: N }, () => ({ shipId: 0, hit: false, miss: false })),
   );
   for (const s of SHIP_DEFS) {
     let placed = false;
     while (!placed) {
-      const horiz = Math.random() < 0.5;
-      const r = Math.floor(Math.random() * (horiz ? N : N - s.len + 1));
-      const c = Math.floor(Math.random() * (horiz ? N - s.len + 1 : N));
+      const horiz = rng() < 0.5;
+      const r = Math.floor(rng() * (horiz ? N : N - s.len + 1));
+      const c = Math.floor(rng() * (horiz ? N - s.len + 1 : N));
       let ok = true;
       for (let k = 0; k < s.len; k++) {
         if (b[r + (horiz ? 0 : k)][c + (horiz ? k : 0)].shipId !== 0) ok = false;
@@ -116,17 +118,22 @@ export function BattleshipGame({
   const [p1Board, setP1Board] = useState<CellState[][]>(() => randomFleet());
   const [p2Board, setP2Board] = useState<CellState[][]>(() => randomFleet());
   const [turn, setTurn] = useState<1 | 2>(1);
-  const [shotsFired, setShotsFired] = useState(0);
+  const [p1Shots, setP1Shots] = useState(0);
+  const [p2Shots, setP2Shots] = useState(0);
   const [curtainOpen, setCurtainOpen] = useState(config.opponent !== "friend");
   const [awaitingPass, setAwaitingPass] = useState(false);
   const [winner, setWinner] = useState<1 | 2 | null>(null);
   const [tick, setTick] = useState(0);
   const [blastCell, setBlastCell] = useState<string | null>(null);
   const [shotSummary, setShotSummary] = useState<string | null>(null);
+  const blastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const id = setInterval(() => setTick((t) => (t + 1) % 100), 320);
-    return () => clearInterval(id);
+    return () => {
+      clearInterval(id);
+      if (blastTimerRef.current) clearTimeout(blastTimerRef.current);
+    };
   }, []);
 
   const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner;
@@ -169,9 +176,11 @@ export function BattleshipGame({
       next[r][c].hit = hit;
       next[r][c].miss = !hit;
       setTarget(next);
-      setShotsFired((s) => s + 1);
-      setBlastCell(`${r}-${c}`);
-      setTimeout(() => setBlastCell(null), 420);
+      if (turn === 1) setP1Shots((s) => s + 1);
+      else setP2Shots((s) => s + 1);
+      setBlastCell(`${turn}:${r}-${c}`);
+      if (blastTimerRef.current) clearTimeout(blastTimerRef.current);
+      blastTimerRef.current = setTimeout(() => setBlastCell(null), 420);
 
       const shooterLabel = turn === 1 ? "P1" : config.opponent === "friend" ? "P2" : "LUNA";
       let summary = `${shooterLabel} FIRED AT ${coord} — MISS`;
@@ -274,18 +283,21 @@ export function BattleshipGame({
     );
   }
 
-  const enemyView = turn === 1 ? p2Board : p1Board;
-  const ownView = turn === 1 ? p1Board : p2Board;
-  const setOwnView = turn === 1 ? setP1Board : setP2Board;
+  const isFriend = config.opponent === "friend";
+  const viewPlayer = isFriend ? turn : 1;
+  const enemyView = viewPlayer === 1 ? p2Board : p1Board;
+  const ownView = viewPlayer === 1 ? p1Board : p2Board;
+  const setOwnView = viewPlayer === 1 ? setP1Board : setP2Board;
+  const curShotsFired = viewPlayer === 1 ? p1Shots : p2Shots;
   const cols = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
 
   return (
-    <div className="flex flex-col lg:flex-row items-center justify-center gap-6">
+    <div className="flex flex-col lg:flex-row items-center justify-center gap-5 w-full max-w-full">
       {/* Primary Targeting Radar */}
-      <div className="flex flex-col items-center gap-2">
-        <div className="flex items-center justify-between w-full text-xs text-[#38bdf8]">
+      <div className="flex flex-col items-center gap-2 max-w-full">
+        <div className="flex flex-wrap items-center justify-between gap-2 w-full text-xs text-[#38bdf8]">
           <span className="font-bold">⌖ ENEMY RADAR</span>
-          {shotsFired === 0 && (
+          {curShotsFired === 0 && !isAiTurn && !winner && (
             <button
               type="button"
               onClick={() => {
@@ -299,33 +311,39 @@ export function BattleshipGame({
           )}
         </div>
 
-        <div className="border-2 border-[#16324f] bg-[#050b12] p-2">
-          <div className="flex pl-5 pb-1 text-[10px] text-[#475569] gap-0.5">
+        <div className="border-2 border-[#16324f] bg-[#050b12] p-1.5 sm:p-2 max-w-full">
+          <div className="flex pl-4 sm:pl-5 pb-1 text-[9px] sm:text-[10px] text-[#8e95aa] gap-0.5 tabular-nums">
             {cols.map((col) => (
-              <span key={col} className="w-7 sm:w-9 md:w-10 text-center">{col}</span>
+              <span key={col} className="w-6 sm:w-9 md:w-10 text-center">
+                {col}
+              </span>
             ))}
           </div>
           <div className="flex">
-            <div className="flex flex-col justify-around pr-1.5 text-[10px] text-[#475569]">
+            <div className="flex flex-col justify-around pr-1 sm:pr-1.5 text-[9px] sm:text-[10px] text-[#8e95aa] tabular-nums">
               {Array.from({ length: N }).map((_, r) => (
-                <span key={r} className="h-7 sm:h-9 md:h-10 flex items-center justify-end w-3.5">{r + 1}</span>
+                <span key={r} className="h-6 sm:h-9 md:h-10 flex items-center justify-end w-3 sm:w-3.5">
+                  {r + 1}
+                </span>
               ))}
             </div>
             <div className="grid grid-cols-10 gap-0.5">
               {enemyView.map((row, r) =>
                 row.map((cell, c) => {
-                  const isBlast = blastCell === `${r}-${c}`;
+                  const enemyOwner = viewPlayer === 1 ? 2 : 1;
+                  const isBlast = blastCell === `${viewPlayer}:${r}-${c}` && turn === viewPlayer;
                   const wave = (r + c + tick) % 5 === 0 ? "≈" : "~";
-                  const canFire = !isAiTurn && !winner && !awaitingPass && !cell.hit && !cell.miss;
+                  const canFire =
+                    !isAiTurn && !winner && !awaitingPass && !cell.hit && !cell.miss && enemyOwner !== viewPlayer;
                   return (
                     <button
                       key={`${r}-${c}`}
                       type="button"
                       disabled={!canFire}
                       onClick={() => canFire && fireAt(r, c)}
-                      className={`w-7 h-7 sm:w-9 sm:h-9 md:w-10 md:h-10 border text-xs md:text-sm font-bold flex items-center justify-center transition-all ${
-                        canFire ? "cursor-crosshair hover:bg-sky-500/25 hover:scale-105 active:scale-95" : "cursor-default"
-                      } ${isBlast ? "scale-125" : ""}`}
+                      className={`w-6 h-6 sm:w-9 sm:h-9 md:w-10 md:h-10 border text-xs md:text-sm font-bold flex items-center justify-center transition-colors ${
+                        canFire ? "cursor-crosshair hover:bg-sky-500/25 active:scale-95" : "cursor-default"
+                      } ${isBlast ? "scale-110" : ""}`}
                       style={{
                         borderColor: "#0f243a",
                         backgroundColor: cell.hit
@@ -363,15 +381,15 @@ export function BattleshipGame({
 
       {/* Own Fleet Status */}
       <div className="flex flex-col items-center gap-2">
-        <span className="text-xs text-[#9ca3af] font-bold">
-          ■ {config.opponent === "friend" ? `PLAYER ${turn} FLEET` : "YOUR FLEET"}
-          {shotsFired === 0 ? " (CLICK SHIP TO ROTATE)" : ""}
+        <span className="text-xs text-[#9ca3af] font-bold text-center">
+          ■ {isFriend ? `PLAYER ${viewPlayer} FLEET` : "YOUR FLEET"}
+          {curShotsFired === 0 && !isAiTurn && !winner ? " (CLICK SHIP TO ROTATE)" : ""}
         </span>
-        <div className="border border-[#1b2838] bg-[#050b12] p-2">
+        <div className="border border-[#1b2838] bg-[#050b12] p-1.5 sm:p-2">
           <div className="grid grid-cols-10 gap-0.5">
             {ownView.map((row, r) =>
               row.map((cell, c) => {
-                const canRotate = shotsFired === 0 && cell.shipId !== 0 && !awaitingPass;
+                const canRotate = curShotsFired === 0 && cell.shipId !== 0 && !awaitingPass && !isAiTurn && !winner;
                 return (
                   <button
                     key={`${r}-${c}`}

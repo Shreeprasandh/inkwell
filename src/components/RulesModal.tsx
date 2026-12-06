@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { GameId } from "@/lib/ai/types";
 import { GAMES, getGameMeta } from "@/lib/games/registry";
 import { GAME_RULES } from "@/lib/games/rules";
@@ -13,8 +13,13 @@ interface RulesModalProps {
 
 export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
   const [selectedId, setSelectedId] = useState<GameId>(initialGameId ?? "chess");
+  const activeBtnRef = useRef<HTMLButtonElement | null>(null);
   const meta = getGameMeta(selectedId);
   const book = GAME_RULES[selectedId];
+
+  useEffect(() => {
+    activeBtnRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selectedId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -32,7 +37,7 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Inkwell Rules Manual"
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-3 sm:p-4"
     >
       <div className="w-full max-w-3xl border border-[#2b3040] bg-[#080a0f] text-[#e6e4dd] flex flex-col max-h-[88vh]">
         <div className="px-4 py-3 border-b border-[#232734] flex items-center justify-between">
@@ -58,6 +63,7 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
               return (
                 <button
                   key={g.id}
+                  ref={active ? activeBtnRef : undefined}
                   type="button"
                   onClick={() => {
                     sfx.click();

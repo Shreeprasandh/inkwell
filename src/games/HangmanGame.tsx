@@ -3,24 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MatchConfig } from "@/lib/ai/types";
 import { askOllama } from "@/lib/ai/ollamaClient";
+import { pickNextHangmanWord } from "@/lib/games/words";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { sfx } from "@/lib/sound/sfx";
-
-const WORDS: Array<{ word: string; hint: string }> = [
-  { word: "PENDULUM", hint: "Swinging physics timekeeper" },
-  { word: "QUANTUM", hint: "Discrete packet of energy" },
-  { word: "LABYRINTH", hint: "Intricate winding maze" },
-  { word: "COMPASS", hint: "Magnetic navigation needle" },
-  { word: "ECLIPSE", hint: "Celestial shadow alignment" },
-  { word: "CIPHER", hint: "Secret encoding scheme" },
-  { word: "HORIZON", hint: "Where earth meets sky" },
-  { word: "VOLCANO", hint: "Molten mountain vent" },
-  { word: "PARADOX", hint: "Self-contradicting truth" },
-  { word: "MONOLITH", hint: "Single massive stone pillar" },
-  { word: "TELESCOPE", hint: "Distant star magnifier" },
-  { word: "ORIGAMI", hint: "Art of paper folding" },
-];
 
 const STAGES = [
   "  +---+\n  |   |\n      |\n      |\n      |\n=========",
@@ -43,11 +29,10 @@ export function HangmanGame({
   onStatusChange: (s: string) => void;
   onCommentary: (t: string) => void;
 }) {
-  const [entry, setEntry] = useState<{ word: string; hint: string }>(() => {
-    return WORDS[Math.floor(Math.random() * WORDS.length)];
-  });
+  const [entry, setEntry] = useState<{ word: string; hint: string }>(() => pickNextHangmanWord());
   const [guessed, setGuessed] = useState<string[]>([]);
   const [loadingOllama, setLoadingOllama] = useState(config.opponent === "ollama");
+  const [shakeTick, setShakeTick] = useState(0);
 
   // Pass & Play
   const [customWord, setCustomWord] = useState("");
@@ -70,6 +55,7 @@ export function HangmanGame({
         const cleanW = wRaw.trim().toUpperCase().replace(/[^A-Z]/g, "");
         if (cleanW.length >= 4 && cleanW.length <= 12) {
           setEntry({ word: cleanW, hint: hRaw.trim() });
+          setGuessed([]);
         }
       }
     });
@@ -97,7 +83,7 @@ export function HangmanGame({
 
   const guessLetter = useCallback(
     (ch: string) => {
-      if (!locked || !curtainOpen || solved || lost || guessed.includes(ch)) return;
+      if (loadingOllama || !locked || !curtainOpen || solved || lost || guessed.includes(ch)) return;
       const next = [...guessed, ch];
       setGuessed(next);
 
@@ -109,7 +95,8 @@ export function HangmanGame({
           onCommentary("Word cracked!");
         }
       } else {
-        sfx.explosion();
+        sfx.error();
+        setShakeTick((s) => s + 1);
         const nextMistakes = next.filter((c) => !entry.word.includes(c)).length;
         if (nextMistakes >= 6) {
           sfx.lose();
@@ -117,30 +104,31 @@ export function HangmanGame({
         }
       }
     },
-    [locked, curtainOpen, solved, lost, guessed, entry.word, onCommentary],
+    [loadingOllama, locked, curtainOpen, solved, lost, guessed, entry.word, onCommentary],
   );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"]')) return;
-      if (!locked || !curtainOpen || solved || lost) return;
+      if (loadingOllama || !locked || !curtainOpen || solved || lost) return;
       const up = e.key.toUpperCase();
       if (/^[A-Z]$/.test(up)) guessLetter(up);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [locked, curtainOpen, solved, lost, guessLetter]);
+  }, [loadingOllama, locked, curtainOpen, solved, lost, guessLetter]);
 
   if (config.opponent === "friend" && !locked) {
     return (
       <div className="flex flex-col items-center gap-4 py-6">
-        <p className="text-xs text-[#fda4af]">PLAYER 1: Enter a secret word (A–Z only) and optional clue.</p>
+        <p className="text-xs text-[#fda4af] text-center">PLAYER 1: Enter a secret word (A–Z, up to 18 chars) and optional clue.</p>
         <input
           type="password"
+          maxLength={18}
           value={customWord}
           onChange={(e) => setCustomWord(e.target.value.replace(/[^a-zA-Z]/g, ""))}
           placeholder="Secret word..."
-          className="bg-[#0b0709] border border-[#fda4af] px-4 py-2 text-sm outline-none"
+          className="bg-[#0b0709] border border-[#fda4af] px-4 py-2 text-sm outline-none max-w-full"
         />
         <input
           type="text"
@@ -181,9 +169,10 @@ export function HangmanGame({
 
   return (
     <div className="flex flex-col items-center gap-6">
-      <div className="border border-[#381d25] bg-[#0b0709]/90 p-6 flex flex-col sm:flex-row items-center gap-8">
+      <div className="border border-[#381d25] bg-[#0b0709] p-4 sm:p-6 flex flex-col sm:flex-row items-center gap-6 sm:gap-8 max-w-full">
         <pre
-          className="text-base sm:text-lg leading-tight font-bold"
+          key={shakeTick}
+          className={`text-base sm:text-lg leading-tight font-bold ${shakeTick > 0 ? "animate-ascii-shake" : ""}`}
           style={{ color: mistakes >= 5 ? "#f43f5e" : "#fda4af" }}
         >
           {STAGES[Math.min(6, mistakes)]}

@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { MatchConfig } from "@/lib/ai/types";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { GameComponentProps } from "@/lib/ai/types";
 import { emitAsciiFx } from "@/lib/ascii/fx";
+import { getMatchRng } from "@/lib/games/rng";
+import { useCanvasStage } from "@/lib/ascii/useCanvasStage";
+import { ArcadeStage } from "@/components/ArcadeStage";
+import { ArcadeKeyControls } from "@/components/ArcadeControls";
 import { sfx } from "@/lib/sound/sfx";
 
 interface Alien {
@@ -37,21 +41,60 @@ interface PowerUp {
   kind: "R" | "T";
 }
 
+interface Bunker {
+  x: number;
+  y: number;
+  hp: number;
+}
+
+interface StarfighterSim {
+  shipX: number;
+  score: number;
+  lives: number;
+  wave: number;
+  dir: number;
+  invulnUntil: number;
+  rapidUntil: number;
+  tripleUntil: number;
+  lastShot: number;
+  aliens: Alien[];
+  bunkers: Bunker[];
+  waveBanner: string;
+  waveBannerUntil: number;
+  bullets: Bullet[];
+  sparks: Spark[];
+  powerUps: PowerUp[];
+  stars: Array<{ x: number; y: number; spd: number; ch: string }>;
+  enemyFireCooldown: number;
+  rng: () => number;
+  ended: boolean;
+}
+
+const W = 640;
+const H = 420;
+
+function buildBunkers(): Bunker[] {
+  return [130, 320, 510].map((x) => ({ x, y: 344, hp: 10 }));
+}
+
 function spawnWave(wave: number): Alien[] {
   const aliens: Alien[] = [];
   if (wave % 3 === 0) {
-    aliens.push({ x: 320, y: 74, kind: 9, hp: 10 + wave * 2, alive: true });
+    aliens.push({ x: 320, y: 74, kind: 9, hp: 12 + wave * 3, alive: true });
     return aliens;
   }
   const rows = 4;
   const cols = 9;
+  const style = wave % 4;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
+      if (style === 2 && Math.abs(c - 4) + r > 5) continue;
+      if (style === 0 && c === 4 && r < 2) continue;
       aliens.push({
         x: 74 + c * 56,
         y: 52 + r * 34,
         kind: r,
-        hp: r === 0 ? 2 : 1,
+        hp: r === 0 ? 2 + Math.floor(wave / 6) : 1,
         alive: true,
       });
     }
@@ -59,21 +102,336 @@ function spawnWave(wave: number): Alien[] {
   return aliens;
 }
 
+function createSim(rng: () => number): StarfighterSim {
+  return {
+    shipX: W / 2,
+    score: 0,
+    lives: 3,
+    wave: 1,
+    dir: 1,
+    invulnUntil: 0,
+    rapidUntil: 0,
+    tripleUntil: 0,
+    lastShot: -1,
+    aliens: spawnWave(1),
+    bunkers: buildBunkers(),
+    waveBanner: "WAVE 1",
+    waveBannerUntil: 1.4,
+    bullets: [],
+    sparks: [],
+    powerUps: [],
+    stars: Array.from({ length: 48 }, () => ({
+      x: rng() * W,
+      y: rng() * H,
+      spd: 18 + rng() * 44,
+      ch: rng() < 0.3 ? "+" : "·",
+    })),
+    enemyFireCooldown: 0.8,
+    rng,
+    ended: false,
+  };
+}
+
+function stepAndRenderStarfighter(
+  s: StarfighterSim,
+  ctx: CanvasRenderingContext2D,
+  dt: number,
+  simTime: number,
+  phase: "playing" | "p1done" | "over",
+  keys: Record<string, boolean>,
+  deps: {
+    onSyncHud: (s: StarfighterSim) => void;
+    onGameOver: (s: StarfighterSim) => void;
+    onCommentary: (t: string) => void;
+  },
+) {
+  const burst = (x: number, y: number, color: string, n = 10) => {
+    for (let i = 0; i < n; i++) {
+      const a = s.rng() * Math.PI * 2;
+      const sp = 40 + s.rng() * 140;
+      s.sparks.push({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        life: 0.45,
+        ch: ["*", "+", "·", "×"][i % 4],
+        color,
+      });
+    }
+  };
+
+  if (dt > 0 && phase === "playing" && !s.ended) {
+    if (keys.ArrowLeft || keys.KeyA) s.shipX -= 270 * dt;
+    if (keys.ArrowRight || keys.KeyD) s.shipX += 270 * dt;
+    s.shipX = Math.max(26, Math.min(W - 26, s.shipX));
+
+    const cooldown = simTime < s.rapidUntil ? 0.12 : 0.25;
+    if ((keys.Space || keys.ArrowUp || keys.KeyW) && simTime - s.lastShot >= cooldown) {
+      s.lastShot = simTime;
+      sfx.slash();
+      s.bullets.push({ x: s.shipX, y: H - 42, vx: 0, vy: -420, fromPlayer: true });
+      if (simTime < s.tripleUntil) {
+        s.bullets.push({ x: s.shipX - 8, y: H - 38, vx: -75, vy: -400, fromPlayer: true });
+        s.bullets.push({ x: s.shipX + 8, y: H - 38, vx: 75, vy: -400, fromPlayer: true });
+      }
+    }
+
+    for (const st of s.stars) {
+      st.y += st.spd * dt;
+      if (st.y > H) {
+        st.y = 0;
+        st.x = s.rng() * W;
+      }
+    }
+
+    let hitLeft = false;
+    let hitRight = false;
+    let maxOverLeft = 0;
+    let maxOverRight = 0;
+    const speed = 42 + s.wave * 11;
+    for (const a of s.aliens) {
+      if (!a.alive) continue;
+      a.x += s.dir * speed * dt;
+      const margin = a.kind === 9 ? 62 : 34;
+      if (a.x < margin) {
+        hitLeft = true;
+        maxOverLeft = Math.max(maxOverLeft, margin - a.x);
+      } else if (a.x > W - margin) {
+        hitRight = true;
+        maxOverRight = Math.max(maxOverRight, a.x - (W - margin));
+      }
+    }
+    if (hitLeft || hitRight) {
+      if (hitRight && s.dir > 0) s.dir = -1;
+      else if (hitLeft && s.dir < 0) s.dir = 1;
+      const shiftX = hitRight ? -maxOverRight : maxOverLeft;
+      for (const a of s.aliens) {
+        if (a.alive) {
+          a.x += shiftX;
+          a.y += 12;
+        }
+      }
+    }
+
+    if (s.aliens.some((a) => a.alive && a.y >= H - 52)) {
+      s.lives--;
+      s.bullets.length = 0;
+      s.invulnUntil = simTime + 1.2;
+      sfx.explosion();
+      burst(s.shipX, H - 28, "#fb923c", 22);
+      emitAsciiFx("explosion");
+      if (s.lives <= 0) {
+        deps.onGameOver(s);
+        return;
+      }
+      let minY = Infinity;
+      for (const a of s.aliens) if (a.alive) minY = Math.min(minY, a.y);
+      const lift = Math.max(0, minY - 56);
+      for (const a of s.aliens) if (a.alive) a.y -= lift;
+      s.dir = 1;
+      s.waveBanner = `BREACH! WAVE ${s.wave} REPELLED`;
+      s.waveBannerUntil = simTime + 1.4;
+      deps.onSyncHud(s);
+    }
+
+    s.enemyFireCooldown -= dt;
+    if (s.enemyFireCooldown <= 0) {
+      const live = s.aliens.filter((a) => a.alive);
+      if (live.length > 0) {
+        const shooter = live[Math.floor(s.rng() * live.length)];
+        s.bullets.push({
+          x: shooter.x,
+          y: shooter.y + 12,
+          vx: 0,
+          vy: 210 + s.wave * 18,
+          fromPlayer: false,
+        });
+      }
+      s.enemyFireCooldown = Math.max(0.28, 1.0 - s.wave * 0.1);
+    }
+
+    for (let i = s.bullets.length - 1; i >= 0; i--) {
+      const b = s.bullets[i];
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      if (b.y < -10 || b.y > H + 10) {
+        s.bullets.splice(i, 1);
+        continue;
+      }
+
+      const hitBk = s.bunkers.find(
+        (bk) => bk.hp > 0 && Math.abs(b.x - bk.x) < 28 && Math.abs(b.y - bk.y) < 12,
+      );
+      if (hitBk) {
+        hitBk.hp--;
+        s.bullets.splice(i, 1);
+        burst(hitBk.x, hitBk.y, b.fromPlayer ? "#22d3ee" : "#34d399", 4);
+        sfx.click();
+        continue;
+      }
+
+      if (b.fromPlayer) {
+        for (const a of s.aliens) {
+          if (!a.alive) continue;
+          const hitRad = a.kind === 9 ? 54 : 18;
+          if (Math.abs(b.x - a.x) < hitRad && Math.abs(b.y - a.y) < 16) {
+            s.bullets.splice(i, 1);
+            a.hp--;
+            burst(a.x, a.y, "#22d3ee", 6);
+            if (a.hp <= 0) {
+              a.alive = false;
+              s.score += a.kind === 9 ? 500 : 50 + (3 - a.kind) * 20;
+              sfx.explosion();
+              burst(a.x, a.y, "#f43f5e", 16);
+              emitAsciiFx("capture");
+              if (s.rng() < 0.14) {
+                s.powerUps.push({ x: a.x, y: a.y, kind: s.rng() < 0.5 ? "R" : "T" });
+              }
+            } else {
+              sfx.click();
+            }
+            deps.onSyncHud(s);
+            break;
+          }
+        }
+      } else if (simTime >= s.invulnUntil && Math.abs(b.x - s.shipX) < 16 && Math.abs(b.y - (H - 28)) < 14) {
+        s.bullets.splice(i, 1);
+        s.lives--;
+        s.invulnUntil = simTime + 1.2;
+        sfx.explosion();
+        burst(s.shipX, H - 28, "#fb923c", 20);
+        emitAsciiFx("explosion");
+        deps.onSyncHud(s);
+        if (s.lives <= 0) {
+          deps.onGameOver(s);
+          return;
+        }
+      }
+    }
+
+    for (let i = s.powerUps.length - 1; i >= 0; i--) {
+      const p = s.powerUps[i];
+      p.y += 95 * dt;
+      if (Math.abs(p.x - s.shipX) < 20 && Math.abs(p.y - (H - 28)) < 16) {
+        if (p.kind === "R") s.rapidUntil = simTime + 7;
+        else s.tripleUntil = simTime + 7;
+        sfx.capture();
+        deps.onCommentary(`Power-up: ${p.kind === "R" ? "RAPID LASER" : "TRIPLE SPREAD"}!`);
+        s.powerUps.splice(i, 1);
+      } else if (p.y > H + 10) {
+        s.powerUps.splice(i, 1);
+      }
+    }
+
+    if (s.aliens.every((a) => !a.alive)) {
+      const beatBoss = s.wave % 3 === 0;
+      s.wave++;
+      s.bullets.length = 0;
+      s.dir = 1;
+      if (beatBoss) {
+        s.bunkers = buildBunkers();
+        s.lives = Math.min(5, s.lives + 1);
+        s.waveBanner = `BOSS DOWN! +1 LIFE · SHIELDS RESTORED · WAVE ${s.wave}`;
+        deps.onCommentary(`Wave ${s.wave - 1} Mothership destroyed! +1 Life & fresh shields!`);
+      } else {
+        s.waveBanner = s.wave % 3 === 0 ? `WAVE ${s.wave} — MOTHERSHIP BOSS!` : `WAVE ${s.wave} — INCOMING SWARM`;
+        deps.onCommentary(`Wave ${s.wave - 1} cleared! Entering Wave ${s.wave}.`);
+      }
+      s.aliens = spawnWave(s.wave);
+      s.waveBannerUntil = simTime + 1.6;
+      sfx.win();
+      emitAsciiFx("capture");
+      deps.onSyncHud(s);
+    }
+
+    for (let i = s.sparks.length - 1; i >= 0; i--) {
+      s.sparks[i].x += s.sparks[i].vx * dt;
+      s.sparks[i].y += s.sparks[i].vy * dt;
+      s.sparks[i].life -= dt;
+      if (s.sparks[i].life <= 0) s.sparks.splice(i, 1);
+    }
+  }
+
+  ctx.fillStyle = "#05070c";
+  ctx.fillRect(0, 0, W, H);
+  ctx.font = "bold 14px ui-monospace, Menlo, monospace";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  ctx.fillStyle = "rgba(148,163,184,0.35)";
+  for (const st of s.stars) ctx.fillText(st.ch, st.x, st.y);
+
+  for (const a of s.aliens) {
+    if (!a.alive) continue;
+    if (a.kind === 9) {
+      ctx.fillStyle = "#facc15";
+      ctx.fillText("<==[ BOSS ]==>", a.x, a.y);
+      ctx.fillStyle = "#f43f5e";
+      ctx.fillText(`HP:${a.hp}`, a.x, a.y - 16);
+    } else {
+      ctx.fillStyle = a.kind === 0 ? "#f43f5e" : a.kind === 1 ? "#fb923c" : "#34d399";
+      const sprite = a.kind === 0 ? "{-o-}" : a.kind === 1 ? "<M>" : "/V\\";
+      ctx.fillText(sprite, a.x, a.y);
+    }
+  }
+
+  for (const p of s.powerUps) {
+    ctx.fillStyle = "#facc15";
+    ctx.fillText(`[${p.kind}]`, p.x, p.y);
+  }
+
+  for (const b of s.bullets) {
+    ctx.fillStyle = b.fromPlayer ? "#22d3ee" : "#fb7185";
+    ctx.fillText(b.fromPlayer ? "|" : "!", b.x, b.y);
+  }
+
+  for (const bk of s.bunkers) {
+    if (bk.hp <= 0) continue;
+    ctx.fillStyle = bk.hp > 5 ? "#34d399" : bk.hp > 2 ? "#facc15" : "#fb7185";
+    ctx.fillText(bk.hp > 5 ? "[████]" : bk.hp > 2 ? "[▒▒▒▒]" : "[░░░░]", bk.x, bk.y);
+  }
+
+  const blinkHide = simTime < s.invulnUntil && Math.floor(simTime * 12) % 2 === 0;
+  if (!blinkHide) {
+    ctx.fillStyle = simTime < s.invulnUntil ? "#fde047" : "#22d3ee";
+    ctx.fillText("/^\\", s.shipX, H - 34);
+    ctx.fillText("<A>", s.shipX, H - 20);
+  }
+
+  for (const sp of s.sparks) {
+    ctx.fillStyle = sp.color;
+    ctx.fillText(sp.ch, sp.x, sp.y);
+  }
+
+  if (simTime < s.waveBannerUntil) {
+    ctx.fillStyle = "#facc15";
+    ctx.fillText(`══ ${s.waveBanner} ══`, W / 2, H / 2 - 20);
+  }
+}
+
 export function StarfighterGame({
   config,
   onStatusChange,
   onCommentary,
-}: {
-  config: MatchConfig;
-  onStatusChange: (s: string) => void;
-  onCommentary: (t: string) => void;
-}) {
+  onMatchEnd,
+  onScoreChange,
+}: GameComponentProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const keysRef = useRef<Record<string, boolean>>({});
-  const [hud, setHud] = useState({ score: 0, lives: 3, wave: 1, p1Score: 0, player: 1 as 1 | 2 });
-  const [phase, setPhase] = useState<"playing" | "p1done" | "over">("playing");
+  const simRef = useRef<StarfighterSim | null>(null);
   const playerRef = useRef<1 | 2>(1);
   const p1ScoreRef = useRef(0);
+
+  const [paused, setPaused] = useState(false);
+  const [hud, setHud] = useState({
+    score: 0,
+    lives: 3,
+    wave: 1,
+    p1Score: 0,
+    player: 1 as 1 | 2,
+  });
+  const [phase, setPhase] = useState<"playing" | "p1done" | "over">("playing");
 
   useEffect(() => {
     if (phase === "over") {
@@ -86,352 +444,123 @@ export function StarfighterGame({
               : `DRAW (${hud.score} PTS)!`,
         );
       } else {
-        onStatusChange(
-          hud.wave > 3
-            ? `GALAXY CLEARED! SCORE: ${hud.score} — VICTORY!`
-            : `SHIP DESTROYED — FINAL SCORE: ${hud.score}`,
-        );
+        onStatusChange(`SHIP DESTROYED ON WAVE ${hud.wave} — FINAL SCORE: ${hud.score}`);
       }
     } else if (phase === "p1done") {
       onStatusChange(`P1 FINISHED (${hud.p1Score} PTS) — PASS TO PLAYER 2`);
     } else {
-      onStatusChange(`P${hud.player} · WAVE ${hud.wave} · SCORE ${hud.score} · LIVES ${hud.lives}`);
+      onStatusChange(`P${hud.player} · WAVE ${hud.wave} (∞) · SCORE ${hud.score} · LIVES ${hud.lives}`);
     }
   }, [phase, hud, config.opponent, onStatusChange]);
 
   useEffect(() => {
+    if (phase === "playing") {
+      simRef.current = createSim(getMatchRng(`starfighter-p${playerRef.current}`));
+    }
+  }, [phase]);
+
+  useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"]')) return;
+      if (phase === "playing" && (e.code === "KeyP" || e.code === "Escape")) {
+        e.preventDefault();
+        setPaused((p) => !p);
+        keysRef.current = {};
+        return;
+      }
       keysRef.current[e.code] = true;
-      if (["Space", "ArrowLeft", "ArrowRight", "ArrowUp"].includes(e.code)) e.preventDefault();
+      if (["Space", "ArrowLeft", "ArrowRight", "ArrowUp", "KeyA", "KeyD", "KeyW"].includes(e.code)) {
+        e.preventDefault();
+      }
     };
     const onUp = (e: KeyboardEvent) => {
       keysRef.current[e.code] = false;
     };
+    const onBlur = () => {
+      keysRef.current = {};
+      if (phase === "playing") setPaused(true);
+    };
     window.addEventListener("keydown", onDown);
     window.addEventListener("keyup", onUp);
+    window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("keydown", onDown);
       window.removeEventListener("keyup", onUp);
+      window.removeEventListener("blur", onBlur);
     };
-  }, []);
+  }, [phase]);
 
-  useEffect(() => {
-    if (phase !== "playing") return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+  const onSyncHud = useCallback(
+    (s: StarfighterSim) => {
+      onScoreChange?.(s.score);
+      setHud({ score: s.score, lives: s.lives, wave: s.wave, p1Score: p1ScoreRef.current, player: playerRef.current });
+    },
+    [onScoreChange],
+  );
 
-    const W = 640;
-    const H = 420;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = W * dpr;
-    canvas.height = H * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    let shipX = W / 2;
-    let score = 0;
-    let lives = 3;
-    let wave = 1;
-    let dir = 1;
-    let rapidUntil = 0;
-    let tripleUntil = 0;
-    let lastShot = 0;
-    let aliens = spawnWave(1);
-    const bullets: Bullet[] = [];
-    const sparks: Spark[] = [];
-    const powerUps: PowerUp[] = [];
-    const stars = Array.from({ length: 48 }, () => ({
-      x: Math.random() * W,
-      y: Math.random() * H,
-      spd: 18 + Math.random() * 44,
-      ch: Math.random() < 0.3 ? "+" : "·",
-    }));
-
-    const burst = (x: number, y: number, color: string, n = 10) => {
-      for (let i = 0; i < n; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const sp = 40 + Math.random() * 140;
-        sparks.push({
-          x,
-          y,
-          vx: Math.cos(a) * sp,
-          vy: Math.sin(a) * sp,
-          life: 0.45,
-          ch: ["*", "+", "·", "×"][i % 4],
-          color,
+  const onGameOver = useCallback(
+    (s: StarfighterSim) => {
+      s.ended = true;
+      if (config.opponent === "friend" && playerRef.current === 1) {
+        p1ScoreRef.current = s.score;
+        setHud({ score: s.score, lives: 0, wave: s.wave, p1Score: s.score, player: 1 });
+        setPhase("p1done");
+      } else {
+        setHud({ score: s.score, lives: 0, wave: s.wave, p1Score: p1ScoreRef.current, player: playerRef.current });
+        setPhase("over");
+        const best = Math.max(p1ScoreRef.current, s.score);
+        onScoreChange?.(config.opponent === "friend" ? best : s.score);
+        onMatchEnd?.({
+          kind: config.opponent === "friend" ? (p1ScoreRef.current === s.score ? "draw" : "win") : "lose",
+          score: config.opponent === "friend" ? best : s.score,
         });
+        sfx.lose();
       }
-    };
+    },
+    [config.opponent, onMatchEnd, onScoreChange],
+  );
 
-    let raf = 0;
-    let last = performance.now();
-    let enemyFireCooldown = 0.8;
+  const onFrame = useCallback(
+    (ctx: CanvasRenderingContext2D, dt: number, simTime: number) => {
+      const s = simRef.current;
+      if (!s) return;
+      stepAndRenderStarfighter(s, ctx, dt, simTime, phase, keysRef.current, {
+        onSyncHud,
+        onGameOver,
+        onCommentary,
+      });
+    },
+    [phase, onSyncHud, onGameOver, onCommentary],
+  );
 
-    const loop = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      const t = now / 1000;
-
-      // Ship input
-      const k = keysRef.current;
-      if (k.ArrowLeft || k.KeyA) shipX -= 270 * dt;
-      if (k.ArrowRight || k.KeyD) shipX += 270 * dt;
-      shipX = Math.max(26, Math.min(W - 26, shipX));
-
-      const cooldown = t < rapidUntil ? 0.12 : 0.25;
-      if ((k.Space || k.ArrowUp || k.KeyW) && t - lastShot >= cooldown) {
-        lastShot = t;
-        sfx.slash();
-        bullets.push({ x: shipX, y: H - 42, vx: 0, vy: -420, fromPlayer: true });
-        if (t < tripleUntil) {
-          bullets.push({ x: shipX - 8, y: H - 38, vx: -75, vy: -400, fromPlayer: true });
-          bullets.push({ x: shipX + 8, y: H - 38, vx: 75, vy: -400, fromPlayer: true });
-        }
-      }
-
-      // Stars
-      for (const s of stars) {
-        s.y += s.spd * dt;
-        if (s.y > H) {
-          s.y = 0;
-          s.x = Math.random() * W;
-        }
-      }
-
-      // Aliens march
-      let hitEdge = false;
-      const speed = 42 + wave * 12;
-      for (const a of aliens) {
-        if (!a.alive) continue;
-        a.x += dir * speed * dt;
-        if (a.x > W - 34 || a.x < 34) hitEdge = true;
-      }
-      if (hitEdge) {
-        dir *= -1;
-        for (const a of aliens) {
-          if (a.alive) a.y += 14;
-        }
-      }
-
-      // Enemy shots
-      enemyFireCooldown -= dt;
-      if (enemyFireCooldown <= 0) {
-        const live = aliens.filter((a) => a.alive);
-        if (live.length > 0) {
-          const shooter = live[Math.floor(Math.random() * live.length)];
-          bullets.push({ x: shooter.x, y: shooter.y + 12, vx: 0, vy: 210 + wave * 18, fromPlayer: false });
-        }
-        enemyFireCooldown = Math.max(0.28, 1.0 - wave * 0.1);
-      }
-
-      // Bullets & collisions
-      for (let i = bullets.length - 1; i >= 0; i--) {
-        const b = bullets[i];
-        b.x += b.vx * dt;
-        b.y += b.vy * dt;
-        if (b.y < -10 || b.y > H + 10) {
-          bullets.splice(i, 1);
-          continue;
-        }
-        if (b.fromPlayer) {
-          for (const a of aliens) {
-            if (!a.alive) continue;
-            const hitRad = a.kind === 9 ? 28 : 16;
-            if (Math.abs(b.x - a.x) < hitRad && Math.abs(b.y - a.y) < 14) {
-              bullets.splice(i, 1);
-              a.hp--;
-              burst(a.x, a.y, "#22d3ee", 6);
-              if (a.hp <= 0) {
-                a.alive = false;
-                score += a.kind === 9 ? 500 : 50 + (3 - a.kind) * 20;
-                sfx.explosion();
-                burst(a.x, a.y, "#f43f5e", 16);
-                emitAsciiFx("capture");
-                if (Math.random() < 0.14) {
-                  powerUps.push({ x: a.x, y: a.y, kind: Math.random() < 0.5 ? "R" : "T" });
-                }
-              } else {
-                sfx.click();
-              }
-              setHud({ score, lives, wave, p1Score: p1ScoreRef.current, player: playerRef.current });
-              break;
-            }
-          }
-        } else if (Math.abs(b.x - shipX) < 16 && Math.abs(b.y - (H - 28)) < 14) {
-          bullets.splice(i, 1);
-          lives--;
-          sfx.explosion();
-          burst(shipX, H - 28, "#fb923c", 20);
-          emitAsciiFx("explosion");
-          setHud({ score, lives, wave, p1Score: p1ScoreRef.current, player: playerRef.current });
-          if (lives <= 0) {
-            if (config.opponent === "friend" && playerRef.current === 1) {
-              p1ScoreRef.current = score;
-              setHud({ score, lives, wave, p1Score: score, player: 1 });
-              setPhase("p1done");
-            } else {
-              setPhase("over");
-              sfx.lose();
-            }
-            return;
-          }
-        }
-      }
-
-      // Power-ups
-      for (let i = powerUps.length - 1; i >= 0; i--) {
-        const p = powerUps[i];
-        p.y += 95 * dt;
-        if (Math.abs(p.x - shipX) < 20 && Math.abs(p.y - (H - 28)) < 16) {
-          if (p.kind === "R") rapidUntil = t + 7;
-          else tripleUntil = t + 7;
-          sfx.capture();
-          onCommentary(`Power-up: ${p.kind === "R" ? "RAPID LASER" : "TRIPLE SPREAD"}!`);
-          powerUps.splice(i, 1);
-        } else if (p.y > H + 10) {
-          powerUps.splice(i, 1);
-        }
-      }
-
-      // Wave clear check
-      if (aliens.every((a) => !a.alive)) {
-        wave++;
-        if (wave > 4 && config.opponent !== "friend") {
-          setHud({ score, lives, wave, p1Score: p1ScoreRef.current, player: playerRef.current });
-          setPhase("over");
-          emitAsciiFx("win");
-          sfx.win();
-          return;
-        }
-        aliens = spawnWave(wave);
-        sfx.win();
-        onCommentary(`Wave ${wave - 1} cleared!`);
-        setHud({ score, lives, wave, p1Score: p1ScoreRef.current, player: playerRef.current });
-      }
-
-      // Sparks
-      for (let i = sparks.length - 1; i >= 0; i--) {
-        sparks[i].x += sparks[i].vx * dt;
-        sparks[i].y += sparks[i].vy * dt;
-        sparks[i].life -= dt;
-        if (sparks[i].life <= 0) sparks.splice(i, 1);
-      }
-
-      // Render ASCII frame
-      ctx.fillStyle = "#05070c";
-      ctx.fillRect(0, 0, W, H);
-      ctx.font = "bold 14px ui-monospace, Menlo, monospace";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-
-      // Stars
-      ctx.fillStyle = "rgba(148,163,184,0.35)";
-      for (const s of stars) ctx.fillText(s.ch, s.x, s.y);
-
-      // Aliens
-      for (const a of aliens) {
-        if (!a.alive) continue;
-        if (a.kind === 9) {
-          ctx.fillStyle = "#facc15";
-          ctx.fillText("<==[ BOSS ]==>", a.x, a.y);
-          ctx.fillStyle = "#f43f5e";
-          ctx.fillText(`HP:${a.hp}`, a.x, a.y - 16);
-        } else {
-          ctx.fillStyle = a.kind === 0 ? "#f43f5e" : a.kind === 1 ? "#fb923c" : "#34d399";
-          const sprite = a.kind === 0 ? "{-o-}" : a.kind === 1 ? "<M>" : "/V\\";
-          ctx.fillText(sprite, a.x, a.y);
-        }
-      }
-
-      // Power-ups
-      for (const p of powerUps) {
-        ctx.fillStyle = "#facc15";
-        ctx.fillText(`[${p.kind}]`, p.x, p.y);
-      }
-
-      // Bullets
-      for (const b of bullets) {
-        ctx.fillStyle = b.fromPlayer ? "#22d3ee" : "#fb7185";
-        ctx.fillText(b.fromPlayer ? "|" : "!", b.x, b.y);
-      }
-
-      // Ship
-      ctx.fillStyle = "#22d3ee";
-      ctx.fillText("/^\\", shipX, H - 34);
-      ctx.fillText("<A>", shipX, H - 20);
-
-      // Sparks
-      for (const sp of sparks) {
-        ctx.fillStyle = sp.color;
-        ctx.fillText(sp.ch, sp.x, sp.y);
-      }
-
-      raf = requestAnimationFrame(loop);
-    };
-
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [phase, config.opponent, onCommentary]);
-
-  if (phase === "p1done") {
-    return (
-      <div className="flex flex-col items-center gap-4 py-10 text-center">
-        <p className="text-sm font-bold text-[#22d3ee]">
-          PLAYER 1 SCORE: {hud.p1Score} PTS
-        </p>
-        <button
-          type="button"
-          onClick={() => {
-            sfx.click();
-            playerRef.current = 2;
-            setHud({ score: 0, lives: 3, wave: 1, p1Score: p1ScoreRef.current, player: 2 });
-            setPhase("playing");
-          }}
-          className="px-5 py-2.5 text-xs font-bold border border-[#f43f5e] text-[#f43f5e] cursor-pointer"
-        >
-          [ START PLAYER 2 RUN → ]
-        </button>
-      </div>
-    );
-  }
+  useCanvasStage(canvasRef, {
+    width: W,
+    height: H,
+    paused: paused || phase !== "playing",
+    onFrame,
+    keysRef,
+  });
 
   return (
-    <div className="flex flex-col items-center gap-3">
+    <ArcadeStage
+      accentColor="#22d3ee"
+      paused={paused}
+      onTogglePause={() => setPaused((p) => !p)}
+      phase={phase}
+      p1Score={hud.p1Score}
+      onStartP2={() => {
+        playerRef.current = 2;
+        setPaused(false);
+        setHud({ score: 0, lives: 3, wave: 1, p1Score: p1ScoreRef.current, player: 2 });
+        setPhase("playing");
+      }}
+      controls={<ArcadeKeyControls keysRef={keysRef} preset="lr-fire" primaryColor="#22d3ee" secondaryColor="#f43f5e" />}
+      hint="Move: ←/→ or A/D · Fire: Space/↑/W · Pause: P · Bunkers absorb shots from both sides!"
+    >
       <canvas
         ref={canvasRef}
         className="w-full max-w-[640px] aspect-[640/420] border border-[#163440] bg-[#05070c]"
       />
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          onPointerDown={() => (keysRef.current.ArrowLeft = true)}
-          onPointerUp={() => (keysRef.current.ArrowLeft = false)}
-          onPointerLeave={() => (keysRef.current.ArrowLeft = false)}
-          className="px-5 py-2 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] cursor-pointer select-none"
-        >
-          [ ◀ LEFT ]
-        </button>
-        <button
-          type="button"
-          onPointerDown={() => (keysRef.current.Space = true)}
-          onPointerUp={() => (keysRef.current.Space = false)}
-          onPointerLeave={() => (keysRef.current.Space = false)}
-          className="px-6 py-2 text-xs font-bold border border-[#f43f5e] text-[#f43f5e] cursor-pointer select-none"
-        >
-          [ FIRE (SPACE) ]
-        </button>
-        <button
-          type="button"
-          onPointerDown={() => (keysRef.current.ArrowRight = true)}
-          onPointerUp={() => (keysRef.current.ArrowRight = false)}
-          onPointerLeave={() => (keysRef.current.ArrowRight = false)}
-          className="px-5 py-2 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] cursor-pointer select-none"
-        >
-          [ RIGHT ▶ ]
-        </button>
-      </div>
-    </div>
+    </ArcadeStage>
   );
 }

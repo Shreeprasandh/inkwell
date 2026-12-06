@@ -1,7 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import type { GameMeta, MatchConfig } from "@/lib/ai/types";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  recordMatchResult,
+  setCrtPref,
+  setSfxPref,
+  useGameStats,
+  useInkwellPrefs,
+  type GameStatEntry,
+} from "@/lib/games/stats";
+import type { GameMeta, MatchConfig, MatchEndOutcome } from "@/lib/ai/types";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { AmbientAsciiField } from "@/components/AmbientAsciiField";
 import { MatchOutcomeBanner, type MatchOutcomeKind } from "@/components/MatchOutcomeBanner";
@@ -13,9 +21,62 @@ interface GameShellProps {
   config: MatchConfig;
   statusLine: string;
   commentary?: string;
+  matchKey: number;
+  explicitOutcome?: { kind: MatchEndOutcome; score?: number } | null;
+  explicitScore?: number | null;
   onBack: () => void;
   onReset: () => void;
   children: ReactNode;
+}
+
+const FRAME_CONFIG: Record<
+  GameMeta["category"],
+  {
+    corners: [string, string, string, string];
+    badge: string;
+    surfaceBg: string;
+  }
+> = {
+  ARCADE: {
+    corners: ["╔", "╗", "╚", "╝"],
+    badge: "CRT CABINET",
+    surfaceBg: "#06080d",
+  },
+  BOARD: {
+    corners: ["┏", "┓", "┗", "┛"],
+    badge: "PARLOR INLAY",
+    surfaceBg: "#08090c",
+  },
+  CARD: {
+    corners: ["╭", "╮", "╰", "╯"],
+    badge: "VELVET SALOON",
+    surfaceBg: "#080d0b",
+  },
+  PAPER: {
+    corners: ["+", "+", "+", "+"],
+    badge: "INK LEDGER",
+    surfaceBg: "#090a0e",
+  },
+  STRATEGY: {
+    corners: ["┌", "┐", "└", "┘"],
+    badge: "TACTICAL HUD",
+    surfaceBg: "#070a0d",
+  },
+  MIND: {
+    corners: ["◈", "◈", "◈", "◈"],
+    badge: "LOGIC VAULT",
+    surfaceBg: "#07080d",
+  },
+};
+
+function extractScoreFromStatus(statusLine: string): number | null {
+  const m1 = statusLine.match(/FINAL SCORE:?\s*(\d+)/i);
+  if (m1) return Number(m1[1]);
+  const m2 = statusLine.match(/(\d+)\s*PTS/i);
+  if (m2) return Number(m2[1]);
+  const m3 = statusLine.match(/\((\d+)\s*-\s*\d+\)/);
+  if (m3) return Number(m3[1]);
+  return null;
 }
 
 function detectOutcome(statusLine: string, config: MatchConfig): MatchOutcomeKind | null {
@@ -23,8 +84,10 @@ function detectOutcome(statusLine: string, config: MatchConfig): MatchOutcomeKin
   if (
     s.includes("STALEMATE") ||
     s.includes("TIE!") ||
+    s.includes("PUSH") ||
     s.startsWith("DRAW —") ||
     s.startsWith("DRAW (") ||
+    s.startsWith("DRAW!") ||
     s.endsWith("— DRAW") ||
     s.endsWith(" DRAW!") ||
     s === "DRAW"
@@ -32,24 +95,34 @@ function detectOutcome(statusLine: string, config: MatchConfig): MatchOutcomeKin
     return "draw";
   }
 
-  const isLunaWin =
-    config.opponent !== "friend" &&
-    (/\bLUNA\b.*\bWINS\b/.test(s) ||
-      s.includes("LUNA SUNK") ||
-      s.includes("LUNA K.O.") ||
-      s.includes("LUNA CONNECTS") ||
-      s.includes("LUNA REACHED 100") ||
-      s.includes("LUNA DECLARED RUMMY SHOW") ||
-      s.includes("LUNA SHED ALL CARDS") ||
-      s.includes("OUT OF LIVES") ||
-      s.includes("SHIP DESTROYED") ||
-      s.includes("OUT OF QUESTIONS") ||
-      s.includes("MIND READ IN"));
-  if (isLunaWin) return "lose";
+  const isLoss =
+    (config.opponent !== "friend" &&
+      (/\bLUNA\b.*\bWINS\b/.test(s) ||
+        s.includes("LUNA SUNK") ||
+        s.includes("LUNA K.O.") ||
+        s.includes("LUNA CONNECTS") ||
+        s.includes("LUNA REACHED 100") ||
+        s.includes("LUNA DECLARED RUMMY SHOW") ||
+        s.includes("LUNA SHED ALL CARDS"))) ||
+    s.includes("DEALER WINS") ||
+    s.includes("HOUSE WINS") ||
+    s.includes("BUST!") ||
+    s.includes("BOOM!") ||
+    s.includes("NO MOVES") ||
+    s.includes("TOP OUT") ||
+    s.includes("OUT OF GUESSES") ||
+    s.includes("OUT OF LIVES") ||
+    s.includes("SHIP DESTROYED") ||
+    s.includes("SNAKE CRASHED") ||
+    s.includes("OUT OF QUESTIONS") ||
+    s.includes("MIND READ IN");
+  if (isLoss) return "lose";
 
   const isWin =
     /\bWINS\b/.test(s) ||
     s.includes("VICTORY") ||
+    s.includes("BLACKJACK!") ||
+    s.includes("CLEARED!") ||
     s.includes("SOLVED!") ||
     s.includes("CONNECTS FIVE") ||
     s.includes("CRACKED IT") ||
@@ -66,23 +139,38 @@ export function GameShell({
   config,
   statusLine,
   commentary,
+  matchKey,
+  explicitOutcome,
+  explicitScore,
   onBack,
   onReset,
   children,
 }: GameShellProps) {
-  const [muted, setMuted] = useState(sfx.muted);
-  const [scanlines, setScanlines] = useState(true);
+  const prefs = useInkwellPrefs();
+  const statsMap = useGameStats();
+  const currentStat: GameStatEntry | undefined = statsMap[game.id];
+
   const [showRules, setShowRules] = useState(false);
-  const [dismissedForStatus, setDismissedForStatus] = useState<string | null>(null);
+  const [showKeys, setShowKeys] = useState(false);
+  const [dismissedForKey, setDismissedForKey] = useState<string | null>(null);
+  const [fxPulse, setFxPulse] = useState(false);
   const [typedState, setTypedState] = useState<{ source: string; count: number }>({
     source: "",
     count: 0,
   });
   const [dotsTick, setDotsTick] = useState(0);
+  const recordedMatchRef = useRef<string | null>(null);
 
-  const outcome = useMemo(() => detectOutcome(statusLine, config), [statusLine, config]);
+  useEffect(() => {
+    sfx.syncMutedFromStorage();
+  }, []);
+
+  const outcome: MatchOutcomeKind | null = explicitOutcome?.kind ?? detectOutcome(statusLine, config);
+  const resolvedScore =
+    explicitOutcome?.score ?? explicitScore ?? extractScoreFromStatus(statusLine);
 
   const isThinking = useMemo(() => {
+    if (!game.capabilities.usesOllama && game.capabilities.mode === "solo-arcade") return false;
     const s = statusLine.toUpperCase();
     return (
       config.opponent !== "friend" &&
@@ -95,7 +183,7 @@ export function GameShell({
         s.includes("PREPARING") ||
         s.includes("CALLING"))
     );
-  }, [statusLine, config.opponent]);
+  }, [statusLine, config.opponent, game.capabilities]);
 
   useEffect(() => {
     if (!isThinking) return;
@@ -103,13 +191,41 @@ export function GameShell({
     return () => clearInterval(id);
   }, [isThinking]);
 
+  // Brief reactive bezel pulse when inkwell-fx fires
   useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const onFx = () => {
+      setFxPulse(true);
+      if (t) clearTimeout(t);
+      t = setTimeout(() => setFxPulse(false), 260);
+    };
+    window.addEventListener("inkwell-fx", onFx);
+    return () => {
+      window.removeEventListener("inkwell-fx", onFx);
+      if (t) clearTimeout(t);
+    };
+  }, []);
+
+  // Record match outcome & stats once per match instance
+  useEffect(() => {
+    if (!outcome) return;
+    const token = `${game.id}:${matchKey}`;
+    if (recordedMatchRef.current === token) return;
+    recordedMatchRef.current = token;
+
     if (outcome === "lose") {
       emitAsciiFx("lose");
     }
-  }, [outcome]);
+    if (config.opponent !== "friend") {
+      recordMatchResult(
+        game.id,
+        outcome === "lose" ? "loss" : outcome,
+        resolvedScore,
+      );
+    }
+  }, [outcome, game.id, matchKey, config.opponent, resolvedScore]);
 
-  // Human-like typewriter reveal for opponent commentary
+  // Typewriter reveal for dialogue
   useEffect(() => {
     if (!commentary) return;
     let idx = 0;
@@ -126,31 +242,47 @@ export function GameShell({
       ? commentary.slice(0, typedState.count)
       : ""
     : "";
-  const showOutcome = Boolean(outcome && dismissedForStatus !== statusLine);
+
+  const dismissToken = `${matchKey}:${statusLine}`;
+  const showOutcome = Boolean(outcome && dismissedForKey !== dismissToken);
+
+  const frame = FRAME_CONFIG[game.category];
+  const isSoloArcade = game.capabilities.mode === "solo-arcade";
+  const showDialogueBox = game.capabilities.mode !== "solo-arcade" || Boolean(commentary);
 
   const speakerLabel =
     config.opponent === "friend"
       ? "REFEREE"
-      : config.opponent === "ollama"
+      : config.opponent === "ollama" && game.capabilities.usesOllama
         ? (config.ollamaModel || "OLLAMA").split(":")[0].toUpperCase()
-        : "LUNA";
+        : isSoloArcade
+          ? "ARCADE"
+          : "LUNA";
 
-  const opponentLabel =
-    config.opponent === "friend"
+  const opponentLabel = isSoloArcade
+    ? `${frame.badge} · SOLO CHALLENGE`
+    : config.opponent === "friend"
       ? "PASS & PLAY (2P)"
-      : config.opponent === "ollama"
+      : config.opponent === "ollama" && game.capabilities.usesOllama
         ? `OLLAMA: ${config.ollamaModel || "llama3.2:3b"} · ${config.difficulty.toUpperCase()}`
-        : `LUNA · ${config.difficulty.toUpperCase()}`;
+        : game.capabilities.usesDifficulty
+          ? `LUNA · ${config.difficulty.toUpperCase()}`
+          : `${frame.badge} · SOLO`;
 
   const thinkingDots = isThinking ? ".".repeat(dotsTick + 1) : "";
 
   return (
     <div className="relative min-h-screen flex flex-col">
-      <AmbientAsciiField gameId={game.id} palette={game.palette} />
-      {scanlines && <div className="fixed inset-0 z-30 crt-scanlines" />}
+      <AmbientAsciiField
+        gameId={game.id}
+        category={game.category}
+        palette={game.palette}
+        paused={Boolean(game.capabilities.realtime)}
+      />
+      {prefs.crtScanlines && <div className="fixed inset-0 z-30 crt-scanlines" />}
 
-      <header className="relative z-10 border-b border-[#232734] bg-[#07080c]/88 backdrop-blur-sm">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <header className="relative z-10 border-b border-[#232734] bg-[#07080c]">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -158,63 +290,83 @@ export function GameShell({
                 sfx.click();
                 onBack();
               }}
-              className="px-3 py-1.5 text-xs border border-[#2c3142] hover:border-[#e6e4dd] text-[#a6adc8] hover:text-[#e6e4dd] transition-colors cursor-pointer"
+              className="px-2.5 sm:px-3 py-1.5 text-xs border border-[#2c3142] hover:border-[#e6e4dd] text-[#a6adc8] hover:text-[#e6e4dd] transition-colors cursor-pointer active:scale-[0.98]"
             >
               [ ← INKWELL ]
             </button>
             <div>
-              <div className="flex items-center gap-2">
-                <span style={{ color: game.palette.primary }} className="text-base font-bold">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span style={{ color: game.palette.primary }} className="text-sm sm:text-base font-bold">
                   {game.glyph} {game.title}
                 </span>
-                <span className="text-[11px] px-1.5 py-0.5 border border-[#232734] text-[#7c8296]">
+                <span className="text-[11px] px-1.5 py-0.5 border border-[#232734] text-[#8e95aa] tabular-nums">
                   #{game.code}
                 </span>
+                {currentStat && currentStat.played > 0 && (
+                  <span className="hidden sm:inline-block text-[10px] px-1.5 py-0.5 border border-[#1f2430] text-[#94a3b8] tabular-nums">
+                    {currentStat.bestScore !== null
+                      ? `BEST ${currentStat.bestScore}`
+                      : `${currentStat.wins}W · ${currentStat.losses}L`}
+                  </span>
+                )}
               </div>
-              <p className="text-[11px] text-[#7c8296]">{opponentLabel}</p>
+              <p className="text-[11px] text-[#8e95aa]">{opponentLabel}</p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            {game.controlsHint && (
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setShowKeys((v) => !v);
+                }}
+                className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#232734] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
+              >
+                {showKeys ? "[ × KEYS ]" : "[ ⌨ KEYS ]"}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
                 sfx.click();
                 setShowRules(true);
               }}
-              className="px-2.5 py-1.5 text-[11px] border border-[#232734] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
+              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#232734] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
             >
               [ ? RULES ]
             </button>
             <button
               type="button"
               onClick={() => {
-                sfx.muted = !muted;
-                setMuted(!muted);
-                if (muted) sfx.click();
+                const next = !prefs.sfxMuted;
+                sfx.muted = next;
+                setSfxPref(next);
+                if (!next) sfx.click();
               }}
-              className="px-2.5 py-1.5 text-[11px] border border-[#232734] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
+              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#232734] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
             >
-              {muted ? "[ SFX: OFF ]" : "[ SFX: ON ]"}
+              {prefs.sfxMuted ? "[ SFX: OFF ]" : "[ SFX: ON ]"}
             </button>
             <button
               type="button"
               onClick={() => {
                 sfx.click();
-                setScanlines((v) => !v);
+                setCrtPref(!prefs.crtScanlines);
               }}
-              className="px-2.5 py-1.5 text-[11px] border border-[#232734] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
+              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#232734] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
             >
-              {scanlines ? "[ CRT: ON ]" : "[ CRT: OFF ]"}
+              {prefs.crtScanlines ? "[ CRT: ON ]" : "[ CRT: OFF ]"}
             </button>
             <button
               type="button"
               onClick={() => {
                 sfx.click();
-                setDismissedForStatus(null);
+                setDismissedForKey(null);
                 onReset();
               }}
-              className="px-3 py-1.5 text-[11px] font-bold border transition-colors cursor-pointer hover:bg-white/5"
+              className="px-2.5 sm:px-3 py-1.5 text-[11px] font-bold border transition-colors cursor-pointer hover:bg-white/5 active:scale-[0.98]"
               style={{ borderColor: game.palette.primary, color: game.palette.primary }}
             >
               [ ↻ NEW MATCH ]
@@ -223,33 +375,86 @@ export function GameShell({
         </div>
       </header>
 
-      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-4 py-4 flex flex-col gap-3">
-        {/* Status & Live Human Dialogue Bar */}
-        <div className="border border-[#232734] bg-[#0a0c12]/90 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 text-xs">
+      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-2.5 sm:px-4 py-3 sm:py-4 flex flex-col gap-3">
+        {/* Status & Live Dialogue / Control Strip */}
+        <div className="border border-[#232734] bg-[#0a0c12] px-3 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs min-w-0">
             <span
-              className={`inline-block w-2 h-2 shrink-0 ${isThinking ? "animate-ping" : ""}`}
+              className="inline-block w-2 h-2 shrink-0"
               style={{ backgroundColor: game.palette.primary }}
             />
-            <span className="font-bold tracking-wide text-[#f4f1ea]">{statusLine}</span>
+            <span className="font-bold tracking-wide text-[#f4f1ea] break-words tabular-nums">
+              {statusLine}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2 text-xs border border-[#1d2230] bg-[#07080c] px-3 py-1.5 max-w-xl">
-            <span className="font-bold shrink-0" style={{ color: game.palette.secondary }}>
-              {speakerLabel}:
-            </span>
-            <span className="text-[#cbd5e1] break-words">
-              {isThinking
-                ? `typing${thinkingDots}`
-                : typedText || (config.opponent === "friend" ? "Your move." : "Ready when you are.")}
-            </span>
-          </div>
+          {showDialogueBox && (
+            <div className="flex items-center gap-2 text-xs border border-[#1d2230] bg-[#07080c] px-3 py-1.5 w-full sm:w-auto sm:max-w-xl min-w-0">
+              <span className="font-bold shrink-0" style={{ color: game.palette.secondary }}>
+                {speakerLabel}:
+              </span>
+              <span className="text-[#cbd5e1] break-words">
+                {isThinking
+                  ? `typing${thinkingDots}`
+                  : typedText || (config.opponent === "friend" ? "Your move." : "Ready when you are.")}
+              </span>
+            </div>
+          )}
         </div>
 
+        {showKeys && game.controlsHint && (
+          <div className="border border-[#2b3040] bg-[#0b0d14] px-3.5 py-2 text-xs text-[#cbd5e1] flex items-center justify-between gap-2">
+            <span>
+              <strong style={{ color: game.palette.primary }}>CONTROLS:</strong> {game.controlsHint}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowKeys(false)}
+              className="text-[11px] text-[#8e95aa] hover:text-[#e6e4dd] cursor-pointer"
+            >
+              [×]
+            </button>
+          </div>
+        )}
+
+        {/* Unique Category & Per-Game Stage Bezel */}
         <div
-          className="border bg-[#090b10]/62 backdrop-blur-[2px] p-4 sm:p-7 flex-1 flex items-center justify-center"
-          style={{ borderColor: `${game.palette.primary}38` }}
+          className="relative border p-2.5 sm:p-6 flex-1 flex items-center justify-center transition-colors duration-200"
+          style={{
+            backgroundColor: frame.surfaceBg,
+            borderColor: fxPulse ? game.palette.primary : `${game.palette.primary}52`,
+          }}
         >
+          {/* Corner Frame Ornaments */}
+          <span
+            aria-hidden="true"
+            className="absolute top-1 left-1.5 text-xs font-bold leading-none select-none pointer-events-none"
+            style={{ color: game.palette.accent }}
+          >
+            {frame.corners[0]}
+          </span>
+          <span
+            aria-hidden="true"
+            className="absolute top-1 right-1.5 text-xs font-bold leading-none select-none pointer-events-none"
+            style={{ color: game.palette.accent }}
+          >
+            {frame.corners[1]}
+          </span>
+          <span
+            aria-hidden="true"
+            className="absolute bottom-1 left-1.5 text-xs font-bold leading-none select-none pointer-events-none"
+            style={{ color: game.palette.accent }}
+          >
+            {frame.corners[2]}
+          </span>
+          <span
+            aria-hidden="true"
+            className="absolute bottom-1 right-1.5 text-xs font-bold leading-none select-none pointer-events-none"
+            style={{ color: game.palette.accent }}
+          >
+            {frame.corners[3]}
+          </span>
+
           <div className="w-full">{children}</div>
         </div>
       </main>
@@ -260,11 +465,13 @@ export function GameShell({
           headline={statusLine}
           commentary={commentary}
           accentColor={game.palette.primary}
+          stat={currentStat ?? null}
+          score={resolvedScore}
           onRematch={() => {
-            setDismissedForStatus(null);
+            setDismissedForKey(null);
             onReset();
           }}
-          onDismiss={() => setDismissedForStatus(statusLine)}
+          onDismiss={() => setDismissedForKey(dismissToken)}
           onBack={onBack}
         />
       )}

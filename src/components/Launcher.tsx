@@ -1,9 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Difficulty, GameId, MatchConfig, OpponentType } from "@/lib/ai/types";
 import { fetchOllamaStatus, type OllamaStatus } from "@/lib/ai/ollamaClient";
-import { GAMES } from "@/lib/games/registry";
+import { GAMES, getGameMeta } from "@/lib/games/registry";
+import {
+  setCrtPref,
+  setSfxPref,
+  toggleFavoriteGame,
+  useGameStats,
+  useInkwellPrefs,
+} from "@/lib/games/stats";
 import { AsciiControllerLogo } from "@/components/AsciiControllerLogo";
 import { CartridgePreview } from "@/components/CartridgePreview";
 import { LauncherBackground } from "@/components/LauncherBackground";
@@ -17,16 +24,41 @@ interface LauncherProps {
   onLaunch: (id: GameId) => void;
 }
 
-const CATEGORIES = ["ALL", "BOARD", "CARD", "PAPER", "STRATEGY", "ARCADE", "MIND"] as const;
+const CATEGORIES = ["ALL", "FAVORITES", "BOARD", "CARD", "PAPER", "STRATEGY", "ARCADE", "MIND"] as const;
+type CategoryFilter = (typeof CATEGORIES)[number];
 
 export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
+  const stats = useGameStats();
+  const prefs = useInkwellPrefs();
+
   const [ollama, setOllama] = useState<OllamaStatus>({ online: false, models: [] });
   const [refreshingOllama, setRefreshingOllama] = useState(false);
-  const [category, setCategory] = useState<(typeof CATEGORIES)[number]>("ALL");
+  const [category, setCategory] = useState<CategoryFilter>("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
   const [activeId, setActiveId] = useState<GameId | null>(null);
-  const [muted, setMuted] = useState(sfx.muted);
   const [showRules, setShowRules] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    sfx.syncMutedFromStorage();
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (showRules || legalTab) return;
+      const tag = (document.activeElement?.tagName ?? "").toLowerCase();
+      if (e.key === "/" && tag !== "input" && tag !== "textarea" && tag !== "select") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === "Escape" && document.activeElement === searchInputRef.current) {
+        setSearchQuery("");
+        searchInputRef.current?.blur();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showRules, legalTab]);
 
   const checkOllama = useCallback(() => {
     setRefreshingOllama(true);
@@ -54,7 +86,47 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const filtered = category === "ALL" ? GAMES : GAMES.filter((g) => g.category === category);
+  const categoryCounts = useMemo(() => {
+    const counts: Record<CategoryFilter, number> = {
+      ALL: GAMES.length,
+      FAVORITES: prefs.favorites.length,
+      BOARD: 0,
+      CARD: 0,
+      PAPER: 0,
+      STRATEGY: 0,
+      ARCADE: 0,
+      MIND: 0,
+    };
+    for (const g of GAMES) counts[g.category]++;
+    return counts;
+  }, [prefs.favorites.length]);
+
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return GAMES.filter((g) => {
+      if (category === "FAVORITES" && !prefs.favorites.includes(g.id)) return false;
+      if (category !== "ALL" && category !== "FAVORITES" && g.category !== category) return false;
+      if (!q) return true;
+      return (
+        g.title.toLowerCase().includes(q) ||
+        g.subtitle.toLowerCase().includes(q) ||
+        g.category.toLowerCase().includes(q)
+      );
+    });
+  }, [category, searchQuery, prefs.favorites]);
+
+  const aggregateStats = useMemo(() => {
+    let wins = 0;
+    let played = 0;
+    for (const entry of Object.values(stats)) {
+      if (!entry) continue;
+      wins += entry.wins;
+      played += entry.played;
+    }
+    return { wins, played };
+  }, [stats]);
+
+  const hoveredGame = useMemo(() => (activeId ? getGameMeta(activeId) : null), [activeId]);
 
   const setOpponent = (opponent: OpponentType) => {
     sfx.click();
@@ -68,63 +140,86 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
 
   return (
     <div className="relative min-h-screen bg-[#07080c] text-[#e6e4dd] flex flex-col">
-      <LauncherBackground />
-      <header className="relative z-10 border-b border-[#232734] bg-[#0a0c12]/84 backdrop-blur-xs">
-        <div className="max-w-6xl mx-auto px-4 py-5 flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div className="flex items-center gap-4">
+      <LauncherBackground
+        hoverColors={
+          hoveredGame ? [hoveredGame.palette.rgbPrimary, hoveredGame.palette.rgbSecondary] : null
+        }
+        hoverGlyph={hoveredGame?.glyph ?? null}
+      />
+
+      <header className="relative z-10 border-b border-[#232734] bg-[#0a0c12]/94">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
             <AsciiControllerLogo />
             <div>
-              <div className="flex items-center gap-2.5">
-                <h1 className="text-2xl font-bold tracking-[0.18em] text-[#f5c451]">
+              <div className="flex items-center flex-wrap gap-2">
+                <h1 className="text-xl sm:text-2xl font-bold tracking-[0.18em] text-[#f5c451]">
                   INKWELL
                 </h1>
                 <span className="text-[10px] px-2 py-0.5 border border-[#2b3040] text-[#9ca3af] tracking-widest">
-                  ASCII ARCADE v1.0
+                  ASCII ARCADE v2.0
                 </span>
+                {aggregateStats.played > 0 && (
+                  <span className="text-[10px] px-2 py-0.5 border border-[#1e3a2e] text-[#4ade80] tabular-nums">
+                    {aggregateStats.wins}W / {aggregateStats.played} PLAYED
+                  </span>
+                )}
               </div>
-              <p className="text-xs text-[#8b92a8] mt-1 max-w-md">
-                {GAMES.length} playable ASCII games. Challenge <span className="text-[#e6e4dd]">Luna</span>,
-                your <span className="text-[#e6e4dd]">Local Ollama</span> models, or a{" "}
+              <p className="text-xs text-[#9aa1b7] mt-1 max-w-md">
+                {GAMES.length} playable ASCII classics. Challenge <span className="text-[#e6e4dd]">Luna</span>,
+                local <span className="text-[#e6e4dd]">Ollama</span>, or a{" "}
                 <span className="text-[#e6e4dd]">Friend</span> on one screen.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-start md:self-center">
+          <div className="flex flex-wrap items-center gap-2 self-start md:self-center">
             <button
               type="button"
               onClick={() => {
                 sfx.click();
                 setShowRules(true);
               }}
-              className="px-3 py-1.5 text-xs border border-[#232734] text-[#f5c451] hover:border-[#f5c451] cursor-pointer"
+              className="px-2.5 sm:px-3 py-1.5 text-xs border border-[#232734] text-[#f5c451] hover:border-[#f5c451] cursor-pointer"
             >
-              [ ? RULES MANUAL ]
+              [ ? RULES ]
             </button>
             <button
               type="button"
               onClick={() => {
-                sfx.muted = !muted;
-                setMuted(!muted);
-                if (muted) sfx.click();
+                const next = !prefs.crtScanlines;
+                setCrtPref(next);
+                sfx.click();
               }}
-              className="px-3 py-1.5 text-xs border border-[#232734] text-[#9ca3af] hover:text-[#e6e4dd] hover:border-[#4b5563] cursor-pointer"
+              className="px-2.5 sm:px-3 py-1.5 text-xs border border-[#232734] text-[#9aa1b7] hover:text-[#e6e4dd] cursor-pointer"
             >
-              {muted ? "[ SFX: OFF ]" : "[ SFX: ON ]"}
+              {prefs.crtScanlines ? "[ CRT: ON ]" : "[ CRT: OFF ]"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const nextMuted = !prefs.sfxMuted;
+                sfx.muted = nextMuted;
+                setSfxPref(nextMuted);
+                if (!nextMuted) sfx.click();
+              }}
+              className="px-2.5 sm:px-3 py-1.5 text-xs border border-[#232734] text-[#9aa1b7] hover:text-[#e6e4dd] cursor-pointer"
+            >
+              {prefs.sfxMuted ? "[ SFX: OFF ]" : "[ SFX: ON ]"}
             </button>
           </div>
         </div>
       </header>
 
-      <section className="relative z-10 border-b border-[#232734] bg-[#090b10]/84 backdrop-blur-xs">
-        <div className="max-w-6xl mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] text-[#7c8296] mr-1 tracking-wider">OPPONENT:</span>
+      <section className="relative z-10 border-b border-[#232734] bg-[#090b10]/94">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <span className="text-[11px] text-[#8e95aa] mr-1 tracking-wider">OPPONENT:</span>
             {(
               [
                 { id: "luna", label: "LUNA ENGINE" },
                 { id: "ollama", label: "LOCAL OLLAMA" },
-                { id: "friend", label: "PASS & PLAY (FRIEND)" },
+                { id: "friend", label: "PASS & PLAY" },
               ] as const
             ).map((opt) => {
               const active = config.opponent === opt.id;
@@ -133,10 +228,10 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
                   key={opt.id}
                   type="button"
                   onClick={() => setOpponent(opt.id)}
-                  className={`px-3 py-1.5 text-xs border transition-colors cursor-pointer ${
+                  className={`px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs border transition-colors cursor-pointer ${
                     active
                       ? "border-[#f5c451] bg-[#f5c451]/10 text-[#f5c451] font-bold"
-                      : "border-[#232734] text-[#9ca3af] hover:border-[#3b4254] hover:text-[#e6e4dd]"
+                      : "border-[#232734] text-[#9aa1b7] hover:border-[#3b4254] hover:text-[#e6e4dd]"
                   }`}
                 >
                   {active ? `> ${opt.label}` : opt.label}
@@ -159,7 +254,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
                   aria-label="Ollama model"
                   value={config.ollamaModel}
                   onChange={(e) => onChangeConfig({ ...config, ollamaModel: e.target.value })}
-                  className="bg-[#07080c] border border-[#2b3040] text-xs px-2.5 py-1 text-[#e6e4dd] outline-none max-w-[240px]"
+                  className="bg-[#07080c] border border-[#2b3040] text-xs px-2.5 py-1 text-[#e6e4dd] outline-none max-w-[200px]"
                 >
                   {(ollama.models.length > 0
                     ? ollama.models
@@ -177,7 +272,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
                     checkOllama();
                   }}
                   title="Refresh local Ollama models"
-                  className="px-2 py-1 text-[10px] border border-[#232734] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
+                  className="px-2 py-1 text-[10px] border border-[#232734] text-[#9aa1b7] hover:text-[#e6e4dd] cursor-pointer"
                 >
                   {refreshingOllama ? "..." : "↻"}
                 </button>
@@ -186,8 +281,8 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
           </div>
 
           {config.opponent !== "friend" && (
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] text-[#7c8296] mr-1 tracking-wider">DIFFICULTY:</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-[#8e95aa] mr-1 tracking-wider">DIFFICULTY:</span>
               {(["casual", "tactical", "ruthless"] as const).map((d) => {
                 const active = config.difficulty === d;
                 return (
@@ -198,7 +293,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
                     className={`px-2.5 py-1 text-[11px] uppercase border transition-colors cursor-pointer ${
                       active
                         ? "border-[#38bdf8] bg-[#38bdf8]/10 text-[#38bdf8] font-bold"
-                        : "border-[#232734] text-[#9ca3af] hover:text-[#e6e4dd]"
+                        : "border-[#232734] text-[#9aa1b7] hover:text-[#e6e4dd]"
                     }`}
                   >
                     {d}
@@ -210,99 +305,188 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
         </div>
       </section>
 
-      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-4 py-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {CATEGORIES.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => {
-                  sfx.click();
-                  setCategory(cat);
-                }}
-                className={`px-3 py-1 text-[11px] border transition-colors cursor-pointer ${
-                  category === cat
-                    ? "border-[#e6e4dd] text-[#e6e4dd] bg-white/5 font-bold"
-                    : "border-[#232734] text-[#7c8296] hover:text-[#e6e4dd]"
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
+      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-5 sm:py-6">
+        {/* Recent strip */}
+        {prefs.recent.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 mb-4 pb-3 border-b border-[#191d27]">
+            <span className="text-[10px] tracking-widest text-[#8e95aa]">RECENT:</span>
+            {prefs.recent.map((id) => {
+              const g = getGameMeta(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    onLaunch(id);
+                  }}
+                  className="px-2 py-1 text-[11px] border border-[#232734] bg-[#0a0c12] hover:border-[#e6e4dd] cursor-pointer transition-colors"
+                  style={{ color: g.palette.primary }}
+                >
+                  {g.glyph} {g.title}
+                </button>
+              );
+            })}
           </div>
-          <span className="text-[11px] text-[#7c8296]">
-            {filtered.length} / {GAMES.length} GAMES
-          </span>
+        )}
+
+        {/* Filter pills + Search */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {CATEGORIES.map((cat) => {
+              const count = categoryCounts[cat];
+              if (cat === "FAVORITES" && count === 0 && category !== "FAVORITES") return null;
+              const active = category === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    setCategory(cat);
+                  }}
+                  className={`px-2.5 py-1 text-[11px] border transition-colors cursor-pointer tabular-nums ${
+                    active
+                      ? "border-[#e6e4dd] text-[#e6e4dd] bg-white/5 font-bold"
+                      : "border-[#232734] text-[#8e95aa] hover:text-[#e6e4dd]"
+                  }`}
+                >
+                  {cat === "FAVORITES" ? `★ SAVED (${count})` : `${cat} (${count})`}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <div className="relative flex-1 sm:w-56">
+              <input
+                ref={searchInputRef}
+                type="search"
+                aria-label="Search games"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search games... ( / )"
+                className="w-full bg-[#090b10] border border-[#232734] focus:border-[#f5c451] px-2.5 py-1 text-xs text-[#e6e4dd] placeholder:text-[#70778c] outline-none"
+              />
+            </div>
+            <span className="text-[11px] text-[#8e95aa] tabular-nums shrink-0">
+              {filtered.length}/{GAMES.length}
+            </span>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filtered.map((game) => {
-            const isActive = activeId === game.id;
-            return (
-              <button
-                key={game.id}
-                type="button"
-                onMouseEnter={() => setActiveId(game.id)}
-                onMouseLeave={() => setActiveId(null)}
-                onFocus={() => setActiveId(game.id)}
-                onBlur={() => setActiveId(null)}
-                onClick={() => {
-                  sfx.click();
-                  onLaunch(game.id);
-                }}
-                className="group text-left border border-[#232734] bg-[#0a0c12]/88 hover:bg-[#0e1119]/95 focus-visible:outline-none transition-all cursor-pointer flex flex-col backdrop-blur-[1px]"
-                style={{
-                  borderColor: isActive ? game.palette.primary : undefined,
-                }}
-              >
-                <CartridgePreview game={game} hovered={isActive} />
-                <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className="text-sm font-bold tracking-wider"
-                        style={{ color: game.palette.primary }}
-                      >
-                        {game.glyph} {game.title}
-                      </span>
-                      <span className="text-[10px] text-[#7c8296] border border-[#232734] px-1.5 py-0.5">
-                        #{game.code}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#9ca3af] mt-1">{game.subtitle}</p>
-                  </div>
+        {filtered.length === 0 ? (
+          <div className="border border-[#232734] bg-[#0a0c12] p-8 text-center space-y-2">
+            <p className="text-sm text-[#e6e4dd] font-bold">NO MATCHING CARTRIDGES</p>
+            <p className="text-xs text-[#8e95aa]">
+              Clear your search filter or switch categories to inspect all {GAMES.length} cabinets.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setCategory("ALL");
+              }}
+              className="mt-2 px-4 py-1.5 text-xs border border-[#f5c451] text-[#f5c451] cursor-pointer"
+            >
+              [ RESET FILTERS ]
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filtered.map((game) => {
+              const isActive = activeId === game.id;
+              const isFav = prefs.favorites.includes(game.id);
+              const stat = stats[game.id];
 
-                  <div className="flex items-center justify-between pt-2 border-t border-[#1b1f2a] text-[10px] text-[#7c8296]">
-                    <div className="flex items-center gap-2">
-                      <span>{game.category}</span>
-                      <span>·</span>
-                      <span>{game.players}</span>
-                      {game.hasPrivacyCurtain && (
-                        <>
+              return (
+                <div
+                  key={game.id}
+                  onMouseEnter={() => setActiveId(game.id)}
+                  onMouseLeave={() => setActiveId(null)}
+                  className="group relative border border-[#232734] bg-[#0a0c12]/94 hover:bg-[#0e1119] transition-colors flex flex-col"
+                  style={{
+                    borderColor: isActive ? game.palette.primary : undefined,
+                  }}
+                >
+                  <button
+                    type="button"
+                    aria-label={isFav ? `Remove ${game.title} from saved` : `Save ${game.title}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      sfx.click();
+                      toggleFavoriteGame(game.id);
+                    }}
+                    className="absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 text-xs border bg-[#07080c]/90 cursor-pointer transition-colors"
+                    style={{
+                      borderColor: isFav ? "#facc15" : "#252b3b",
+                      color: isFav ? "#facc15" : "#8e95aa",
+                    }}
+                  >
+                    {isFav ? "★" : "☆"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onFocus={() => setActiveId(game.id)}
+                    onBlur={() => setActiveId(null)}
+                    onClick={() => {
+                      sfx.click();
+                      onLaunch(game.id);
+                    }}
+                    className="text-left focus-visible:outline-none cursor-pointer flex-1 flex flex-col w-full"
+                  >
+                    <CartridgePreview game={game} hovered={isActive} />
+                    <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-2.5 w-full">
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className="text-sm font-bold tracking-wider"
+                            style={{ color: game.palette.primary }}
+                          >
+                            {game.glyph} {game.title}
+                          </span>
+                          <span className="text-[10px] text-[#8e95aa] border border-[#232734] px-1.5 py-0.5 tabular-nums">
+                            #{game.code}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#a1a8bd] mt-1">{game.subtitle}</p>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-2 border-t border-[#1b1f2a] text-[10px] text-[#8e95aa] tabular-nums">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span>{game.category}</span>
                           <span>·</span>
-                          <span className="text-[#a6adc8]">CURTAIN</span>
-                        </>
-                      )}
+                          <span>{game.players}</span>
+                          {stat && stat.played > 0 && (
+                            <>
+                              <span>·</span>
+                              <span className="text-[#cbd5e1]">
+                                {stat.bestScore !== null ? `BEST ${stat.bestScore}` : `${stat.wins}W·${stat.losses}L`}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <span
+                          className="font-bold opacity-80 group-hover:opacity-100 transition-opacity shrink-0"
+                          style={{ color: game.palette.primary }}
+                        >
+                          [ PLAY → ]
+                        </span>
+                      </div>
                     </div>
-                    <span
-                      className="font-bold opacity-75 group-hover:opacity-100 transition-opacity"
-                      style={{ color: game.palette.primary }}
-                    >
-                      [ PLAY → ]
-                    </span>
-                  </div>
+                  </button>
                 </div>
-              </button>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </main>
 
-      <footer className="relative z-10 border-t border-[#232734] bg-[#090b10]/88 backdrop-blur-xs py-4 mt-6">
-        <div className="max-w-6xl mx-auto px-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#7c8296]">
+      <footer className="relative z-10 border-t border-[#232734] bg-[#090b10]/94 py-4 mt-6">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#8e95aa]">
           <span>&copy; 2026 SHREEPRASANDH K · INKWELL ASCII ARCADE. ALL RIGHTS RESERVED.</span>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
             <button
               type="button"
               onClick={() => {

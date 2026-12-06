@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import type { MatchConfig } from "@/lib/ai/types";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { GameComponentProps } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
+import { getMatchRng } from "@/lib/games/rng";
 import { sfx } from "@/lib/sound/sfx";
 
 const N = 13;
@@ -66,11 +67,8 @@ export function GomokuGame({
   config,
   onStatusChange,
   onCommentary,
-}: {
-  config: MatchConfig;
-  onStatusChange: (s: string) => void;
-  onCommentary: (t: string) => void;
-}) {
+  onMatchEnd,
+}: GameComponentProps) {
   const [board, setBoard] = useState<Stone[][]>(() =>
     Array.from({ length: N }, () => Array<Stone>(N).fill(0)),
   );
@@ -78,6 +76,7 @@ export function GomokuGame({
   const [lastMove, setLastMove] = useState<[number, number] | null>(null);
   const [winLine, setWinLine] = useState<Array<[number, number]> | null>(null);
   const [isDraw, setIsDraw] = useState(false);
+  const rngRef = useRef<(() => number) | null>(null);
 
   const isAiTurn = config.opponent !== "friend" && turn === 2 && !winLine && !isDraw;
 
@@ -101,8 +100,8 @@ export function GomokuGame({
   }, [winLine, isDraw, board, turn, config.opponent, onStatusChange]);
 
   const placeStone = useCallback(
-    (r: number, c: number) => {
-      if (winLine || isDraw || board[r][c] !== 0) return;
+    (r: number, c: number): "win" | "draw" | "continue" | "noop" => {
+      if (winLine || isDraw || board[r][c] !== 0) return "noop";
       const next = board.map((row) => [...row]);
       next[r][c] = turn;
       setBoard(next);
@@ -111,19 +110,28 @@ export function GomokuGame({
       const win = findFive(next);
       if (win) {
         setWinLine(win);
-        emitAsciiFx("win");
-        if (turn === 1 || config.opponent === "friend") sfx.win();
-        else sfx.lose();
-        return;
+        const humanWon = turn === 1 || config.opponent === "friend";
+        if (humanWon) {
+          emitAsciiFx("win");
+          sfx.win();
+        } else {
+          sfx.lose();
+        }
+        onMatchEnd?.({
+          kind: turn === 1 || config.opponent === "friend" ? "win" : "lose",
+        });
+        return "win";
       }
       if (next.every((row) => row.every((s) => s !== 0))) {
         setIsDraw(true);
-        return;
+        onMatchEnd?.({ kind: "draw" });
+        return "draw";
       }
       sfx.drop();
       setTurn(turn === 1 ? 2 : 1);
+      return "continue";
     },
-    [winLine, isDraw, board, turn, config.opponent],
+    [winLine, isDraw, board, turn, config.opponent, onMatchEnd],
   );
 
   useEffect(() => {
@@ -135,28 +143,36 @@ export function GomokuGame({
       }
     }
     if (candidates.length === 0) return;
+    if (!rngRef.current) rngRef.current = getMatchRng("gomoku");
+    const rng = rngRef.current;
 
     const t = setTimeout(() => {
       let chosen: [number, number] = [6, 6];
       if (candidates.length === N * N) {
         chosen = [6, 6];
-      } else if (config.difficulty === "casual" && Math.random() < 0.45) {
-        chosen = candidates[Math.floor(Math.random() * candidates.length)];
+      } else if (config.difficulty === "casual" && rng() < 0.45) {
+        chosen = candidates[Math.floor(rng() * candidates.length)];
       } else {
         let best = -Infinity;
         for (const [r, c] of candidates) {
           const atk = linePotential(board, r, c, 2);
           const def = linePotential(board, r, c, 1) * (config.difficulty === "ruthless" ? 1.08 : 0.9);
           const center = (6 - Math.abs(6 - r)) + (6 - Math.abs(6 - c));
-          const score = Math.max(atk, def) + (atk + def) * 0.25 + center * 0.5 + Math.random() * 2;
+          const score = Math.max(atk, def) + (atk + def) * 0.25 + center * 0.5 + rng() * 2;
           if (score > best) {
             best = score;
             chosen = [r, c];
           }
         }
       }
-      placeStone(chosen[0], chosen[1]);
-      getOpponentComment(config, "Gomoku", `Stone at (${chosen[0] + 1}, ${chosen[1] + 1}).`, "move").then(onCommentary);
+      const outcome = placeStone(chosen[0], chosen[1]);
+      if (outcome === "win") {
+        getOpponentComment(config, "Gomoku", "Connected five stones in a row!", "win").then(onCommentary);
+      } else if (outcome === "draw") {
+        getOpponentComment(config, "Gomoku", "Board filled — draw!", "draw").then(onCommentary);
+      } else {
+        getOpponentComment(config, "Gomoku", `Stone at (${chosen[0] + 1}, ${chosen[1] + 1}).`, "move").then(onCommentary);
+      }
     }, humanThinkMs(config.difficulty, "deep"));
 
     return () => clearTimeout(t);
@@ -174,9 +190,9 @@ export function GomokuGame({
         </span>
       </div>
 
-      <div className="border border-[#362f16] bg-[#0a0906]/90 p-2 sm:p-3 overflow-x-auto max-w-full">
+      <div className="border border-[#362f16] bg-[#0a0906]/90 p-1 sm:p-3 max-w-full">
         <div
-          className="grid gap-0.5"
+          className="grid gap-px sm:gap-0.5"
           style={{ gridTemplateColumns: "repeat(13, minmax(0, 1fr))" }}
         >
           {board.map((row, r) =>
@@ -190,9 +206,9 @@ export function GomokuGame({
                   type="button"
                   disabled={!clickable}
                   onClick={() => clickable && placeStone(r, c)}
-                  className={`w-6 h-6 sm:w-8 sm:h-8 border flex items-center justify-center text-sm sm:text-base font-bold transition-all ${
+                  className={`w-[21px] h-[21px] sm:w-8 sm:h-8 border flex items-center justify-center text-[11px] sm:text-base font-bold transition-all ${
                     clickable ? "cursor-pointer hover:border-[#eab308] hover:scale-110" : "cursor-default"
-                  } ${won ? "animate-pulse scale-110" : ""}`}
+                  } ${won ? "scale-105 ring-1 ring-[#fde047]" : ""}`}
                   style={{
                     borderColor: won ? "#fde047" : isLast ? "#eab308" : "#1f1c12",
                     backgroundColor: won ? "rgba(250,204,21,0.18)" : "#0d0c08",

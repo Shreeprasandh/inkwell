@@ -4,132 +4,160 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
+import {
+  createStandardDeck,
+  formatAsciiCard,
+  isRedSuit,
+  refillStockFromDiscard,
+  SUITS,
+  type PlayingCard,
+  type Rank,
+} from "@/lib/games/cards";
+import { getMatchRng, nextCalloutId } from "@/lib/games/rng";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { CardTableDesk } from "@/components/CardTableDesk";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { sfx } from "@/lib/sound/sfx";
 
-const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"] as const;
-const SUITS = ["♠", "♥", "♦", "♣"] as const;
+const RANKS_LOW = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"] as const;
 
-interface RCard {
-  id: number;
-  rank: (typeof RANKS)[number];
-  suit: (typeof SUITS)[number];
+function rankLow(r: Rank): number {
+  return RANKS_LOW.indexOf(r);
 }
 
-function rankVal(r: (typeof RANKS)[number]): number {
-  return RANKS.indexOf(r);
-}
-
-function createRummyDeal() {
-  const deck: RCard[] = [];
-  let id = 1;
-  for (let d = 0; d < 2; d++) {
-    for (const suit of SUITS) {
-      for (const rank of RANKS) {
-        deck.push({ id: id++, rank, suit });
+/**
+ * Generates all valid pure sequences of length >= 3 (including Ace-high Q-K-A) without duplicate cards.
+ */
+function findPureSequences(cards: PlayingCard[]): PlayingCard[][] {
+  const results: PlayingCard[][] = [];
+  for (const suit of SUITS) {
+    const suited = cards.filter((c) => c.suit === suit);
+    for (const highAce of [false, true]) {
+      const val = (r: Rank) => (highAce && r === "A" ? 13 : rankLow(r));
+      const sorted = [...suited].sort((a, b) => val(a.rank) - val(b.rank));
+      // Group strictly distinct ranks in suit (in 2-deck game avoid using duplicate rank inside same sequence)
+      const byVal = new Map<number, PlayingCard>();
+      for (const c of sorted) {
+        const v = val(c.rank);
+        if (!byVal.has(v)) byVal.set(v, c);
+      }
+      const vals = Array.from(byVal.keys()).sort((a, b) => a - b);
+      for (let i = 0; i < vals.length; i++) {
+        const run: PlayingCard[] = [byVal.get(vals[i])!];
+        for (let j = i + 1; j < vals.length; j++) {
+          if (vals[j] === vals[j - 1] + 1) {
+            run.push(byVal.get(vals[j])!);
+            if (run.length >= 3) results.push([...run]);
+          } else {
+            break;
+          }
+        }
       }
     }
   }
-  for (let i = deck.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [deck[i], deck[j]] = [deck[j], deck[i]];
-  }
-  const wildCard = deck.pop()!;
-  const p1 = deck.splice(0, 13);
-  const p2 = deck.splice(0, 13);
-  const discard = [deck.pop()!];
-  return { deck, p1, p2, discard, wildRank: wildCard.rank };
+  return results;
 }
 
-function isValidRummyHand(cards: RCard[], wildRank: (typeof RANKS)[number]): {
+/**
+ * Exact recursive backtracking solver on remaining cards + wilds:
+ * returns true iff all remaining cards partition into valid sets (3-4 distinct suits)
+ * and sequences (3+ same suit with optional wilds), including at least 1 additional sequence.
+ */
+function canPartitionRest(
+  nonWilds: PlayingCard[],
+  wildCount: number,
+  seqCount: number,
+): { valid: boolean; hasSecondSeq: boolean } {
+  if (nonWilds.length === 0) {
+    // Pure wilds left >= 3 or 0 (can extend existing meld cleanly if < 3 only with 0, so require 0 or >= 3 or if seqCount>=1 any extra wilds can attach to an existing set/sequence!)
+    return { valid: seqCount >= 1, hasSecondSeq: seqCount >= 1 };
+  }
+
+  const first = nonWilds[0];
+  const restPool = nonWilds.slice(1);
+
+  // 1) Try forming a Sequence anchored at `first` (length 3 or 4, allowing 0..2 wild gaps)
+  const sameSuitOthers = restPool.filter((c) => c.suit === first.suit);
+  for (const highAce of [false, true]) {
+    const val = (r: Rank) => (highAce && r === "A" ? 13 : rankLow(r));
+    const v0 = val(first.rank);
+    // Try sequences of span 3 or 4 starting around v0
+    for (let len = 3; len <= 4; len++) {
+      for (let offset = 0; offset < len; offset++) {
+        const startVal = v0 - offset;
+        if (startVal < 0 || startVal + len - 1 > 13) continue;
+        const chosenIds = new Set<number>([first.id]);
+        let wildsUsed = 0;
+        let possible = true;
+        for (let step = 0; step < len; step++) {
+          const needVal = startVal + step;
+          if (needVal === v0) continue;
+          const match = sameSuitOthers.find((c) => val(c.rank) === needVal && !chosenIds.has(c.id));
+          if (match) {
+            chosenIds.add(match.id);
+          } else {
+            wildsUsed++;
+          }
+        }
+        if (wildsUsed > wildCount) possible = false;
+        if (!possible) continue;
+        const nextPool = nonWilds.filter((c) => !chosenIds.has(c.id));
+        const sub = canPartitionRest(nextPool, wildCount - wildsUsed, seqCount + 1);
+        if (sub.valid) return { valid: true, hasSecondSeq: true };
+      }
+    }
+  }
+
+  // 2) Try forming a Set anchored at `first` (3 or 4 cards of same rank & strictly distinct suits!)
+  const sameRankOthers = restPool.filter((c) => c.rank === first.rank && c.suit !== first.suit);
+  const distinctSuitPool: PlayingCard[] = [];
+  const seenSuits = new Set<string>([first.suit]);
+  for (const c of sameRankOthers) {
+    if (!seenSuits.has(c.suit)) {
+      seenSuits.add(c.suit);
+      distinctSuitPool.push(c);
+    }
+  }
+  for (const targetSize of [3, 4]) {
+    for (let takeReal = 0; takeReal <= Math.min(targetSize - 1, distinctSuitPool.length); takeReal++) {
+      const wildsUsed = targetSize - 1 - takeReal;
+      if (wildsUsed > wildCount) continue;
+      // Only take combinations when takeReal === distinctSuitPool.length or subset
+      const picked = [first, ...distinctSuitPool.slice(0, takeReal)];
+      const pickedIds = new Set(picked.map((c) => c.id));
+      const nextPool = nonWilds.filter((c) => !pickedIds.has(c.id));
+      const sub = canPartitionRest(nextPool, wildCount - wildsUsed, seqCount);
+      if (sub.valid) return { valid: true, hasSecondSeq: sub.hasSecondSeq };
+    }
+  }
+
+  return { valid: false, hasSecondSeq: false };
+}
+
+function isValidRummyHand(cards: PlayingCard[], wildRank: Rank): {
   hasPure: boolean;
   hasSecondLife: boolean;
   validShow: boolean;
 } {
-  // Check pure sequence of length >= 3
-  let hasPure = false;
-  let usedPureIds = new Set<number>();
+  const pures = findPureSequences(cards);
+  if (pures.length === 0) return { hasPure: false, hasSecondLife: false, validShow: false };
 
-  for (const suit of SUITS) {
-    const suited = cards
-      .filter((c) => c.suit === suit)
-      .sort((a, b) => rankVal(a.rank) - rankVal(b.rank));
-    for (let i = 0; i < suited.length; i++) {
-      const seq = [suited[i]];
-      for (let j = i + 1; j < suited.length; j++) {
-        if (rankVal(suited[j].rank) === rankVal(seq[seq.length - 1].rank) + 1) {
-          seq.push(suited[j]);
-        }
-      }
-      if (seq.length >= 3) {
-        hasPure = true;
-        usedPureIds = new Set(seq.slice(0, 3).map((c) => c.id));
-        break;
-      }
-    }
-    if (hasPure) break;
-  }
+  let hasSecondLife = false;
+  for (const pure of pures) {
+    const pureIds = new Set(pure.map((c) => c.id));
+    const rest = cards.filter((c) => !pureIds.has(c.id));
+    const wilds = rest.filter((c) => c.rank === wildRank);
+    const nonWilds = rest.filter((c) => c.rank !== wildRank);
 
-  if (!hasPure) return { hasPure: false, hasSecondLife: false, validShow: false };
-
-  // Greedy meld solver on remaining 10 cards with wilds
-  const rest = cards.filter((c) => !usedPureIds.has(c.id));
-  const wilds = rest.filter((c) => c.rank === wildRank);
-  const nonWilds = rest.filter((c) => c.rank !== wildRank);
-
-  // Check if at least one more sequence exists (pure or with wilds)
-  let seqCount = 0;
-  const used = new Set<number>();
-  let wildLeft = wilds.length;
-
-  for (const suit of SUITS) {
-    const suited = nonWilds
-      .filter((c) => c.suit === suit && !used.has(c.id))
-      .sort((a, b) => rankVal(a.rank) - rankVal(b.rank));
-    for (let i = 0; i < suited.length; i++) {
-      if (used.has(suited[i].id)) continue;
-      const run = [suited[i]];
-      let gapNeed = 0;
-      for (let j = i + 1; j < suited.length; j++) {
-        const diff = rankVal(suited[j].rank) - rankVal(run[run.length - 1].rank);
-        if (diff === 1) run.push(suited[j]);
-        else if (diff === 2 && wildLeft > gapNeed) {
-          gapNeed++;
-          run.push(suited[j]);
-        }
-      }
-      if (run.length + (wildLeft - gapNeed) >= 3 && run.length >= 2) {
-        const takeWild = Math.max(gapNeed, 3 - run.length);
-        if (takeWild <= wildLeft) {
-          wildLeft -= takeWild;
-          run.forEach((c) => used.add(c.id));
-          seqCount++;
-        }
-      }
+    if (findPureSequences(rest).length > 0) hasSecondLife = true;
+    const res = canPartitionRest(nonWilds, wilds.length, 0);
+    if (res.hasSecondSeq) hasSecondLife = true;
+    if (res.valid) {
+      return { hasPure: true, hasSecondLife: true, validShow: true };
     }
   }
 
-  // Remaining nonWilds grouped into sets of 3-4
-  const rem = nonWilds.filter((c) => !used.has(c.id));
-  const byRank = new Map<string, RCard[]>();
-  rem.forEach((c) => byRank.set(c.rank, [...(byRank.get(c.rank) ?? []), c]));
-
-  let deadwood = 0;
-  byRank.forEach((group) => {
-    const uniqueSuits = new Set(group.map((c) => c.suit)).size;
-    if (uniqueSuits >= 3) {
-      // Valid set
-    } else if (uniqueSuits + wildLeft >= 3 && uniqueSuits === group.length) {
-      wildLeft -= 3 - uniqueSuits;
-    } else {
-      deadwood += group.length;
-    }
-  });
-
-  const hasSecondLife = seqCount >= 1;
-  return { hasPure, hasSecondLife, validShow: hasPure && hasSecondLife && deadwood === 0 };
+  return { hasPure: true, hasSecondLife, validShow: false };
 }
 
 export function RummyGame({
@@ -141,11 +169,19 @@ export function RummyGame({
   onStatusChange: (s: string) => void;
   onCommentary: (t: string) => void;
 }) {
-  const [init] = useState(() => createRummyDeal());
-  const [deck, setDeck] = useState<RCard[]>(init.deck);
-  const [discard, setDiscard] = useState<RCard[]>(init.discard);
-  const [p1Hand, setP1Hand] = useState<RCard[]>(init.p1);
-  const [p2Hand, setP2Hand] = useState<RCard[]>(init.p2);
+  const [init] = useState(() => {
+    const shoe = createStandardDeck({ decks: 2, aceHigh: false, rng: getMatchRng("rummy") });
+    const wildCard = shoe.pop()!;
+    const p1 = shoe.splice(0, 13);
+    const p2 = shoe.splice(0, 13);
+    const discard = [shoe.pop()!];
+    return { deck: shoe, p1, p2, discard, wildRank: wildCard.rank };
+  });
+
+  const [deck, setDeck] = useState<PlayingCard[]>(init.deck);
+  const [discard, setDiscard] = useState<PlayingCard[]>(init.discard);
+  const [p1Hand, setP1Hand] = useState<PlayingCard[]>(init.p1);
+  const [p2Hand, setP2Hand] = useState<PlayingCard[]>(init.p2);
   const [turn, setTurn] = useState<1 | 2>(1);
   const [phase, setPhase] = useState<"draw" | "discard">("draw");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -176,18 +212,26 @@ export function RummyGame({
   const drawCard = useCallback(
     (source: "deck" | "discard") => {
       if (winner || phase !== "draw") return;
-      let drawn: RCard | undefined;
+      let drawn: PlayingCard | undefined;
       if (source === "discard" && discard.length > 0) {
         const nextD = [...discard];
         drawn = nextD.pop();
         setDiscard(nextD);
       } else {
-        const nextDeck = deck.length > 0 ? [...deck] : createRummyDeal().deck;
-        drawn = nextDeck.pop();
-        setDeck(nextDeck);
+        let pool = [...deck];
+        if (pool.length === 0 && discard.length > 1) {
+          const recycled = refillStockFromDiscard(discard, getMatchRng("rummy"));
+          pool = recycled.stock;
+          setDiscard(recycled.keptTop);
+        } else if (pool.length === 0) {
+          pool = createStandardDeck({ decks: 1, aceHigh: false, rng: getMatchRng("rummy") });
+        }
+        drawn = pool.pop();
+        setDeck(pool);
       }
       if (!drawn) return;
       sfx.cardFlip();
+      setCallout(null);
       if (turn === 2) {
         setOppAction(
           source === "discard"
@@ -215,6 +259,7 @@ export function RummyGame({
       setDiscard((d) => [...d, card]);
       setDiscardSeq((n) => n + 1);
       setSelectedId(null);
+      setCallout(null);
       setPhase("draw");
       sfx.cardSlap();
 
@@ -230,19 +275,29 @@ export function RummyGame({
 
   const declareShow = useCallback(() => {
     if (winner || phase !== "discard" || !selectedId) return;
+    const finalDiscard = activeHand.find((c) => c.id === selectedId);
     const rem = activeHand.filter((c) => c.id !== selectedId);
     const check = isValidRummyHand(rem, init.wildRank);
-    if (!check.validShow) {
-      setCallout({ id: Date.now(), text: "INVALID SHOW — NEED PURE SEQ + 2ND LIFE!", color: "#f43f5e" });
+    if (!check.validShow || !finalDiscard) {
+      setCallout({ id: nextCalloutId(), text: "INVALID SHOW — NEED PURE SEQ + 2ND LIFE!", color: "#f43f5e" });
       onCommentary("Invalid Show! Need Pure Sequence + 2nd Sequence + valid sets.");
-      sfx.explosion();
+      sfx.error();
       return;
     }
-    setCallout({ id: Date.now(), text: "RUMMY SHOW DECLARED!", color: "#facc15" });
+
+    if (turn === 1) setP1Hand(rem);
+    else setP2Hand(rem);
+    setDiscard((d) => [...d, finalDiscard]);
+    setDiscardSeq((n) => n + 1);
+    setSelectedId(null);
+    setCallout({ id: nextCalloutId(), text: "RUMMY SHOW DECLARED!", color: "#facc15" });
     setWinner(turn);
-    emitAsciiFx("win");
-    if (turn === 1 || config.opponent === "friend") sfx.win();
-    else sfx.lose();
+    if (turn === 1 || config.opponent === "friend") {
+      emitAsciiFx("win");
+      sfx.win();
+    } else {
+      sfx.lose();
+    }
   }, [winner, phase, selectedId, activeHand, init.wildRank, turn, config.opponent, onCommentary]);
 
   useEffect(() => {
@@ -251,27 +306,31 @@ export function RummyGame({
       const t = setTimeout(() => {
         const top = discard[discard.length - 1];
         const takeOpen =
-          top && (top.rank === init.wildRank || p2Hand.some((c) => c.suit === top.suit && Math.abs(rankVal(c.rank) - rankVal(top.rank)) === 1));
+          top &&
+          (top.rank === init.wildRank ||
+            p2Hand.some((c) => c.suit === top.suit && Math.abs(rankLow(c.rank) - rankLow(top.rank)) === 1));
         drawCard(takeOpen ? "discard" : "deck");
       }, humanThinkMs(config.difficulty, "normal"));
       return () => clearTimeout(t);
     } else {
       const t = setTimeout(() => {
-        // Check if AI can declare Show
         for (const cand of p2Hand) {
           const rem = p2Hand.filter((c) => c.id !== cand.id);
           if (isValidRummyHand(rem, init.wildRank).validShow) {
+            setP2Hand(rem);
+            setDiscard((d) => [...d, cand]);
+            setDiscardSeq((n) => n + 1);
+            setOppAction(`LUNA SHOWED (-${cand.rank}${cand.suit})`);
+            setCallout({ id: nextCalloutId(), text: "LUNA DECLARED SHOW!", color: "#f43f5e" });
             setWinner(2);
-            emitAsciiFx("win");
             sfx.lose();
             getOpponentComment(config, "Rummy", "Valid Show!", "win").then(onCommentary);
             return;
           }
         }
-        // Discard least connected non-wild card
         const nonWild = p2Hand.filter((c) => c.rank !== init.wildRank);
         const pool = nonWild.length > 0 ? nonWild : p2Hand;
-        const drop = pool[Math.floor(Math.random() * pool.length)];
+        const drop = pool[Math.floor(getMatchRng("rummy")() * pool.length)];
         discardCard(drop.id);
         getOpponentComment(config, "Rummy", `Discarded ${drop.rank}${drop.suit}.`, "move").then(onCommentary);
       }, humanThinkMs(config.difficulty, "normal"));
@@ -308,40 +367,40 @@ export function RummyGame({
       callout={callout}
       centerContent={
         <div className="flex flex-col items-center gap-3 py-1">
-          <div className="flex items-center gap-8">
+          <div className="flex items-center gap-6 sm:gap-8">
             <button
               type="button"
               disabled={isAiTurn || phase !== "draw" || Boolean(winner)}
               onClick={() => drawCard("deck")}
-              className={`border px-4 py-2 text-xs font-bold transition-all cursor-pointer disabled:opacity-35 ${
+              className={`border px-4 py-2 text-xs font-bold transition-[border-color,transform] duration-150 cursor-pointer disabled:opacity-35 ${
                 !isAiTurn && phase === "draw"
                   ? "border-[#34d399] text-[#34d399] hover:bg-emerald-500/15 hover:-translate-y-0.5"
                   : "border-[#273831] text-[#34d399]"
               }`}
             >
               <pre className="leading-tight">{"┌─────┐\n│DECK │\n│DRAW │\n└─────┘"}</pre>
-              <div className="text-[9px] text-[#7c8296] mt-1">{deck.length} LEFT</div>
+              <div className="text-[9px] text-[#8e95aa] mt-1 tabular-nums">{deck.length} LEFT</div>
             </button>
 
             <button
               type="button"
               disabled={isAiTurn || phase !== "draw" || !topDiscard || Boolean(winner)}
               onClick={() => drawCard("discard")}
-              className={`border px-4 py-2 text-xs font-bold transition-all cursor-pointer disabled:opacity-35 ${
+              className={`border px-4 py-2 text-xs font-bold transition-[border-color,transform] duration-150 cursor-pointer disabled:opacity-35 ${
                 !isAiTurn && phase === "draw" && topDiscard
                   ? "border-[#facc15] text-[#facc15] hover:bg-yellow-500/15 hover:-translate-y-0.5"
                   : "border-[#3f3820] text-[#facc15]"
               }`}
             >
               <pre key={discardSeq} className="leading-tight animate-card-slam">
-                {topDiscard
-                  ? `┌─────┐\n│ ${topDiscard.rank.padEnd(2, " ")}  │\n│  ${topDiscard.suit}  │\n└─────┘`
-                  : "EMPTY"}
+                {topDiscard ? formatAsciiCard(topDiscard.rank, topDiscard.suit) : "EMPTY"}
               </pre>
-              <div className="text-[9px] text-[#7c8296] mt-1">OPEN DISCARD ({discard.length})</div>
+              <div className="text-[9px] text-[#8e95aa] mt-1 tabular-nums">
+                OPEN DISCARD ({discard.length})
+              </div>
             </button>
           </div>
-          <div className="text-[11px] text-[#9ca3af]">
+          <div className="text-[11px] text-[#9ca3af] text-center">
             {isAiTurn
               ? "LUNA ARRANGING HER HAND..."
               : phase === "draw"
@@ -356,8 +415,8 @@ export function RummyGame({
             type="button"
             onClick={() => {
               sfx.click();
-              const sortFn = (a: RCard, b: RCard) =>
-                SUITS.indexOf(a.suit) - SUITS.indexOf(b.suit) || rankVal(a.rank) - rankVal(b.rank);
+              const sortFn = (a: PlayingCard, b: PlayingCard) =>
+                SUITS.indexOf(a.suit) - SUITS.indexOf(b.suit) || rankLow(a.rank) - rankLow(b.rank);
               if (turn === 1) setP1Hand((h) => [...h].sort(sortFn));
               else setP2Hand((h) => [...h].sort(sortFn));
             }}
@@ -369,7 +428,7 @@ export function RummyGame({
             type="button"
             onClick={() => {
               sfx.click();
-              const sortFn = (a: RCard, b: RCard) => rankVal(a.rank) - rankVal(b.rank);
+              const sortFn = (a: PlayingCard, b: PlayingCard) => rankLow(a.rank) - rankLow(b.rank);
               if (turn === 1) setP1Hand((h) => [...h].sort(sortFn));
               else setP2Hand((h) => [...h].sort(sortFn));
             }}
@@ -402,7 +461,6 @@ export function RummyGame({
           {activeHand.map((c) => {
             const sel = selectedId === c.id;
             const isWild = c.rank === init.wildRank;
-            const red = c.suit === "♥" || c.suit === "♦";
             return (
               <button
                 key={c.id}
@@ -412,17 +470,17 @@ export function RummyGame({
                   sfx.click();
                   setSelectedId(sel ? null : c.id);
                 }}
-                className={`p-1 border transition-all cursor-pointer ${
+                className={`p-1 border transition-[border-color,transform] duration-150 cursor-pointer ${
                   sel
-                    ? "-translate-y-2.5 scale-105 border-[#34d399] bg-[#34d399]/15"
+                    ? "-translate-y-2 border-[#34d399] bg-[#34d399]/15"
                     : isWild
                       ? "border-[#facc15]/60 bg-[#0b100d] hover:-translate-y-1"
                       : "border-[#27272a] bg-[#080d0a] hover:-translate-y-1"
                 }`}
-                style={{ color: red ? "#fb7185" : "#e2e8f0" }}
+                style={{ color: isRedSuit(c.suit) ? "#fb7185" : "#e2e8f0" }}
               >
                 <pre className="text-[11px] leading-tight font-bold">
-                  {`┌───┐\n│${c.rank.padEnd(2, " ")}${isWild ? "*" : " "}│\n│ ${c.suit} │\n└───┘`}
+                  {formatAsciiCard(c.rank, c.suit, isWild ? "*" : " ")}
                 </pre>
               </button>
             );

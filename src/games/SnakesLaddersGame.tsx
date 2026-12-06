@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MatchConfig } from "@/lib/ai/types";
+import type { GameComponentProps } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
@@ -72,38 +72,60 @@ function buildSnakeSvg(from: number, to: number, idx: number) {
   const side = idx % 2 === 0 ? 1 : -1;
   const perpX = (-dy / len) * 62 * side;
   const perpY = (dx / len) * 62 * side;
-  const c1x = a.x + dx * 0.33 + perpX;
-  const c1y = a.y + dy * 0.33 + perpY;
-  const c2x = a.x + dx * 0.66 - perpX;
-  const c2y = a.y + dy * 0.66 - perpY;
-  const path = `M ${a.x} ${a.y} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${b.x} ${b.y}`;
-  return { a, b, path };
+  const c1 = { x: a.x + dx * 0.33 + perpX, y: a.y + dy * 0.33 + perpY };
+  const c2 = { x: a.x + dx * 0.66 - perpX, y: a.y + dy * 0.66 - perpY };
+  const path = `M ${a.x} ${a.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${b.x} ${b.y}`;
+  return { a, b, c1, c2, path };
+}
+
+function pointOnGlidePath(from: number, to: number, kind: "ladder" | "snake", t: number): { x: number; y: number } {
+  if (kind === "ladder") {
+    const a = tileCenter(from);
+    const b = tileCenter(to);
+    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+  }
+  const snakeKeys = Object.keys(SNAKES);
+  const idx = Math.max(0, snakeKeys.indexOf(String(from)));
+  const { a, c1, c2, b } = buildSnakeSvg(from, to, idx);
+  const u = 1 - t;
+  return {
+    x: u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x,
+    y: u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y,
+  };
 }
 
 export function SnakesLaddersGame({
   config,
   onStatusChange,
   onCommentary,
-}: {
-  config: MatchConfig;
-  onStatusChange: (s: string) => void;
-  onCommentary: (t: string) => void;
-}) {
+  onMatchEnd,
+  onScoreChange,
+}: GameComponentProps) {
   const [p1Pos, setP1Pos] = useState(1);
   const [p2Pos, setP2Pos] = useState(1);
   const [turn, setTurn] = useState<1 | 2>(1);
   const [die, setDie] = useState(1);
+  const [hasRolled, setHasRolled] = useState(false);
   const [rolling, setRolling] = useState(false);
   const [moving, setMoving] = useState(false);
   const { rollWithPhysics } = useAnimatedDieRoll();
   const [activeJump, setActiveJump] = useState<{ from: number; to: number; kind: "ladder" | "snake" } | null>(null);
+  const [glide, setGlide] = useState<{
+    from: number;
+    to: number;
+    kind: "ladder" | "snake";
+    player: 1 | 2;
+    progress: number;
+  } | null>(null);
   const [eventBanner, setEventBanner] = useState("ROLL DIE TO START CLIMBING");
   const [winner, setWinner] = useState<1 | 2 | null>(null);
   const stepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const glideRafRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (stepTimerRef.current) clearTimeout(stepTimerRef.current);
+      if (glideRafRef.current !== null) cancelAnimationFrame(glideRafRef.current);
     };
   }, []);
 
@@ -126,14 +148,17 @@ export function SnakesLaddersGame({
       onFrame: (face) => setDie(face),
       onSettled: (rolled) => {
         setRolling(false);
+        setHasRolled(true);
         setMoving(true);
-        const startPos = turn === 1 ? p1Pos : p2Pos;
-        const setPos = turn === 1 ? setP1Pos : setP2Pos;
+        const activePlayer = turn;
+        const startPos = activePlayer === 1 ? p1Pos : p2Pos;
+        const setPos = activePlayer === 1 ? setP1Pos : setP2Pos;
+        const bonusTag = rolled === 6 ? " (BONUS ROLL!)" : "";
 
         if (startPos + rolled > 100) {
-          setEventBanner(`${who} ROLLED ${rolled} — NEED EXACT ${100 - startPos} TO FINISH`);
+          setEventBanner(`${who} ROLLED ${rolled} — NEED EXACT ${100 - startPos} TO FINISH${bonusTag}`);
           setMoving(false);
-          if (rolled !== 6) setTurn(turn === 1 ? 2 : 1);
+          if (rolled !== 6) setTurn(activePlayer === 1 ? 2 : 1);
           return;
         }
 
@@ -144,22 +169,51 @@ export function SnakesLaddersGame({
         const finalizeTurn = (finalPos: number) => {
           setMoving(false);
           setActiveJump(null);
+          setGlide(null);
+          const nextP1 = activePlayer === 1 ? finalPos : p1Pos;
+          onScoreChange?.(nextP1);
+
           if (finalPos === 100) {
-            setWinner(turn);
-            emitAsciiFx("win");
-            if (turn === 1 || config.opponent === "friend") sfx.win();
-            else sfx.lose();
+            setWinner(activePlayer);
+            if (activePlayer === 1 || config.opponent === "friend") {
+              emitAsciiFx("win");
+              sfx.win();
+            } else {
+              sfx.lose();
+              getOpponentComment(config, "Snakes & Ladders", "Reached tile 100!", "win").then(onCommentary);
+            }
+            onMatchEnd?.({
+              kind: activePlayer === 1 || config.opponent === "friend" ? "win" : "lose",
+              score: nextP1,
+            });
             return;
           }
           if (rolled !== 6) {
-            setTurn(turn === 1 ? 2 : 1);
+            setTurn(activePlayer === 1 ? 2 : 1);
           }
-          if (turn === 2) {
+          if (activePlayer === 2 && config.opponent !== "friend") {
             const mood = LADDERS[target] ? "big_play" : SNAKES[target] ? "setback" : "move";
             getOpponentComment(config, "Snakes & Ladders", `Rolled ${rolled} to tile ${finalPos}.`, mood).then(
               onCommentary,
             );
           }
+        };
+
+        const runGlide = (from: number, to: number, kind: "ladder" | "snake", durationMs: number) => {
+          const startedAt = performance.now();
+          setGlide({ from, to, kind, player: activePlayer, progress: 0 });
+          const tickGlide = (now: number) => {
+            const t = Math.min(1, (now - startedAt) / durationMs);
+            setGlide({ from, to, kind, player: activePlayer, progress: t });
+            if (t < 1) {
+              glideRafRef.current = requestAnimationFrame(tickGlide);
+            } else {
+              glideRafRef.current = null;
+              setPos(to);
+              finalizeTurn(to);
+            }
+          };
+          glideRafRef.current = requestAnimationFrame(tickGlide);
         };
 
         const hop = () => {
@@ -174,37 +228,31 @@ export function SnakesLaddersGame({
           if (LADDERS[cur]) {
             const dest = LADDERS[cur];
             setActiveJump({ from: cur, to: dest, kind: "ladder" });
-            setEventBanner(`${who} ROLLED ${rolled} → LADDER CLIMB ${cur} ↑ ${dest}!`);
+            setEventBanner(`${who} ROLLED ${rolled} → LADDER CLIMB ${cur} ↑ ${dest}!${bonusTag}`);
             sfx.capture();
             emitAsciiFx("capture");
-            stepTimerRef.current = setTimeout(() => {
-              setPos(dest);
-              finalizeTurn(dest);
-            }, 520);
+            runGlide(cur, dest, "ladder", 500);
             return;
           }
 
           if (SNAKES[cur]) {
             const dest = SNAKES[cur];
             setActiveJump({ from: cur, to: dest, kind: "snake" });
-            setEventBanner(`${who} ROLLED ${rolled} → SNAKE SLIDE ${cur} ↓ ${dest}!`);
+            setEventBanner(`${who} ROLLED ${rolled} → SNAKE SLIDE ${cur} ↓ ${dest}!${bonusTag}`);
             sfx.explosion();
             emitAsciiFx("explosion");
-            stepTimerRef.current = setTimeout(() => {
-              setPos(dest);
-              finalizeTurn(dest);
-            }, 560);
+            runGlide(cur, dest, "snake", 560);
             return;
           }
 
-          setEventBanner(`${who} ROLLED ${rolled} → TILE ${cur}${rolled === 6 ? " (BONUS ROLL!)" : ""}`);
+          setEventBanner(`${who} ROLLED ${rolled} → TILE ${cur}${bonusTag}`);
           finalizeTurn(cur);
         };
 
         stepTimerRef.current = setTimeout(hop, 160);
       },
     });
-  }, [winner, moving, rolling, turn, p1Pos, p2Pos, config, rollWithPhysics, onCommentary]);
+  }, [winner, moving, rolling, turn, p1Pos, p2Pos, config, rollWithPhysics, onCommentary, onMatchEnd, onScoreChange]);
 
   useEffect(() => {
     if (!isAiTurn) return;
@@ -215,33 +263,33 @@ export function SnakesLaddersGame({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"]')) return;
-      if (e.code === "Space" && !isAiTurn && !moving && !winner) {
+      if (e.code === "Space" && !isAiTurn && !moving && !rolling && !winner) {
         e.preventDefault();
         roll();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isAiTurn, moving, winner, roll]);
+  }, [isAiTurn, moving, rolling, winner, roll]);
 
   return (
     <div className="flex flex-col lg:flex-row items-center justify-center gap-6">
       {/* 10x10 Board with Drawn Snakes & Ladders Overlay */}
-      <div className="border border-[#1c3826] bg-[#060b08]/90 p-2">
+      <div className="border border-[#1c3826] bg-[#060b08]/90 p-1 sm:p-2">
         <div className="relative">
-          <div className="grid grid-cols-10 gap-0.5">
+          <div className="grid grid-cols-10 gap-px sm:gap-0.5">
             {Array.from({ length: 10 }).map((_, r) =>
               Array.from({ length: 10 }).map((__, c) => {
                 const num = tileNumber(r, c);
                 const ladderTo = LADDERS[num];
                 const snakeTo = SNAKES[num];
-                const hasP1 = p1Pos === num;
-                const hasP2 = p2Pos === num;
+                const hasP1 = p1Pos === num && !(glide && glide.player === 1);
+                const hasP2 = p2Pos === num && !(glide && glide.player === 2);
 
                 return (
                   <div
                     key={num}
-                    className="w-8 h-8 sm:w-10 sm:h-10 md:w-11 md:h-11 border flex flex-col items-center justify-between p-0.5 text-[9px]"
+                    className="w-[27px] h-[27px] sm:w-10 sm:h-10 md:w-11 md:h-11 border flex flex-col items-center justify-between p-0.5 text-[8px] sm:text-[9px]"
                     style={{
                       borderColor: ladderTo ? "#22c55e" : snakeTo ? "#fb7185" : "#16261d",
                       backgroundColor:
@@ -254,16 +302,14 @@ export function SnakesLaddersGame({
                               : "#08100b",
                     }}
                   >
-                    <div className="w-full flex justify-between text-[8px] opacity-75">
+                    <div className="w-full flex justify-between text-[7px] sm:text-[8px] opacity-75 leading-none">
                       <span>{num}</span>
                     </div>
-                    <div className="flex gap-1 text-xs font-bold z-20">
+                    <div className="flex gap-0.5 sm:gap-1 text-[10px] sm:text-xs font-bold z-20 leading-none">
                       {hasP1 && (
                         <span
                           key={`p1-${p1Pos}`}
-                          className={`text-[#4ade80] drop-shadow-[0_0_6px_#4ade80] ${
-                            moving && turn === 1 ? "animate-token-hop" : ""
-                          }`}
+                          className={`text-[#4ade80] ${moving && turn === 1 ? "animate-token-hop" : ""}`}
                         >
                           ▲
                         </span>
@@ -271,9 +317,7 @@ export function SnakesLaddersGame({
                       {hasP2 && (
                         <span
                           key={`p2-${p2Pos}`}
-                          className={`text-[#fb7185] drop-shadow-[0_0_6px_#fb7185] ${
-                            moving && turn === 2 ? "animate-token-hop" : ""
-                          }`}
+                          className={`text-[#fb7185] ${moving && turn === 2 ? "animate-token-hop" : ""}`}
                         >
                           ◆
                         </span>
@@ -335,13 +379,32 @@ export function SnakesLaddersGame({
                 </g>
               );
             })}
+
+            {glide && (() => {
+              const pt = pointOnGlidePath(glide.from, glide.to, glide.kind, glide.progress);
+              const color = glide.player === 1 ? "#4ade80" : "#fb7185";
+              return (
+                <g transform={`translate(${pt.x}, ${pt.y})`}>
+                  <circle r={22} fill="rgba(9,9,11,0.85)" stroke={color} strokeWidth={4} />
+                  <text
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fill={color}
+                    fontSize={24}
+                    fontWeight="bold"
+                  >
+                    {glide.player === 1 ? "▲" : "◆"}
+                  </text>
+                </g>
+              );
+            })()}
           </svg>
         </div>
       </div>
 
       {/* Controls & Legend */}
-      <div className="border border-[#232734] bg-[#070a08]/90 p-5 flex flex-col items-center gap-4 min-w-[230px]">
-        <div className="text-xs space-y-1 text-center">
+      <div className="border border-[#232734] bg-[#070a08]/90 p-3.5 sm:p-5 flex flex-col items-center gap-4 w-full max-w-[260px] sm:w-auto sm:min-w-[230px]">
+        <div className="text-xs space-y-1 text-center tabular-nums">
           <div className="text-[#4ade80] font-bold">▲ P1 TILE: {p1Pos}</div>
           <div className="text-[#fb7185] font-bold">
             ◆ {config.opponent === "friend" ? "P2" : "LUNA"} TILE: {p2Pos}
@@ -354,7 +417,7 @@ export function SnakesLaddersGame({
           accentColor="#facc15"
           disabled={isAiTurn || moving || rolling || Boolean(winner)}
           onClick={roll}
-          caption={rolling ? "ROLLING..." : moving ? "HOPPING..." : `ROLLED ${die}`}
+          caption={rolling ? "ROLLING..." : moving ? "HOPPING..." : hasRolled ? `ROLLED ${die}` : "READY TO ROLL"}
         />
 
         <button

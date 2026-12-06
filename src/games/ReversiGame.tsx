@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { MatchConfig } from "@/lib/ai/types";
+import type { GameComponentProps } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
+import { getMatchRng } from "@/lib/games/rng";
 import { sfx } from "@/lib/sound/sfx";
 
 type Disc = 0 | 1 | 2;
@@ -81,16 +82,15 @@ export function ReversiGame({
   config,
   onStatusChange,
   onCommentary,
-}: {
-  config: MatchConfig;
-  onStatusChange: (s: string) => void;
-  onCommentary: (t: string) => void;
-}) {
+  onMatchEnd,
+  onScoreChange,
+}: GameComponentProps) {
   const [board, setBoard] = useState<Disc[][]>(() => initBoard());
   const [turn, setTurn] = useState<Disc>(1);
   const [flipping, setFlipping] = useState<Set<string>>(new Set());
   const [gameOver, setGameOver] = useState(false);
   const flipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rngRef = useRef<(() => number) | null>(null);
 
   useEffect(() => {
     return () => {
@@ -136,10 +136,25 @@ export function ReversiGame({
   }, [gameOver, counts, turn, legalMoves.length, config.opponent, onStatusChange]);
 
   const applyMove = useCallback(
-    (r: number, c: number, flips: Array<[number, number]>, player: Disc): { passed: boolean; ended: boolean } => {
+    (
+      r: number,
+      c: number,
+      flips: Array<[number, number]>,
+      player: Disc,
+    ): { passed: boolean; ended: boolean; p1: number; p2: number } => {
       const next = board.map((row) => [...row]);
       next[r][c] = player;
       for (const [fr, fc] of flips) next[fr][fc] = player;
+
+      let p1 = 0;
+      let p2 = 0;
+      for (const row of next) {
+        for (const cell of row) {
+          if (cell === 1) p1++;
+          else if (cell === 2) p2++;
+        }
+      }
+      onScoreChange?.(p1);
 
       sfx.capture();
       emitAsciiFx(flips.length >= 3 ? "explosion" : "capture");
@@ -154,42 +169,44 @@ export function ReversiGame({
 
       if (otherMoves.length > 0) {
         setTurn(other);
-        return { passed: false, ended: false };
+        return { passed: false, ended: false, p1, p2 };
       } else if (sameMoves.length > 0) {
         onCommentary(`${other === 1 ? "P1" : "P2"} has no legal moves — turn passes!`);
-        return { passed: true, ended: false };
+        return { passed: true, ended: false, p1, p2 };
       } else {
         setGameOver(true);
-        emitAsciiFx("win");
-        let p1 = 0;
-        let p2 = 0;
-        for (const row of next) {
-          for (const cell of row) {
-            if (cell === 1) p1++;
-            else if (cell === 2) p2++;
-          }
+        const humanWon = p1 > p2 || (config.opponent === "friend" && p2 > p1);
+        if (humanWon) {
+          emitAsciiFx("win");
+          sfx.win();
+        } else if (p2 > p1) {
+          sfx.lose();
         }
-        if (p1 > p2 || (config.opponent === "friend" && p2 > p1)) sfx.win();
-        else if (p2 > p1) sfx.lose();
-        return { passed: false, ended: true };
+        onMatchEnd?.({
+          kind: p1 > p2 ? "win" : p2 > p1 ? (config.opponent === "friend" ? "win" : "lose") : "draw",
+          score: p1,
+        });
+        return { passed: false, ended: true, p1, p2 };
       }
     },
-    [board, config.opponent, onCommentary],
+    [board, config.opponent, onCommentary, onMatchEnd, onScoreChange],
   );
 
   useEffect(() => {
     if (!isAiTurn) return;
     const moves = getLegalMoves(board, 2);
     if (moves.length === 0) return;
+    if (!rngRef.current) rngRef.current = getMatchRng("reversi");
+    const rng = rngRef.current;
 
     const timer = setTimeout(() => {
       let chosen = moves[0];
       if (config.difficulty === "casual") {
-        chosen = moves[Math.floor(Math.random() * moves.length)];
+        chosen = moves[Math.floor(rng() * moves.length)];
       } else if (config.difficulty === "tactical") {
         let best = -Infinity;
         for (const m of moves) {
-          const score = WEIGHTS[m.r][m.c] + m.flips.length;
+          const score = WEIGHTS[m.r][m.c] + m.flips.length + rng() * 2;
           if (score > best) {
             best = score;
             chosen = m;
@@ -221,7 +238,14 @@ export function ReversiGame({
         }
       }
       const res = applyMove(chosen.r, chosen.c, chosen.flips, 2);
-      if (!res.passed && !res.ended) {
+      if (res.ended) {
+        getOpponentComment(
+          config,
+          "Reversi",
+          `Final disc count: ${res.p2} vs ${res.p1}.`,
+          res.p2 > res.p1 ? "win" : res.p1 > res.p2 ? "lose" : "draw",
+        ).then(onCommentary);
+      } else if (!res.passed) {
         getOpponentComment(
           config,
           "Reversi",
@@ -241,11 +265,11 @@ export function ReversiGame({
         <span className="text-[#f8fafc] font-bold">[○] IVORY: {counts.p2}</span>
       </div>
 
-      <div className="border border-[#1c3826] bg-[#050b07]/90 p-3 shadow-[0_0_24px_rgba(74,222,128,0.06)]">
+      <div className="border border-[#1c3826] bg-[#050b07]/90 p-1.5 sm:p-3">
         <div className="text-[10px] text-[#4ade80]/80 pb-1.5 border-b border-[#142b1d] mb-2 text-center">
           ╔══ REVERSI BOARD · 8×8 ══╗
         </div>
-        <div className="grid grid-cols-8 gap-1">
+        <div className="grid grid-cols-8 gap-0.5 sm:gap-1">
           {board.map((row, r) =>
             row.map((cell, c) => {
               const legal = !isAiTurn && !gameOver && legalMoves.find((m) => m.r === r && m.c === c);
@@ -256,7 +280,7 @@ export function ReversiGame({
                   type="button"
                   disabled={!legal}
                   onClick={() => legal && applyMove(r, c, legal.flips, turn)}
-                  className={`w-10 h-10 sm:w-12 sm:h-12 md:w-14 md:h-14 border flex items-center justify-center text-xl md:text-2xl transition-all ${
+                  className={`w-8 h-8 sm:w-12 sm:h-12 md:w-14 md:h-14 border flex items-center justify-center text-sm sm:text-xl md:text-2xl transition-all ${
                     legal ? "cursor-pointer hover:bg-emerald-500/20 hover:scale-105 active:scale-95" : "cursor-default"
                   } ${isFlip ? "scale-110" : ""}`}
                   style={{
@@ -275,11 +299,11 @@ export function ReversiGame({
                   {isFlip ? (
                     "◐"
                   ) : cell === 1 ? (
-                    <span className="text-base md:text-lg font-bold">(●)</span>
+                    <span className="text-xs sm:text-base md:text-lg font-bold">(●)</span>
                   ) : cell === 2 ? (
-                    <span className="text-base md:text-lg font-bold">(○)</span>
+                    <span className="text-xs sm:text-base md:text-lg font-bold">(○)</span>
                   ) : legal ? (
-                    <span className="text-xs font-bold">+</span>
+                    <span className="text-[10px] sm:text-xs font-bold">+</span>
                   ) : (
                     "·"
                   )}

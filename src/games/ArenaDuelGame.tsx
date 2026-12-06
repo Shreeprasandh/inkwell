@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MatchConfig } from "@/lib/ai/types";
+import type { GameComponentProps } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
+import { getMatchRng } from "@/lib/games/rng";
 import { sfx } from "@/lib/sound/sfx";
 
 interface Fighter {
@@ -35,11 +36,9 @@ export function ArenaDuelGame({
   config,
   onStatusChange,
   onCommentary,
-}: {
-  config: MatchConfig;
-  onStatusChange: (s: string) => void;
-  onCommentary: (t: string) => void;
-}) {
+  onMatchEnd,
+  onScoreChange,
+}: GameComponentProps) {
   const [p1, setP1] = useState<Fighter>({ hp: 100, maxHp: 100, mp: 40, guarding: false });
   const [p2, setP2] = useState<Fighter>({ hp: 100, maxHp: 100, mp: 40, guarding: false });
   const [turn, setTurn] = useState<1 | 2>(1);
@@ -51,6 +50,7 @@ export function ArenaDuelGame({
   } | null>(null);
   const [winner, setWinner] = useState<1 | 2 | null>(null);
   const animTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rngRef = useRef<(() => number) | null>(null);
 
   useEffect(() => {
     return () => {
@@ -81,8 +81,10 @@ export function ArenaDuelGame({
   }, [winner, turn, config.opponent, onStatusChange]);
 
   const act = useCallback(
-    (action: ActionType, by: 1 | 2) => {
-      if (winner) return;
+    (action: ActionType, by: 1 | 2): boolean => {
+      if (winner) return false;
+      if (!rngRef.current) rngRef.current = getMatchRng("arena");
+      const rng = rngRef.current;
       const actor = by === 1 ? { ...p1 } : { ...p2 };
       const target = by === 1 ? { ...p2 } : { ...p1 };
       actor.guarding = false;
@@ -91,7 +93,7 @@ export function ArenaDuelGame({
 
       const actorLabel = by === 1 ? "P1" : config.opponent === "friend" ? "P2" : "LUNA";
       if (action === "strike") {
-        const base = 14 + Math.floor(Math.random() * 5);
+        const base = 14 + Math.floor(rng() * 5);
         const dmg = target.guarding ? Math.floor(base * 0.5) : base;
         target.hp = Math.max(0, target.hp - dmg);
         actor.mp = Math.min(60, actor.mp + 8);
@@ -100,7 +102,7 @@ export function ArenaDuelGame({
         animState = { actor: by, kind: "slash", hitTarget: true };
       } else if (action === "heavy" && actor.mp >= 15) {
         actor.mp -= 15;
-        const base = 24 + Math.floor(Math.random() * 7);
+        const base = 24 + Math.floor(rng() * 7);
         const dmg = target.guarding ? Math.floor(base * 0.5) : base;
         target.hp = Math.max(0, target.hp - dmg);
         msg = `${actorLabel} HEAVY CLEAVE for ${dmg} DMG${target.guarding ? " (GUARDED)" : ""}!`;
@@ -129,12 +131,15 @@ export function ArenaDuelGame({
         emitAsciiFx("explosion");
         animState = { actor: by, kind: "slash", hitTarget: true };
       } else {
-        return;
+        return false;
       }
 
       if (animTimerRef.current) clearTimeout(animTimerRef.current);
       setAnim(animState);
       animTimerRef.current = setTimeout(() => setAnim(null), 340);
+
+      const nextP1Hp = by === 1 ? actor.hp : target.hp;
+      onScoreChange?.(nextP1Hp);
 
       if (by === 1) {
         setP1(actor);
@@ -147,49 +152,67 @@ export function ArenaDuelGame({
       setLog((prev) => [msg, ...prev.slice(0, 4)]);
       if (target.hp <= 0) {
         setWinner(by);
-        if (by === 1 || config.opponent === "friend") sfx.win();
-        else sfx.lose();
-        return;
+        const humanWon = by === 1 || config.opponent === "friend";
+        if (humanWon) {
+          emitAsciiFx("win");
+          sfx.win();
+        } else {
+          sfx.lose();
+        }
+        onMatchEnd?.({
+          kind: by === 1 || config.opponent === "friend" ? "win" : "lose",
+          score: nextP1Hp,
+        });
+        return true;
       }
       setTurn(by === 1 ? 2 : 1);
+      return false;
     },
-    [p1, p2, winner, config.opponent],
+    [p1, p2, winner, config.opponent, onMatchEnd, onScoreChange],
   );
 
   useEffect(() => {
     if (!isAiTurn) return;
+    if (!rngRef.current) rngRef.current = getMatchRng("arena");
+    const rng = rngRef.current;
     const timer = setTimeout(() => {
       let choice: ActionType = "strike";
-      if (
+      if (p2.mp >= 35 && p1.hp <= (p1.guarding ? 19 : 38)) {
+        choice = "overdrive";
+      } else if (p2.mp >= 15 && p1.hp <= (p1.guarding ? 12 : 24)) {
+        choice = "heavy";
+      } else if (p1.hp <= (p1.guarding ? 7 : 14)) {
+        choice = "strike";
+      } else if (
         p2.mp >= 35 &&
         !(config.difficulty === "ruthless" && p1.guarding) &&
-        (config.difficulty === "ruthless" || Math.random() < 0.7)
+        (config.difficulty === "ruthless" || rng() < 0.7)
       ) {
         choice = "overdrive";
-      } else if (p2.hp < 35 && Math.random() < 0.6) {
+      } else if (p2.hp < 35 && rng() < 0.6) {
         choice = "focus";
-      } else if (p2.mp >= 15 && !p1.guarding && Math.random() < 0.55) {
+      } else if (p2.mp >= 15 && !p1.guarding && rng() < 0.55) {
         choice = "heavy";
-      } else if (config.difficulty !== "casual" && p1.mp >= 35 && Math.random() < 0.5) {
+      } else if (config.difficulty !== "casual" && p1.mp >= 35 && rng() < 0.5) {
         choice = "guard";
       }
-      act(choice, 2);
+      const killed = act(choice, 2);
       getOpponentComment(
         config,
         "Arena Duel",
-        `Used ${choice.toUpperCase()}.`,
-        choice === "overdrive" || choice === "heavy" ? "big_play" : choice === "strike" ? "capture" : "move",
+        killed ? `Finished with ${choice.toUpperCase()}!` : `Used ${choice.toUpperCase()}.`,
+        killed ? "win" : choice === "overdrive" || choice === "heavy" ? "big_play" : choice === "strike" ? "capture" : "move",
       ).then(onCommentary);
     }, humanThinkMs(config.difficulty, "quick"));
     return () => clearTimeout(timer);
-  }, [isAiTurn, p1.mp, p1.guarding, p2.hp, p2.mp, config, act, onCommentary]);
+  }, [isAiTurn, p1.hp, p1.mp, p1.guarding, p2.hp, p2.mp, config, act, onCommentary]);
 
   const currentMp = turn === 1 ? p1.mp : p2.mp;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"]')) return;
-      if (winner || isAiTurn) return;
+      if (winner || isAiTurn || anim) return;
       if (e.key === "1") act("strike", turn);
       else if (e.key === "2" && currentMp >= 15) act("heavy", turn);
       else if (e.key === "3") act("guard", turn);
@@ -198,7 +221,7 @@ export function ArenaDuelGame({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [winner, isAiTurn, turn, currentMp, act]);
+  }, [winner, isAiTurn, anim, turn, currentMp, act]);
 
   const p1Sprite =
     anim?.actor === 1
@@ -224,8 +247,8 @@ export function ArenaDuelGame({
 
   return (
     <div className="flex flex-col items-center gap-6">
-      <div className="w-full max-w-3xl border-2 border-[#2a1820] bg-[#0a0709]/90 p-6 flex flex-col gap-5">
-        <div className="grid grid-cols-2 gap-6 text-xs">
+      <div className="w-full max-w-3xl border-2 border-[#2a1820] bg-[#0a0709]/90 p-3 sm:p-6 flex flex-col gap-4 sm:gap-5">
+        <div className="grid grid-cols-2 gap-3 sm:gap-6 text-[11px] sm:text-xs">
           <div>
             <div className="flex justify-between font-bold text-[#f97316]">
               <span>P1 BLADE {p1.guarding ? "[GUARD]" : ""}</span>
@@ -245,9 +268,9 @@ export function ArenaDuelGame({
           </div>
         </div>
 
-        <div className="border border-[#1f161b] bg-[#060406] py-8 px-8 sm:px-14 flex items-center justify-between">
+        <div className="border border-[#1f161b] bg-[#060406] py-6 px-3 sm:py-8 sm:px-14 flex items-center justify-between">
           <pre
-            className={`text-xl sm:text-2xl leading-tight font-bold transition-transform ${
+            className={`text-base sm:text-2xl leading-tight font-bold transition-transform ${
               anim?.actor === 1 && anim.kind === "slash" ? "translate-x-5" : ""
             } ${anim?.actor === 2 && anim.hitTarget ? "animate-ascii-shake" : ""}`}
             style={{ color: "#f97316" }}
@@ -255,12 +278,12 @@ export function ArenaDuelGame({
             {p1Sprite.join("\n")}
           </pre>
 
-          <span className="text-lg sm:text-xl text-[#f5c451] font-bold">
+          <span className="text-sm sm:text-xl text-[#f5c451] font-bold">
             {anim?.hitTarget ? "* CLASH! *" : anim?.kind === "guard" ? "[ SHIELD ]" : anim?.kind === "focus" ? "+ FOCUS +" : "VS"}
           </span>
 
           <pre
-            className={`text-xl sm:text-2xl leading-tight font-bold transition-transform ${
+            className={`text-base sm:text-2xl leading-tight font-bold transition-transform ${
               anim?.actor === 2 && anim.kind === "slash" ? "-translate-x-5" : ""
             } ${anim?.actor === 1 && anim.hitTarget ? "animate-ascii-shake" : ""}`}
             style={{ color: "#22d3ee" }}
@@ -282,14 +305,15 @@ export function ArenaDuelGame({
         <div className="flex flex-wrap justify-center gap-2">
           <button
             type="button"
+            disabled={Boolean(anim)}
             onClick={() => act("strike", turn)}
-            className="px-3 py-2 text-xs font-bold border border-[#f97316] text-[#f97316] hover:bg-orange-500/10 cursor-pointer"
+            className="px-3 py-2 text-xs font-bold border border-[#f97316] text-[#f97316] hover:bg-orange-500/10 disabled:opacity-40 cursor-pointer"
           >
             [1] STRIKE (14-18, +8MP)
           </button>
           <button
             type="button"
-            disabled={currentMp < 15}
+            disabled={currentMp < 15 || Boolean(anim)}
             onClick={() => act("heavy", turn)}
             className="px-3 py-2 text-xs font-bold border border-[#fbbf24] text-[#fbbf24] disabled:opacity-30 cursor-pointer"
           >
@@ -297,21 +321,23 @@ export function ArenaDuelGame({
           </button>
           <button
             type="button"
+            disabled={Boolean(anim)}
             onClick={() => act("guard", turn)}
-            className="px-3 py-2 text-xs font-bold border border-[#38bdf8] text-[#38bdf8] cursor-pointer"
+            className="px-3 py-2 text-xs font-bold border border-[#38bdf8] text-[#38bdf8] disabled:opacity-40 cursor-pointer"
           >
             [3] GUARD (50% BLK, +15MP)
           </button>
           <button
             type="button"
+            disabled={Boolean(anim)}
             onClick={() => act("focus", turn)}
-            className="px-3 py-2 text-xs font-bold border border-[#34d399] text-[#34d399] cursor-pointer"
+            className="px-3 py-2 text-xs font-bold border border-[#34d399] text-[#34d399] disabled:opacity-40 cursor-pointer"
           >
             [4] FOCUS (+12HP, +12MP)
           </button>
           <button
             type="button"
-            disabled={currentMp < 35}
+            disabled={currentMp < 35 || Boolean(anim)}
             onClick={() => act("overdrive", turn)}
             className="px-3 py-2 text-xs font-bold border border-[#f43f5e] text-[#f43f5e] disabled:opacity-30 cursor-pointer"
           >

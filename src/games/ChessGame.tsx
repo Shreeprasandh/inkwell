@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { MatchConfig } from "@/lib/ai/types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { GameComponentProps } from "@/lib/ai/types";
 import { getOpponentComment, type DialogueMood } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
+import { getMatchRng } from "@/lib/games/rng";
 import { sfx } from "@/lib/sound/sfx";
 
 type Color = "w" | "b";
@@ -317,17 +318,37 @@ function legalMoves(st: ChessState): ChessMove[] {
   });
 }
 
+function posKey(st: ChessState): string {
+  const rows = st.board
+    .map((r) => r.map((sq) => (sq ? `${sq.color}${sq.kind}` : ".")).join(""))
+    .join("/");
+  const c = st.castling;
+  const cStr = `${c.wK ? "K" : ""}${c.wQ ? "Q" : ""}${c.bK ? "k" : ""}${c.bQ ? "q" : ""}`;
+  const epStr = st.ep ? `${st.ep[0]},${st.ep[1]}` : "-";
+  return `${rows}|${st.turn}|${cStr}|${epStr}`;
+}
+
 function insufficientMaterial(b: Square[][]): boolean {
-  const minors: ChessPiece[] = [];
+  const minors: Array<{ piece: ChessPiece; sqColor: number }> = [];
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       const p = b[r][c];
       if (!p || p.kind === "k") continue;
       if (p.kind === "p" || p.kind === "r" || p.kind === "q") return false;
-      minors.push(p);
+      minors.push({ piece: p, sqColor: (r + c) % 2 });
     }
   }
-  return minors.length <= 1;
+  if (minors.length <= 1) return true;
+  if (
+    minors.length === 2 &&
+    minors[0].piece.kind === "b" &&
+    minors[1].piece.kind === "b" &&
+    minors[0].piece.color !== minors[1].piece.color &&
+    minors[0].sqColor === minors[1].sqColor
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function evalBoard(b: Square[][]): number {
@@ -372,12 +393,12 @@ export function ChessGame({
   config,
   onStatusChange,
   onCommentary,
-}: {
-  config: MatchConfig;
-  onStatusChange: (s: string) => void;
-  onCommentary: (t: string) => void;
-}) {
+  onMatchEnd,
+}: GameComponentProps) {
   const [state, setState] = useState<ChessState>(() => createInitialState());
+  const [posCounts, setPosCounts] = useState<Record<string, number>>(() => ({
+    [posKey(createInitialState())]: 1,
+  }));
   const [selected, setSelected] = useState<[number, number] | null>(null);
   const [lastMove, setLastMove] = useState<{ fr: number; fc: number; tr: number; tc: number } | null>(null);
   const [pendingPromo, setPendingPromo] = useState<ChessMove | null>(null);
@@ -386,6 +407,7 @@ export function ChessGame({
   const [moveLog, setMoveLog] = useState<string[]>([]);
   const [gameOver, setGameOver] = useState<string | null>(null);
   const [pieceMode, setPieceMode] = useState<"ascii" | "glyph">("ascii");
+  const rngRef = useRef<(() => number) | null>(null);
 
   const moves = useMemo(() => legalMoves(state), [state]);
   const isCheck = useMemo(() => inCheck(state.board, state.turn), [state.board, state.turn]);
@@ -427,6 +449,9 @@ export function ChessGame({
       setMoveLog((prev) => [notation, ...prev.slice(0, 15)]);
       setLastMove({ fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc });
       setState(next);
+      const nextKey = posKey(next);
+      const nextRep = (posCounts[nextKey] ?? 0) + 1;
+      setPosCounts((prev) => ({ ...prev, [nextKey]: (prev[nextKey] ?? 0) + 1 }));
       setSelected(null);
       setPendingPromo(null);
 
@@ -436,42 +461,58 @@ export function ChessGame({
         if (nextInCheck) {
           const winnerLabel = state.turn === "w" ? "WHITE" : config.opponent === "friend" ? "BLACK" : "LUNA";
           setGameOver(`CHECKMATE! ${winnerLabel} WINS!`);
-          emitAsciiFx("win");
-          if (state.turn === "w" || config.opponent === "friend") sfx.win();
-          else sfx.lose();
+          const humanWon = state.turn === "w" || config.opponent === "friend";
+          if (humanWon) {
+            emitAsciiFx("win");
+            sfx.win();
+          } else {
+            sfx.lose();
+          }
+          onMatchEnd?.({
+            kind: state.turn === "w" || config.opponent === "friend" ? "win" : "lose",
+          });
           return `Checkmate with ${notation}!`;
         } else {
           setGameOver("STALEMATE — DRAW");
+          onMatchEnd?.({ kind: "draw" });
           return "Stalemate.";
         }
       }
       if (insufficientMaterial(next.board)) {
         setGameOver("DRAW — INSUFFICIENT MATERIAL");
+        onMatchEnd?.({ kind: "draw" });
         return "Draw by insufficient material.";
       } else if (next.halfmove >= 100) {
         setGameOver("DRAW — 50-MOVE RULE");
+        onMatchEnd?.({ kind: "draw" });
         return "Draw by 50-move rule.";
+      } else if (nextRep >= 3) {
+        setGameOver("DRAW — THREEFOLD REPETITION");
+        onMatchEnd?.({ kind: "draw" });
+        return "Draw by threefold repetition.";
       }
       if (nextInCheck) return `${notation} — Check!`;
       if (captured) return `Captured with ${notation}.`;
       return `Played ${notation}.`;
     },
-    [state, config.opponent],
+    [state, posCounts, config.opponent, onMatchEnd],
   );
 
   useEffect(() => {
     if (!isAiTurn || moves.length === 0) return;
+    if (!rngRef.current) rngRef.current = getMatchRng("chess");
+    const rng = rngRef.current;
     const timer = setTimeout(() => {
       let chosen = moves[0];
-      if (config.difficulty === "casual" && Math.random() < 0.45) {
-        chosen = moves[Math.floor(Math.random() * moves.length)];
+      if (config.difficulty === "casual" && rng() < 0.45) {
+        chosen = moves[Math.floor(rng() * moves.length)];
       } else {
         const depth = config.difficulty === "casual" ? 1 : config.difficulty === "tactical" ? 2 : 3;
-        let best = -Infinity;
+        let alpha = -Infinity;
         for (const m of moves) {
-          const score = alphabeta(applyMove(state, m).next, depth - 1, -Infinity, Infinity, false);
-          if (score > best) {
-            best = score;
+          const score = alphabeta(applyMove(state, m).next, depth - 1, alpha, Infinity, false);
+          if (score > alpha) {
+            alpha = score;
             chosen = m;
           }
         }
@@ -498,7 +539,7 @@ export function ChessGame({
 
   return (
     <div className="flex flex-col lg:flex-row items-center justify-center gap-6 w-full">
-      <div className="relative border border-[#3a3220] bg-[#07080c]/90 p-3 shadow-[0_0_30px_rgba(245,196,81,0.06)]">
+      <div className="relative border border-[#3a3220] bg-[#07080c]/90 p-1.5 sm:p-3">
         {/* ASCII Box-Drawn Board Header */}
         <div className="flex items-center justify-between text-[10px] text-[#f5c451]/80 pb-1.5 border-b border-[#252218] mb-2">
           <span>╔══ CHESS BOARD · 8×8 ══╗</span>
@@ -515,9 +556,9 @@ export function ChessGame({
         </div>
 
         <div className="flex">
-          <div className="flex flex-col justify-around pr-2 text-[11px] text-[#6b7280] select-none">
+          <div className="flex flex-col justify-around pr-1 sm:pr-2 text-[10px] sm:text-[11px] text-[#6b7280] select-none">
             {Array.from({ length: 8 }).map((_, r) => (
-              <span key={r} className="h-10 sm:h-12 md:h-14 flex items-center">{8 - r}</span>
+              <span key={r} className="h-8 sm:h-12 md:h-14 flex items-center">{8 - r}</span>
             ))}
           </div>
           <div>
@@ -554,9 +595,9 @@ export function ChessGame({
                           setSelected(null);
                         }
                       }}
-                      className={`relative w-10 h-10 sm:w-12 sm:h-12 md:w-14 md:h-14 border flex items-center justify-center transition-all ${
+                      className={`relative w-8 h-8 sm:w-12 sm:h-12 md:w-14 md:h-14 border flex items-center justify-center transition-all ${
                         target || canPick ? "cursor-pointer hover:scale-[1.04] active:scale-95" : "cursor-default"
-                      } ${isKingCheck ? "animate-pulse" : ""}`}
+                      } ${isKingCheck ? "ring-2 ring-[#ef4444]" : ""}`}
                       style={{
                         backgroundColor: isKingCheck
                           ? "rgba(239,68,68,0.3)"
@@ -598,11 +639,11 @@ export function ChessGame({
                       )}
                       {sq ? (
                         pieceMode === "ascii" ? (
-                          <pre className="text-[8px] sm:text-[9px] md:text-[10px] leading-[1.05] font-bold whitespace-pre select-none">
+                          <pre className="text-[7px] sm:text-[9px] md:text-[10px] leading-[1.05] font-bold whitespace-pre select-none">
                             {ASCII_PIECES[sq.kind].join("\n")}
                           </pre>
                         ) : (
-                          <span className="text-2xl md:text-3xl">{GLYPHS[sq.color][sq.kind]}</span>
+                          <span className="text-lg sm:text-2xl md:text-3xl">{GLYPHS[sq.color][sq.kind]}</span>
                         )
                       ) : target ? (
                         <span className="text-xs font-bold">[·]</span>
@@ -612,7 +653,7 @@ export function ChessGame({
                 }),
               )}
             </div>
-            <div className="grid grid-cols-8 gap-0.5 pt-1.5 text-[11px] text-[#6b7280] text-center select-none">
+            <div className="grid grid-cols-8 gap-0.5 pt-1 text-[10px] sm:text-[11px] text-[#6b7280] text-center select-none">
               {files.map((f) => (
                 <span key={f}>{f}</span>
               ))}

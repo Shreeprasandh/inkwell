@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { MatchConfig } from "@/lib/ai/types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { GameComponentProps } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { AsciiDie, useAnimatedDieRoll } from "@/components/AsciiDie";
+import { getMatchRng } from "@/lib/games/rng";
 import { sfx } from "@/lib/sound/sfx";
 
 // 52-cell outer track coordinates [row, col] on 15x15 Ludo grid (clockwise from Red start (6,1))
@@ -55,11 +56,9 @@ export function LudoGame({
   config,
   onStatusChange,
   onCommentary,
-}: {
-  config: MatchConfig;
-  onStatusChange: (s: string) => void;
-  onCommentary: (t: string) => void;
-}) {
+  onMatchEnd,
+  onScoreChange,
+}: GameComponentProps) {
   const [p1Tokens, setP1Tokens] = useState<number[]>([-1, -1, -1, -1]);
   const [p2Tokens, setP2Tokens] = useState<number[]>([-1, -1, -1, -1]);
   const [turn, setTurn] = useState<1 | 2>(1);
@@ -75,6 +74,7 @@ export function LudoGame({
   const [winner, setWinner] = useState<1 | 2 | null>(null);
   const [note, setNote] = useState("ROLL DIE TO DEPLOY FROM YARD");
   const { rollWithPhysics } = useAnimatedDieRoll();
+  const rngRef = useRef<(() => number) | null>(null);
   const stepping = hopJob !== null;
 
   const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner;
@@ -192,9 +192,19 @@ export function LudoGame({
 
       if (curTokens.every((p) => p === 57)) {
         setWinner(player);
-        emitAsciiFx("win");
-        if (player === 1 || config.opponent === "friend") sfx.win();
-        else sfx.lose();
+        const p1Crowned = p1Tokens.filter((p) => p === 57).length;
+        onScoreChange?.(p1Crowned);
+        if (player === 1 || config.opponent === "friend") {
+          emitAsciiFx("win");
+          sfx.win();
+        } else {
+          sfx.lose();
+          getOpponentComment(config, "Ludo", "All 4 tokens crowned!", "win").then(onCommentary);
+        }
+        onMatchEnd?.({
+          kind: player === 1 || config.opponent === "friend" ? "win" : "lose",
+          score: p1Crowned,
+        });
         return;
       }
 
@@ -227,11 +237,13 @@ export function LudoGame({
       }
     }, 65);
     return () => clearTimeout(t);
-  }, [hopJob, p1Tokens, p2Tokens, config, onCommentary]);
+  }, [hopJob, p1Tokens, p2Tokens, config, onCommentary, onMatchEnd, onScoreChange]);
 
   // AI Roll + Pick
   useEffect(() => {
     if (!isAiTurn || stepping) return;
+    if (!rngRef.current) rngRef.current = getMatchRng("ludo");
+    const rng = rngRef.current;
     if (die === null && !rolling) {
       const t = setTimeout(() => rollDie(), humanThinkMs(config.difficulty, "quick"));
       return () => clearTimeout(t);
@@ -240,7 +252,7 @@ export function LudoGame({
       const t = setTimeout(() => {
         let bestIdx = movableIndices[0];
         if (config.difficulty === "casual") {
-          bestIdx = movableIndices[Math.floor(Math.random() * movableIndices.length)];
+          bestIdx = movableIndices[Math.floor(rng() * movableIndices.length)];
         } else {
           let bestScore = -Infinity;
           for (const idx of movableIndices) {
@@ -248,13 +260,37 @@ export function LudoGame({
             const nxt = cur === -1 ? 0 : cur + die;
             let score = nxt * 0.5;
             if (cur === -1) score += 35;
-            if (nxt === 57) score += 80;
+            if (nxt === 57) score += 90;
+            const curTrack = getGlobalTrackIdx(2, cur);
             const land = getGlobalTrackIdx(2, nxt);
             if (land !== null && !SAFE_TRACK.has(land)) {
               const hits = p1Tokens.some((op) => getGlobalTrackIdx(1, op) === land);
               if (hits) score += 120;
             }
-            if (land !== null && SAFE_TRACK.has(land)) score += 20;
+            if (land !== null && SAFE_TRACK.has(land)) score += 24;
+            if (config.difficulty === "ruthless") {
+              // Escape endangered tiles & avoid parking 1-6 ahead of opponent on unsafe squares
+              if (curTrack !== null && !SAFE_TRACK.has(curTrack)) {
+                const threatenedNow = p1Tokens.some((op) => {
+                  const ot = getGlobalTrackIdx(1, op);
+                  if (ot === null) return false;
+                  const dist = (curTrack - ot + 52) % 52;
+                  return dist >= 1 && dist <= 6;
+                });
+                if (threatenedNow) score += 26;
+              }
+              if (land !== null && !SAFE_TRACK.has(land)) {
+                const threatenedNext = p1Tokens.some((op) => {
+                  const ot = getGlobalTrackIdx(1, op);
+                  if (ot === null) return false;
+                  const dist = (land - ot + 52) % 52;
+                  return dist >= 1 && dist <= 6;
+                });
+                if (threatenedNext) score -= 28;
+              }
+              if (nxt >= 51) score += 32; // Safe home corridor push
+            }
+            score += rng() * 0.5;
             if (score > bestScore) {
               bestScore = score;
               bestIdx = idx;
@@ -302,9 +338,9 @@ export function LudoGame({
   return (
     <div className="flex flex-col lg:flex-row items-center justify-center gap-6">
       {/* 15x15 Ludo Board */}
-      <div className="border-2 border-[#3b2f1a] bg-[#090807]/90 p-2">
+      <div className="border-2 border-[#3b2f1a] bg-[#090807]/90 p-1 sm:p-2">
         <div
-          className="grid gap-0.5"
+          className="grid gap-px sm:gap-0.5"
           style={{ gridTemplateColumns: "repeat(15, minmax(0, 1fr))" }}
         >
           {Array.from({ length: 15 }).map((_, r) =>
@@ -364,19 +400,30 @@ export function LudoGame({
                 border = "#78350f";
               }
 
+              const hasRed = tokensHere.some((t) => t.player === 1);
+              const hasYellow = tokensHere.some((t) => t.player === 2);
+              const isMovingHere =
+                hopJob !== null &&
+                tokensHere.some((t) => t.player === hopJob.player && t.idx === hopJob.tokenIdx);
+
               return (
                 <button
                   key={`${r}-${c}`}
                   type="button"
                   disabled={!interactiveToken}
                   onClick={() => interactiveToken && moveToken(interactiveToken.idx)}
-                  className={`w-5 h-5 sm:w-7 sm:h-7 border flex items-center justify-center text-[10px] sm:text-xs font-bold transition-all ${
-                    interactiveToken ? "cursor-pointer scale-110 ring-1 ring-white animate-pulse" : "cursor-default"
-                  }`}
+                  className={`w-[17px] h-[17px] sm:w-7 sm:h-7 border flex items-center justify-center text-[9px] sm:text-xs font-bold transition-all ${
+                    interactiveToken ? "cursor-pointer scale-110 ring-1 ring-[#f4f1ea]" : "cursor-default"
+                  } ${isMovingHere ? "animate-token-hop" : ""}`}
                   style={{ backgroundColor: bg, borderColor: border }}
                 >
                   {yardToken ? (
                     <span style={{ color: yardToken.player === 1 ? "#f87171" : "#fbbf24" }}>●</span>
+                  ) : hasRed && hasYellow ? (
+                    <span className="flex items-center gap-px leading-none text-[7px] sm:text-[9px]">
+                      <span className="text-[#f87171]">●</span>
+                      <span className="text-[#fbbf24]">●</span>
+                    </span>
                   ) : tokensHere.length > 0 ? (
                     <span
                       style={{
@@ -388,7 +435,7 @@ export function LudoGame({
                   ) : r === 7 && c === 7 ? (
                     <span className="text-[#fbbf24]">♔</span>
                   ) : isSafe ? (
-                    <span className="text-[#64748b] text-[9px]">★</span>
+                    <span className="text-[#64748b] text-[8px] sm:text-[9px]">★</span>
                   ) : null}
                 </button>
               );
@@ -398,7 +445,7 @@ export function LudoGame({
       </div>
 
       {/* Controls */}
-      <div className="border border-[#2b2519] bg-[#090807]/90 p-5 flex flex-col items-center gap-4 min-w-[230px]">
+      <div className="border border-[#2b2519] bg-[#090807]/90 p-3.5 sm:p-5 flex flex-col items-center gap-4 w-full max-w-[260px] sm:w-auto sm:min-w-[230px]">
         <div className="text-xs space-y-1 text-center">
           <div className="text-[#f87171] font-bold">
             ● P1 RED CROWNED: {p1Tokens.filter((p) => p === 57).length}/4

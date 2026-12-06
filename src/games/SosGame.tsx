@@ -118,15 +118,18 @@ export function SosGame({
       if (full) {
         const w = nextScores.p1 > nextScores.p2 ? 1 : nextScores.p2 > nextScores.p1 ? 2 : "DRAW";
         setWinner(w);
-        emitAsciiFx("win");
-        if (w === 1 || (config.opponent === "friend" && w === 2)) sfx.win();
-        else if (w === 2) sfx.lose();
+        if (w === 1 || (config.opponent === "friend" && w === 2)) {
+          emitAsciiFx("win");
+          sfx.win();
+        } else if (w === 2) {
+          sfx.lose();
+        }
         return;
       }
 
       if (pts === 0) {
         setTurn(turn === 1 ? 2 : 1);
-      } else {
+      } else if (turn === 1 || config.opponent === "friend") {
         onCommentary(`+${pts} SOS! Bonus turn.`);
       }
     },
@@ -198,29 +201,33 @@ export function SosGame({
       </div>
 
       {!winner && !isAiTurn && (
-        <div className="flex items-center gap-2 text-xs">
-          <span className="text-[#7c8296]">SELECT LETTER:</span>
-          {(["S", "O"] as const).map((ch) => (
-            <button
-              key={ch}
-              type="button"
-              onClick={() => {
-                sfx.click();
-                setLetter(ch);
-              }}
-              className={`px-4 py-1.5 font-bold border cursor-pointer transition-colors ${
-                letter === ch
-                  ? "border-[#c084fc] bg-[#c084fc]/15 text-[#c084fc]"
-                  : "border-[#27272a] text-[#9ca3af]"
-              }`}
-            >
-              [ {ch} ]
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+          <span className="text-[#8e95aa]">SELECT LETTER:</span>
+          {(["S", "O"] as const).map((ch) => {
+            const turnCol = turn === 1 ? "#c084fc" : "#34d399";
+            return (
+              <button
+                key={ch}
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setLetter(ch);
+                }}
+                className="px-4 py-1.5 font-bold border cursor-pointer transition-colors"
+                style={{
+                  borderColor: letter === ch ? turnCol : "#27272a",
+                  backgroundColor: letter === ch ? `${turnCol}22` : "transparent",
+                  color: letter === ch ? turnCol : "#9ca3af",
+                }}
+              >
+                [ {ch} ]
+              </button>
+            );
+          })}
         </div>
       )}
 
-      <div className="border border-[#2e1e42] bg-[#08070d]/90 p-3">
+      <div className="border border-[#2e1e42] bg-[#08070d] p-2 sm:p-3 max-w-full">
         <div className="grid grid-cols-6 gap-1">
           {board.map((row, r) =>
             row.map((cell, c) => {
@@ -232,9 +239,13 @@ export function SosGame({
                   type="button"
                   disabled={!canPlay}
                   onClick={() => canPlay && place(r, c, letter)}
-                  className={`w-11 h-11 sm:w-13 sm:h-13 border text-lg font-bold flex items-center justify-center transition-all ${
-                    canPlay ? "cursor-pointer hover:border-[#c084fc] hover:scale-105 active:scale-95" : "cursor-default"
-                  }`}
+                  className={`w-10 h-10 sm:w-12 sm:h-12 border text-base sm:text-lg font-bold flex items-center justify-center transition-colors ${
+                    canPlay
+                      ? turn === 1
+                        ? "cursor-pointer hover:border-[#c084fc] active:scale-95"
+                        : "cursor-pointer hover:border-[#34d399] active:scale-95"
+                      : "cursor-default"
+                  } ${cell ? "animate-card-slam" : ""}`}
                   style={{
                     borderColor: isLit ? "#facc15" : "#241b35",
                     backgroundColor: isLit ? "rgba(250,204,21,0.14)" : "#0b0912",

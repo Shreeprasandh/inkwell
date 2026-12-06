@@ -1,39 +1,63 @@
 "use client";
 
-import { useState } from "react";
-import type { GameId, MatchConfig } from "@/lib/ai/types";
+import dynamic from "next/dynamic";
+import { useState, type ComponentType } from "react";
+import type { GameComponentProps, GameId, MatchConfig, MatchEndOutcome } from "@/lib/ai/types";
 import { getGameMeta } from "@/lib/games/registry";
+import { recordRecentGame } from "@/lib/games/stats";
 import { Launcher } from "@/components/Launcher";
 import { GameShell } from "@/components/GameShell";
-import { ChessGame } from "@/games/ChessGame";
-import { BingoGame } from "@/games/BingoGame";
-import { DotsBoxesGame } from "@/games/DotsBoxesGame";
-import { SosGame } from "@/games/SosGame";
-import { HangmanGame } from "@/games/HangmanGame";
-import { SnakesLaddersGame } from "@/games/SnakesLaddersGame";
-import { GomokuGame } from "@/games/GomokuGame";
-import { BattleshipGame } from "@/games/BattleshipGame";
-import { Connect4Game } from "@/games/Connect4Game";
-import { UltimateTTTGame } from "@/games/UltimateTTTGame";
-import { LiarsDiceGame } from "@/games/LiarsDiceGame";
-import { ReversiGame } from "@/games/ReversiGame";
-import { CheckersGame } from "@/games/CheckersGame";
-import { MancalaGame } from "@/games/MancalaGame";
-import { ArenaDuelGame } from "@/games/ArenaDuelGame";
-import { TwentyQuestionsGame } from "@/games/TwentyQuestionsGame";
-import { LudoGame } from "@/games/LudoGame";
-import { UnoGame } from "@/games/UnoGame";
-import { RummyGame } from "@/games/RummyGame";
-import { AceGame } from "@/games/AceGame";
-import { BluffGame } from "@/games/BluffGame";
-import { StarfighterGame } from "@/games/StarfighterGame";
-import { JumpmanGame } from "@/games/JumpmanGame";
+
+function StageLoading() {
+  return (
+    <div className="py-16 text-center text-xs text-[#8e95aa] tracking-[0.2em]">
+      [ LOADING CARTRIDGE... ]
+    </div>
+  );
+}
+
+const GAME_COMPONENTS: Record<GameId, ComponentType<GameComponentProps>> = {
+  chess: dynamic(() => import("@/games/ChessGame").then((m) => m.ChessGame), { ssr: false, loading: StageLoading }),
+  ludo: dynamic(() => import("@/games/LudoGame").then((m) => m.LudoGame), { ssr: false, loading: StageLoading }),
+  "snakes-ladders": dynamic(() => import("@/games/SnakesLaddersGame").then((m) => m.SnakesLaddersGame), { ssr: false, loading: StageLoading }),
+  checkers: dynamic(() => import("@/games/CheckersGame").then((m) => m.CheckersGame), { ssr: false, loading: StageLoading }),
+  reversi: dynamic(() => import("@/games/ReversiGame").then((m) => m.ReversiGame), { ssr: false, loading: StageLoading }),
+  gomoku: dynamic(() => import("@/games/GomokuGame").then((m) => m.GomokuGame), { ssr: false, loading: StageLoading }),
+  mancala: dynamic(() => import("@/games/MancalaGame").then((m) => m.MancalaGame), { ssr: false, loading: StageLoading }),
+  uno: dynamic(() => import("@/games/UnoGame").then((m) => m.UnoGame), { ssr: false, loading: StageLoading }),
+  rummy: dynamic(() => import("@/games/RummyGame").then((m) => m.RummyGame), { ssr: false, loading: StageLoading }),
+  ace: dynamic(() => import("@/games/AceGame").then((m) => m.AceGame), { ssr: false, loading: StageLoading }),
+  bluff: dynamic(() => import("@/games/BluffGame").then((m) => m.BluffGame), { ssr: false, loading: StageLoading }),
+  blackjack: dynamic(() => import("@/games/BlackjackGame").then((m) => m.BlackjackGame), { ssr: false, loading: StageLoading }),
+  "liars-dice": dynamic(() => import("@/games/LiarsDiceGame").then((m) => m.LiarsDiceGame), { ssr: false, loading: StageLoading }),
+  bingo: dynamic(() => import("@/games/BingoGame").then((m) => m.BingoGame), { ssr: false, loading: StageLoading }),
+  "dots-boxes": dynamic(() => import("@/games/DotsBoxesGame").then((m) => m.DotsBoxesGame), { ssr: false, loading: StageLoading }),
+  sos: dynamic(() => import("@/games/SosGame").then((m) => m.SosGame), { ssr: false, loading: StageLoading }),
+  hangman: dynamic(() => import("@/games/HangmanGame").then((m) => m.HangmanGame), { ssr: false, loading: StageLoading }),
+  wordcrack: dynamic(() => import("@/games/WordCrackGame").then((m) => m.WordCrackGame), { ssr: false, loading: StageLoading }),
+  tictactoe: dynamic(() => import("@/games/TicTacToeGame").then((m) => m.TicTacToeGame), { ssr: false, loading: StageLoading }),
+  connect4: dynamic(() => import("@/games/Connect4Game").then((m) => m.Connect4Game), { ssr: false, loading: StageLoading }),
+  "ultimate-ttt": dynamic(() => import("@/games/UltimateTTTGame").then((m) => m.UltimateTTTGame), { ssr: false, loading: StageLoading }),
+  battleship: dynamic(() => import("@/games/BattleshipGame").then((m) => m.BattleshipGame), { ssr: false, loading: StageLoading }),
+  minesweeper: dynamic(() => import("@/games/MinesweeperGame").then((m) => m.MinesweeperGame), { ssr: false, loading: StageLoading }),
+  arena: dynamic(() => import("@/games/ArenaDuelGame").then((m) => m.ArenaDuelGame), { ssr: false, loading: StageLoading }),
+  starfighter: dynamic(() => import("@/games/StarfighterGame").then((m) => m.StarfighterGame), { ssr: false, loading: StageLoading }),
+  jumpman: dynamic(() => import("@/games/JumpmanGame").then((m) => m.JumpmanGame), { ssr: false, loading: StageLoading }),
+  snake: dynamic(() => import("@/games/SnakeGame").then((m) => m.SnakeGame), { ssr: false, loading: StageLoading }),
+  tetris: dynamic(() => import("@/games/TetrisGame").then((m) => m.TetrisGame), { ssr: false, loading: StageLoading }),
+  breakout: dynamic(() => import("@/games/BreakoutGame").then((m) => m.BreakoutGame), { ssr: false, loading: StageLoading }),
+  game2048: dynamic(() => import("@/games/Game2048").then((m) => m.Game2048), { ssr: false, loading: StageLoading }),
+  sudoku: dynamic(() => import("@/games/SudokuGame").then((m) => m.SudokuGame), { ssr: false, loading: StageLoading }),
+  "twenty-q": dynamic(() => import("@/games/TwentyQuestionsGame").then((m) => m.TwentyQuestionsGame), { ssr: false, loading: StageLoading }),
+};
 
 export default function Home() {
   const [activeGame, setActiveGame] = useState<GameId | null>(null);
   const [matchKey, setMatchKey] = useState(0);
   const [statusLine, setStatusLine] = useState("READY");
   const [commentary, setCommentary] = useState("");
+  const [explicitOutcome, setExplicitOutcome] = useState<{ kind: MatchEndOutcome; score?: number } | null>(null);
+  const [explicitScore, setExplicitScore] = useState<number | null>(null);
   const [config, setConfig] = useState<MatchConfig>({
     opponent: "luna",
     difficulty: "tactical",
@@ -46,72 +70,20 @@ export default function Home() {
         config={config}
         onChangeConfig={setConfig}
         onLaunch={(id) => {
+          recordRecentGame(id);
           setActiveGame(id);
           setMatchKey((k) => k + 1);
           setStatusLine("READY");
           setCommentary("");
+          setExplicitOutcome(null);
+          setExplicitScore(null);
         }}
       />
     );
   }
 
   const meta = getGameMeta(activeGame);
-
-  const renderGame = () => {
-    const props = {
-      config,
-      onStatusChange: setStatusLine,
-      onCommentary: setCommentary,
-    };
-    switch (activeGame) {
-      case "chess":
-        return <ChessGame key={matchKey} {...props} />;
-      case "bingo":
-        return <BingoGame key={matchKey} {...props} />;
-      case "dots-boxes":
-        return <DotsBoxesGame key={matchKey} {...props} />;
-      case "sos":
-        return <SosGame key={matchKey} {...props} />;
-      case "hangman":
-        return <HangmanGame key={matchKey} {...props} />;
-      case "snakes-ladders":
-        return <SnakesLaddersGame key={matchKey} {...props} />;
-      case "gomoku":
-        return <GomokuGame key={matchKey} {...props} />;
-      case "battleship":
-        return <BattleshipGame key={matchKey} {...props} />;
-      case "connect4":
-        return <Connect4Game key={matchKey} {...props} />;
-      case "ultimate-ttt":
-        return <UltimateTTTGame key={matchKey} {...props} />;
-      case "liars-dice":
-        return <LiarsDiceGame key={matchKey} {...props} />;
-      case "reversi":
-        return <ReversiGame key={matchKey} {...props} />;
-      case "checkers":
-        return <CheckersGame key={matchKey} {...props} />;
-      case "mancala":
-        return <MancalaGame key={matchKey} {...props} />;
-      case "arena":
-        return <ArenaDuelGame key={matchKey} {...props} />;
-      case "twenty-q":
-        return <TwentyQuestionsGame key={matchKey} {...props} />;
-      case "ludo":
-        return <LudoGame key={matchKey} {...props} />;
-      case "uno":
-        return <UnoGame key={matchKey} {...props} />;
-      case "rummy":
-        return <RummyGame key={matchKey} {...props} />;
-      case "ace":
-        return <AceGame key={matchKey} {...props} />;
-      case "bluff":
-        return <BluffGame key={matchKey} {...props} />;
-      case "starfighter":
-        return <StarfighterGame key={matchKey} {...props} />;
-      case "jumpman":
-        return <JumpmanGame key={matchKey} {...props} />;
-    }
-  };
+  const GameComponent = GAME_COMPONENTS[activeGame];
 
   return (
     <GameShell
@@ -119,17 +91,32 @@ export default function Home() {
       config={config}
       statusLine={statusLine}
       commentary={commentary}
+      matchKey={matchKey}
+      explicitOutcome={explicitOutcome}
+      explicitScore={explicitScore}
       onBack={() => {
         setActiveGame(null);
         setStatusLine("READY");
+        setCommentary("");
+        setExplicitOutcome(null);
+        setExplicitScore(null);
       }}
       onReset={() => {
         setMatchKey((k) => k + 1);
         setStatusLine("READY");
         setCommentary("");
+        setExplicitOutcome(null);
+        setExplicitScore(null);
       }}
     >
-      {renderGame()}
+      <GameComponent
+        key={matchKey}
+        config={config}
+        onStatusChange={setStatusLine}
+        onCommentary={setCommentary}
+        onMatchEnd={setExplicitOutcome}
+        onScoreChange={setExplicitScore}
+      />
     </GameShell>
   );
 }

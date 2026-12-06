@@ -90,19 +90,40 @@ const PULSE_FRAMES = [
   "·  ◈  ◉  ◈  ·",
 ];
 
+const FOLLOWUP_QUESTIONS = [
+  "Is it typically found outdoors or in nature?",
+  "Is it larger than a backpack?",
+  "Does it usually weigh less than 2 kilograms?",
+  "Is it commonly used in everyday daily life?",
+  "Would most people recognize it by a distinct sound or smell?",
+  "Can it fit inside a pocket?",
+];
+
+function sanitizeOllamaReply(raw: string): string {
+  return raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/\*\*/g, "")
+    .trim();
+}
+
+function parseGuessReply(clean: string): string | null {
+  const m = clean.match(/^\s*GUESS\s*:\s*(.+)$/im);
+  return m ? m[1].trim() : null;
+}
+
 export function TwentyQuestionsGame({
   config,
   onStatusChange,
+  onCommentary,
 }: {
   config: MatchConfig;
   onStatusChange: (s: string) => void;
   onCommentary: (t: string) => void;
 }) {
   const [history, setHistory] = useState<Array<{ q: string; a: string }>>([]);
-  const [currentQ, setCurrentQ] = useState<string>(
-    "Think of ANY concrete object, animal, or food. First question: " + (FALLBACK_TREE.q ?? ""),
-  );
-  const [treeNode, setTreeNode] = useState<TreeNode>(FALLBACK_TREE);
+  const [currentQ, setCurrentQ] = useState<string>(FALLBACK_TREE.q ?? "Is it a living creature or organism?");
+  const [treeNode, setTreeNode] = useState<TreeNode | null>(FALLBACK_TREE);
+  const [followupIdx, setFollowupIdx] = useState(0);
   const [pendingGuess, setPendingGuess] = useState<string | null>(null);
   const [thinking, setThinking] = useState(false);
   const [finished, setFinished] = useState<string | null>(null);
@@ -148,17 +169,69 @@ export function TwentyQuestionsGame({
     onStatusChange,
   ]);
 
+  const handleOllamaResponse = (rawReply: string | null, nextHist: Array<{ q: string; a: string }>) => {
+    if (!rawReply) return false;
+    const clean = sanitizeOllamaReply(rawReply);
+    if (!clean) return false;
+    const guessedItem = parseGuessReply(clean);
+    if (guessedItem) {
+      setPendingGuess(`Is it ${guessedItem.replace(/^\s*is it\s+/i, "").replace(/\?+$/, "")}?`);
+      return true;
+    }
+    if (nextHist.length >= 20) {
+      setFinished("20 QUESTIONS USED — YOU STUMPED ME!");
+      sfx.win();
+      return true;
+    }
+    setCurrentQ(clean);
+    return true;
+  };
+
   const askNextViaOllama = async (hist: Array<{ q: string; a: string }>) => {
     setThinking(true);
     const transcript = hist.map((h, i) => `Q${i + 1}: ${h.q} -> ${h.a}`).join("\n");
     const prompt = `We are playing 20 Questions. Here is the Q&A so far:\n${transcript}\nAsk ONE sharp yes/no question to narrow it down, OR if you are >=80% sure (or at Q20), make your final guess starting with "GUESS: ". Keep it under 18 words.`;
     const reply = await askOllama(
       config.ollamaModel || "llama3.2:3b",
-      "You are an expert 20 Questions mind-reader. Be concise.",
+      "You are an expert 20 Questions mind-reader. Reply directly with either one yes/no question or 'GUESS: <item>'.",
       prompt,
     );
     setThinking(false);
     return reply;
+  };
+
+  const advanceOfflineStep = (ans: "YES" | "NO" | "MAYBE", nextHist: Array<{ q: string; a: string }>) => {
+    if (nextHist.length >= 20) {
+      sfx.win();
+      setFinished("20 QUESTIONS USED — YOU STUMPED ME!");
+      return;
+    }
+    if (treeNode) {
+      const branch =
+        ans === "NO"
+          ? treeNode.no
+          : ans === "MAYBE" && treeNode.no?.q
+            ? treeNode.no
+            : treeNode.yes;
+      if (branch?.guess) {
+        setTreeNode(null);
+        setPendingGuess(`Is it ${branch.guess}?`);
+        return;
+      }
+      if (branch?.q) {
+        setTreeNode(branch);
+        setCurrentQ(branch.q);
+        return;
+      }
+    }
+    setTreeNode(null);
+    if (followupIdx < FOLLOWUP_QUESTIONS.length) {
+      setCurrentQ(FOLLOWUP_QUESTIONS[followupIdx]);
+      setFollowupIdx((idx) => idx + 1);
+    } else {
+      sfx.win();
+      setFinished("YOU STUMPED THE OFFLINE TREE — YOU WIN! (TRY LOCAL OLLAMA FOR OPEN-ENDED PLAY)");
+    }
   };
 
   const answerAi = async (ans: "YES" | "NO" | "MAYBE") => {
@@ -169,35 +242,11 @@ export function TwentyQuestionsGame({
 
     if (config.opponent === "ollama") {
       const reply = await askNextViaOllama(nextHist);
-      if (reply) {
-        if (reply.toUpperCase().startsWith("GUESS:")) {
-          if (nextHist.length >= 20) {
-            setFinished(reply);
-          } else {
-            setPendingGuess(reply);
-          }
-        } else if (nextHist.length >= 20) {
-          setFinished("20 QUESTIONS USED — YOU STUMPED ME!");
-          sfx.win();
-        } else {
-          setCurrentQ(reply);
-        }
-        return;
-      }
+      if (handleOllamaResponse(reply, nextHist)) return;
+      onCommentary("Ollama did not reply in time — switched to local tree.");
     }
 
-    // Offline decision tree (MAYBE picks alternate branch if yes was already explored or asks next node)
-    const branch = ans === "NO" ? treeNode.no : ans === "MAYBE" && treeNode.no?.q ? treeNode.no : treeNode.yes;
-    if (!branch) {
-      setPendingGuess(`Is it ${treeNode.guess ?? "something mysterious"}?`);
-      return;
-    }
-    if (branch.guess) {
-      setPendingGuess(`Is it ${branch.guess}?`);
-    } else if (branch.q) {
-      setTreeNode(branch);
-      setCurrentQ(branch.q);
-    }
+    advanceOfflineStep(ans, nextHist);
   };
 
   const submitFriendGuess = () => {
@@ -349,13 +398,10 @@ export function TwentyQuestionsGame({
               }
               if (config.opponent === "ollama") {
                 const reply = await askNextViaOllama(nextHist);
-                if (reply) {
-                  setCurrentQ(reply);
-                  return;
-                }
+                if (handleOllamaResponse(reply, nextHist)) return;
+                onCommentary("Ollama unavailable — continuing locally.");
               }
-              sfx.win();
-              setFinished("YOU STUMPED THE OFFLINE TREE — YOU WIN! (TRY LOCAL OLLAMA FOR OPEN-ENDED PLAY)");
+              advanceOfflineStep("NO", nextHist);
             }}
             className="px-4 py-2.5 text-xs font-bold border border-[#fb7185] text-[#fb7185] hover:bg-rose-500/10 cursor-pointer"
           >

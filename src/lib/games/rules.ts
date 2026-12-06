@@ -73,22 +73,31 @@ export const GAME_RULES: Record<GameId, GameRuleBook> = {
     controls: ["Select 1–4 cards, choose/confirm the declared rank, and click [ PLAY FACE DOWN ] or [ ! CALL BLUFF ]."],
   },
   starfighter: {
-    objective: "Blast waves of descending ASCII alien formations and survive as long as possible.",
+    objective: "Survive infinite waves of ASCII alien formations and Mothership Bosses.",
     rules: [
-      "Destroy all invaders in each wave to advance; every 3rd wave spawns a Mothership Boss.",
-      "Catch falling power-ups ([R] Rapid Fire, [T] Triple Spread) and use bunkers for cover.",
+      "Destroy all invaders in each wave to advance infinitely; every 3rd wave spawns a scaling Mothership Boss.",
+      "Defeating a Boss grants +1 extra life and restores your 3 shield bunkers.",
       "In Pass & Play mode, Player 1 and Player 2 alternate runs to compare high scores.",
     ],
     controls: ["Move: ← / → or A / D · Fire: Space or W / ↑ (or on-screen buttons)."],
   },
   jumpman: {
-    objective: "Run, stomp enemies, collect coins, hit [?] blocks, and reach the Goal Flagpole.",
+    objective: "Run through endless Worlds (1-1..1-4 → 2-1..∞), uncover hidden secrets, and chase high scores.",
     rules: [
-      "Stomp ASCII beetles from above to defeat them and bounce higher; touching them from the side costs a life.",
-      "Bonk [?] blocks from underneath to pop bonus coins.",
-      "Clear all 3 stages or beat your friend's score in Pass & Play.",
+      "Tap Space for low hops, HOLD Space/↑/W for high soaring leaps. Hold Shift to Sprint.",
+      "Press ↓ / S atop glowing yellow Warp Pipes to enter Secret Coin Vaults; jump under empty overhead spaces for invisible [★] 1-UP & Starman blocks.",
+      "Clearing the Ash Fortress Axe unlocks the next Heroic World (2-1, 3-1, ... ∞) with faster foes and +1 Life.",
     ],
-    controls: ["Run: ← / → or A / D · Jump: Space, W, or ↑."],
+    controls: ["Run: ← / → or A / D · Sprint: Shift · Jump (Tap/Hold): Space, W, or ↑ · Warp Pipe: ↓ or S."],
+  },
+  snake: {
+    objective: "Eat glowing apples to grow your ASCII serpent, build combos, and warp through infinite stages.",
+    rules: [
+      "Eat 8 apples to clear a Stage (+100 × stage bonus) and unlock faster infinite arenas with new obstacle layouts.",
+      "Grab timed Golden Star Fruits (★) before they vanish for +50 bonus points; eat apples rapidly for up to ×5 combo.",
+      "Avoid arena borders, red [#] stage barriers, and your own growing tail.",
+    ],
+    controls: ["Steer: Arrow keys or W / A / S / D (or on-screen directional buttons)."],
   },
   arena: {
     objective: "Reduce your opponent's HP to 0 in turn-based tactical combat.",
@@ -173,5 +182,69 @@ export const GAME_RULES: Record<GameId, GameRuleBook> = {
     objective: "Guess the hidden target within 20 questions.",
     rules: ["Answer YES, NO, or MAYBE; in Pass & Play, P1 sets a secret word for P2."],
     controls: ["Click [ YES ], [ NO ], or [ MAYBE ], or press Enter in Pass & Play."],
+  },
+  tictactoe: {
+    objective: "Align 3 X or O marks in a row, column, or diagonal.",
+    rules: [
+      "Toggle between 3×3 Classic and Bolt 3-Mark (oldest 4th mark vanishes so matches never draw!).",
+      "Ruthless Luna plays optimal Minimax search.",
+    ],
+    controls: ["Click any empty square or press keys 1–9."],
+  },
+  tetris: {
+    objective: "Stack falling 7-bag tetrominoes cleanly, clear lines, and chase infinite levels.",
+    rules: [
+      "Clearing 4 lines at once scores a Back-to-Back Tetris multiplier.",
+      "Every 10 cleared lines increases Level and drop speed endlessly.",
+    ],
+    controls: ["←/→ Move · ↑/X Rotate · ↓ Soft Drop · Space Hard Drop · C Hold · P Pause."],
+  },
+  minesweeper: {
+    objective: "Uncover every safe cell on the grid without detonating a hidden mine.",
+    rules: [
+      "Your very first click is always guaranteed safe with an empty 3×3 flood reveal.",
+      "Click an already revealed number when adjacent flags match its count to chord-reveal neighbors.",
+    ],
+    controls: ["Click reveals · Right-click or [ ⚑ FLAG MODE ] marks mines · Choose 9×9 or 12×12 before starting."],
+  },
+  blackjack: {
+    objective: "Reach closer to 21 than Dealer Luna without busting, and grow your chip stack.",
+    rules: [
+      "Natural Blackjack pays 3:2. Double Down doubles your wager for 1 final card; matching cards can Split into two hands.",
+      "House stands on hard 17 (Ruthless hits Soft 17). Cash out anytime after a settled hand to bank your high score.",
+    ],
+    controls: ["Select $10/$25/$50/$100 wager → [ DEAL ], then [ HIT ], [ STAND ], [ DOUBLE ], or [ SPLIT ]."],
+  },
+  game2048: {
+    objective: "Slide and merge matching numbered tiles to forge 2048 — and keep going endlessly!",
+    rules: [
+      "Every swipe adds a random 2 (90%) or 4 (10%) tile.",
+      "Reaching 2048 unlocks Infinite Mode toward 4096, 8192, and beyond until no moves remain.",
+    ],
+    controls: ["Swipe on the board, use Arrow keys / WASD, or tap on-screen D-pad controls."],
+  },
+  wordcrack: {
+    objective: "Deduce the hidden 5-letter target word within 6 guesses.",
+    rules: [
+      "Green = exact letter & position; Amber = letter exists elsewhere; Dark = absent (handles duplicate letters strictly).",
+      "In Pass & Play, Player 1 enters a secret 5-letter word behind the Privacy Curtain for Player 2 to crack.",
+    ],
+    controls: ["Type A–Z / Backspace / Enter on your keyboard or tap the on-screen QWERTY keys."],
+  },
+  sudoku: {
+    objective: "Fill every row, column, and 3×3 box with digits 1 through 9 without repeating.",
+    rules: [
+      "Difficulty controls starting clue density (Casual 42, Tactical 34, Ruthless 27).",
+      "Making 3 invalid entries ends the attempt; use Notes mode to pencil candidates safely.",
+    ],
+    controls: ["Click a cell and press 1–9 (or tap keypad) · Press N for Pencil Notes · Backspace clears."],
+  },
+  breakout: {
+    objective: "Smash every ASCII brick with your energy paddle and survive infinite regenerating walls.",
+    rules: [
+      "Angle shots off the left/right edges of your paddle to steer around armor bricks.",
+      "Catch falling power-ups: [W] Wide Paddle, [M] Multi-Ball, and [L] Laser Cannon (fire with Space).",
+    ],
+    controls: ["Move with ←/→, A/D, or drag pointer across screen · Launch/Fire with Space · P Pauses."],
   },
 };
