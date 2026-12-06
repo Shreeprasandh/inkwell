@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
+import { humanThinkMs } from "@/lib/ai/timing";
+import { emitAsciiFx } from "@/lib/ascii/fx";
 import { sfx } from "@/lib/sound/sfx";
 
 function initPits(): number[] {
@@ -106,6 +108,7 @@ export function MancalaGame({
             working[opp] = 0;
             working[idx] = 0;
             sfx.capture();
+            emitAsciiFx("capture");
           }
         } else if (turn === 2 && idx >= 7 && idx <= 12 && working[idx] === 1) {
           const opp = 12 - idx;
@@ -114,6 +117,7 @@ export function MancalaGame({
             working[opp] = 0;
             working[idx] = 0;
             sfx.capture();
+            emitAsciiFx("capture");
           }
         }
 
@@ -145,7 +149,7 @@ export function MancalaGame({
         } else {
           setTurn(turn === 1 ? 2 : 1);
           if (turn === 2) {
-            getOpponentComment(config, "Mancala", `Sowed from pit ${13 - pitIdx}.`).then(onCommentary);
+            getOpponentComment(config, "Mancala", `Sowed from pit ${13 - pitIdx}.`, "move").then(onCommentary);
           }
         }
       };
@@ -184,7 +188,7 @@ export function MancalaGame({
         }
       }
       sow(chosen);
-    }, 380);
+    }, humanThinkMs(config.difficulty, "normal"));
     return () => clearTimeout(timer);
   }, [isAiTurn, pits, config.difficulty, sow]);
 
@@ -197,7 +201,10 @@ export function MancalaGame({
         ← {config.opponent === "friend" ? "PLAYER 2" : "LUNA"} SOWS LEFT
       </div>
 
-      <div className="border-2 border-[#3b2820] bg-[#0b0806] p-2.5 sm:p-4 w-full max-w-2xl">
+      <div className="border-2 border-[#3b2820] bg-[#0b0806]/90 p-3 sm:p-5 w-full max-w-3xl">
+        <div className="text-[10px] text-[#e87949]/80 pb-2 text-center tracking-widest">
+          ╔══ MANCALA · KALAH TRAY ══╗
+        </div>
         <div className="grid grid-cols-8 gap-1 sm:gap-2 items-center">
           {/* P2 Store */}
           <div

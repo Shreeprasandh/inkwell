@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Difficulty, MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
+import { humanThinkMs } from "@/lib/ai/timing";
+import { emitAsciiFx } from "@/lib/ascii/fx";
 import { sfx } from "@/lib/sound/sfx";
 
 const ROWS = 6;
@@ -186,7 +188,7 @@ export function Connect4Game({ config, onStatusChange, onCommentary }: GameProps
         w === 1 ? "PLAYER 1 (AMBER) WINS!" : config.opponent === "friend" ? "PLAYER 2 (COBALT) WINS!" : "LUNA WINS!",
       );
     } else if (isDraw) {
-      onStatusChange("DRAW // ALL CHUTES FULL");
+      onStatusChange("DRAW — ALL CHUTES FULL");
     } else {
       onStatusChange(
         turn === 1
@@ -221,12 +223,14 @@ export function Connect4Game({ config, onStatusChange, onCommentary }: GameProps
           const win = findWinCells(next);
           if (win) {
             setWinCells(win);
+            emitAsciiFx("win");
             if (player === 1 || config.opponent === "friend") sfx.win();
             else sfx.lose();
             getOpponentComment(
               config,
               "Connect 4",
-              player === 2 ? "Connected four." : "Nice connect four.",
+              player === 2 ? "Connected four!" : "Nice connect four.",
+              player === 2 ? "win" : "lose",
             ).then(onCommentary);
             return;
           }
@@ -251,7 +255,7 @@ export function Connect4Game({ config, onStatusChange, onCommentary }: GameProps
     const t = setTimeout(() => {
       const col = pickAiCol(board, config.difficulty);
       if (col !== -1) executeDrop(col, 2);
-    }, 320);
+    }, humanThinkMs(config.difficulty, "normal"));
     return () => clearTimeout(t);
   }, [isAiTurn, dropping, board, config.difficulty, executeDrop]);
 
@@ -293,7 +297,7 @@ export function Connect4Game({ config, onStatusChange, onCommentary }: GameProps
                 onMouseEnter={() => setHoverCol(c)}
                 onMouseLeave={() => setHoverCol(null)}
                 onClick={() => canDrop && executeDrop(c, turn)}
-                className="w-10 sm:w-12 h-7 text-center text-sm font-bold cursor-pointer disabled:cursor-default transition-transform"
+                className="w-10 sm:w-12 md:w-14 h-7 text-center text-sm font-bold cursor-pointer disabled:cursor-default transition-transform"
                 style={{
                   color: turn === 1 ? "#fb923c" : "#60a5fa",
                   opacity: hoverCol === c && canDrop ? 1 : 0.25,
@@ -324,8 +328,8 @@ export function Connect4Game({ config, onStatusChange, onCommentary }: GameProps
                   onMouseEnter={() => setHoverCol(c)}
                   onMouseLeave={() => setHoverCol(null)}
                   onClick={() => canDrop && executeDrop(c, turn)}
-                  className={`w-10 h-10 sm:w-12 sm:h-12 border flex items-center justify-center text-xl sm:text-2xl transition-all ${
-                    canDrop ? "cursor-pointer" : "cursor-default"
+                  className={`w-10 h-10 sm:w-12 sm:h-12 md:w-14 md:h-14 border flex items-center justify-center text-2xl md:text-3xl transition-all ${
+                    canDrop ? "cursor-pointer hover:scale-[1.04] active:scale-95" : "cursor-default"
                   } ${won ? "animate-pulse scale-105" : ""}`}
                   style={{
                     borderColor: won

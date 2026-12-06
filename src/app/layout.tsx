@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "INKWELL // ASCII Arcade",
-  description: "10-game reactive ASCII arcade — Pass & Play, Luna Engine, and Local Ollama.",
+  title: "INKWELL — ASCII Arcade",
+  description: "16-game reactive ASCII arcade — Pass & Play, Luna Engine, and Local Ollama.",
 };
 
 export default function RootLayout({

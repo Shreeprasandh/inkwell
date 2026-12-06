@@ -6,6 +6,7 @@ import { fetchOllamaStatus, type OllamaStatus } from "@/lib/ai/ollamaClient";
 import { GAMES } from "@/lib/games/registry";
 import { AsciiControllerLogo } from "@/components/AsciiControllerLogo";
 import { CartridgePreview } from "@/components/CartridgePreview";
+import { LauncherBackground } from "@/components/LauncherBackground";
 import { RulesModal } from "@/components/RulesModal";
 import { LegalModal, type LegalTab } from "@/components/LegalModal";
 import { sfx } from "@/lib/sound/sfx";
@@ -16,7 +17,7 @@ interface LauncherProps {
   onLaunch: (id: GameId) => void;
 }
 
-const CATEGORIES = ["ALL", "BOARD", "STRATEGY", "HIDDEN", "ACTION", "MIND"] as const;
+const CATEGORIES = ["ALL", "BOARD", "CARD", "PAPER", "STRATEGY", "ARCADE", "MIND"] as const;
 
 export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
   const [ollama, setOllama] = useState<OllamaStatus>({ online: false, models: [] });
@@ -66,8 +67,9 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#07080c] text-[#e6e4dd] flex flex-col">
-      <header className="border-b border-[#232734] bg-[#0a0c12]">
+    <div className="relative min-h-screen bg-[#07080c] text-[#e6e4dd] flex flex-col">
+      <LauncherBackground />
+      <header className="relative z-10 border-b border-[#232734] bg-[#0a0c12]/84 backdrop-blur-xs">
         <div className="max-w-6xl mx-auto px-4 py-5 flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div className="flex items-center gap-4">
             <AsciiControllerLogo />
@@ -81,7 +83,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
                 </span>
               </div>
               <p className="text-xs text-[#8b92a8] mt-1 max-w-md">
-                10 playable ASCII cartridges. Challenge <span className="text-[#e6e4dd]">Luna</span>,
+                {GAMES.length} playable ASCII games. Challenge <span className="text-[#e6e4dd]">Luna</span>,
                 your <span className="text-[#e6e4dd]">Local Ollama</span> models, or a{" "}
                 <span className="text-[#e6e4dd]">Friend</span> on one screen.
               </p>
@@ -114,10 +116,10 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
         </div>
       </header>
 
-      <section className="border-b border-[#232734] bg-[#090b10]">
+      <section className="relative z-10 border-b border-[#232734] bg-[#090b10]/84 backdrop-blur-xs">
         <div className="max-w-6xl mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] text-[#7c8296] mr-1 tracking-wider">OPPONENT //</span>
+            <span className="text-[11px] text-[#7c8296] mr-1 tracking-wider">OPPONENT:</span>
             {(
               [
                 { id: "luna", label: "LUNA ENGINE" },
@@ -185,7 +187,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
 
           {config.opponent !== "friend" && (
             <div className="flex items-center gap-1.5">
-              <span className="text-[11px] text-[#7c8296] mr-1 tracking-wider">DIFFICULTY //</span>
+              <span className="text-[11px] text-[#7c8296] mr-1 tracking-wider">DIFFICULTY:</span>
               {(["casual", "tactical", "ruthless"] as const).map((d) => {
                 const active = config.difficulty === d;
                 return (
@@ -208,7 +210,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
         </div>
       </section>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
+      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-4 py-6">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
           <div className="flex flex-wrap items-center gap-1.5">
             {CATEGORIES.map((cat) => (
@@ -230,7 +232,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
             ))}
           </div>
           <span className="text-[11px] text-[#7c8296]">
-            {filtered.length} / {GAMES.length} CARTRIDGES
+            {filtered.length} / {GAMES.length} GAMES
           </span>
         </div>
 
@@ -249,7 +251,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
                   sfx.click();
                   onLaunch(game.id);
                 }}
-                className="group text-left border border-[#232734] bg-[#0a0c12] hover:bg-[#0e1119] focus-visible:outline-none transition-all cursor-pointer flex flex-col"
+                className="group text-left border border-[#232734] bg-[#0a0c12]/88 hover:bg-[#0e1119]/95 focus-visible:outline-none transition-all cursor-pointer flex flex-col backdrop-blur-[1px]"
                 style={{
                   borderColor: isActive ? game.palette.primary : undefined,
                 }}
@@ -287,7 +289,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
                       className="font-bold opacity-75 group-hover:opacity-100 transition-opacity"
                       style={{ color: game.palette.primary }}
                     >
-                      [ BOOT → ]
+                      [ PLAY → ]
                     </span>
                   </div>
                 </div>
@@ -297,7 +299,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
         </div>
       </main>
 
-      <footer className="border-t border-[#232734] bg-[#090b10] py-4 mt-6">
+      <footer className="relative z-10 border-t border-[#232734] bg-[#090b10]/88 backdrop-blur-xs py-4 mt-6">
         <div className="max-w-6xl mx-auto px-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#7c8296]">
           <span>&copy; 2026 SHREEPRASANDH K · INKWELL ASCII ARCADE. ALL RIGHTS RESERVED.</span>
           <div className="flex items-center gap-4">

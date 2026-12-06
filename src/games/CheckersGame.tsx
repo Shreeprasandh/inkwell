@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
+import { humanThinkMs } from "@/lib/ai/timing";
+import { emitAsciiFx } from "@/lib/ascii/fx";
 import { sfx } from "@/lib/sound/sfx";
 
 type Piece = 0 | 1 | 2 | 3 | 4;
@@ -189,8 +191,12 @@ export function CheckersGame({
       next[m.tr][m.tc] = piece;
       setLastMove([m.tr, m.tc]);
 
-      if (m.captures.length > 0) sfx.capture();
-      else sfx.click();
+      if (m.captures.length > 0) {
+        sfx.capture();
+        emitAsciiFx("capture");
+      } else {
+        sfx.click();
+      }
 
       setBoard(next);
 
@@ -209,6 +215,7 @@ export function CheckersGame({
       const oppMoves = getAllMoves(next, nextPlayer, null, false);
       if (oppMoves.length === 0) {
         setWinner(turn);
+        emitAsciiFx("win");
         if (turn === 1 || config.opponent === "friend") sfx.win();
         else sfx.lose();
       } else {
@@ -240,14 +247,17 @@ export function CheckersGame({
         }
       }
       executeMove(chosen, true);
-      if (chosen.captures.length > 0) {
-        getOpponentComment(
-          config,
-          "Checkers",
-          chosen.captures.length > 1 ? `Double jump! Captured ${chosen.captures.length}.` : "Captured!",
-        ).then(onCommentary);
-      }
-    }, 360);
+      getOpponentComment(
+        config,
+        "Checkers",
+        chosen.captures.length > 1
+          ? `Multi-jump! Captured ${chosen.captures.length} pieces.`
+          : chosen.captures.length === 1
+            ? "Captured a piece."
+            : "Advanced diagonally.",
+        chosen.captures.length > 1 ? "big_play" : chosen.captures.length === 1 ? "capture" : "move",
+      ).then(onCommentary);
+    }, humanThinkMs(config.difficulty, "normal"));
     return () => clearTimeout(t);
   }, [isAiTurn, board, config, executeMove, onCommentary]);
 
@@ -263,14 +273,17 @@ export function CheckersGame({
   return (
     <div className="flex flex-col items-center gap-4">
       <div className="flex items-center gap-6 text-xs">
-        <span className="text-[#ef4444] font-bold">⛂ P1 CRIMSON: {counts.p1}</span>
+        <span className="text-[#ef4444] font-bold">(●) P1 CRIMSON: {counts.p1}</span>
         <span className="text-[#7c8296]">|</span>
         <span className="text-[#fde68a] font-bold">
-          ⛃ {config.opponent === "friend" ? "P2" : "LUNA"} GOLD: {counts.p2}
+          (○) {config.opponent === "friend" ? "P2" : "LUNA"} GOLD: {counts.p2}
         </span>
       </div>
 
-      <div className="border-2 border-[#2b2020] bg-[#0b0707] p-2">
+      <div className="border border-[#3b2020] bg-[#080506]/90 p-3 shadow-[0_0_24px_rgba(239,68,68,0.06)]">
+        <div className="text-[10px] text-[#ef4444]/80 pb-1.5 border-b border-[#251515] mb-2 text-center">
+          ╔══ CHECKERS BOARD · 8×8 ══╗
+        </div>
         <div className="grid grid-cols-8 gap-0.5">
           {board.map((row, r) =>
             row.map((cell, c) => {
@@ -295,8 +308,8 @@ export function CheckersGame({
                       setSelected([r, c]);
                     }
                   }}
-                  className={`w-9 h-9 sm:w-11 sm:h-11 flex items-center justify-center text-xl transition-all border ${
-                    targetMove || canSelect ? "cursor-pointer" : "cursor-default"
+                  className={`w-10 h-10 sm:w-12 sm:h-12 md:w-14 md:h-14 flex items-center justify-center transition-all border ${
+                    targetMove || canSelect ? "cursor-pointer hover:scale-[1.04] active:scale-95" : "cursor-default"
                   }`}
                   style={{
                     backgroundColor: isSel
@@ -306,29 +319,25 @@ export function CheckersGame({
                         : isLast
                           ? "rgba(255,255,255,0.06)"
                           : dark
-                            ? "#140d0d"
-                            : "#090606",
-                    borderColor: isSel
-                      ? selColor
-                      : targetMove
-                        ? "#fde68a"
-                        : "#1f1515",
+                            ? "#140c0d"
+                            : "#080506",
+                    borderColor: isSel ? selColor : targetMove ? "#fde68a" : "#221617",
                     color: isP1(cell) ? "#ef4444" : isP2(cell) ? "#fde68a" : "#3a2828",
                   }}
                 >
-                  {cell === 1
-                    ? "⛂"
-                    : cell === 2
-                      ? "♔"
-                      : cell === 3
-                        ? "⛃"
-                        : cell === 4
-                          ? "♕"
-                          : targetMove
-                            ? "◎"
-                            : dark
-                              ? "·"
-                              : ""}
+                  {cell === 1 ? (
+                    <pre className="text-[10px] leading-tight font-bold">{"(●)\n▀▀▀"}</pre>
+                  ) : cell === 2 ? (
+                    <pre className="text-[10px] leading-tight font-bold">{"+K+\n[●]"}</pre>
+                  ) : cell === 3 ? (
+                    <pre className="text-[10px] leading-tight font-bold">{"(○)\n▀▀▀"}</pre>
+                  ) : cell === 4 ? (
+                    <pre className="text-[10px] leading-tight font-bold">{"+K+\n[○]"}</pre>
+                  ) : targetMove ? (
+                    <span className="text-xs font-bold text-[#fde68a]">[◎]</span>
+                  ) : dark ? (
+                    <span className="text-[10px] opacity-25">░░</span>
+                  ) : null}
                 </button>
               );
             }),

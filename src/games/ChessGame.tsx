@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { MatchConfig } from "@/lib/ai/types";
-import { getOpponentComment } from "@/lib/ai/ollamaClient";
+import { getOpponentComment, type DialogueMood } from "@/lib/ai/ollamaClient";
+import { humanThinkMs } from "@/lib/ai/timing";
+import { emitAsciiFx } from "@/lib/ascii/fx";
 import { sfx } from "@/lib/sound/sfx";
 
 type Color = "w" | "b";
@@ -41,6 +43,15 @@ interface ChessMove {
 const GLYPHS: Record<Color, Record<PieceKind, string>> = {
   w: { k: "♔", q: "♕", r: "♖", b: "♗", n: "♘", p: "♙" },
   b: { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" },
+};
+
+const ASCII_PIECES: Record<PieceKind, [string, string, string]> = {
+  k: ["  +  ", " (K) ", "/___\\"],
+  q: [" *.* ", " \\Q/ ", "/___\\"],
+  r: [" [|] ", " |R| ", "/___\\"],
+  b: [" /o\\ ", " (B) ", "/___\\"],
+  n: [" /\"> ", " (N) ", "/___\\"],
+  p: ["  o  ", " (p) ", " /_\\ "],
 };
 
 const VALS: Record<PieceKind, number> = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
@@ -299,7 +310,6 @@ function applyMove(st: ChessState, m: ChessMove, promoOverride?: PieceKind): { n
 
 function legalMoves(st: ChessState): ChessMove[] {
   const raw = pseudoMoves(st).filter((m) => !inCheck(applyMove(st, m).next.board, st.turn));
-  // Order captures & promotions first for fast alpha-beta pruning
   return raw.sort((a, b) => {
     const capA = st.board[a.tr][a.tc] ? VALS[st.board[a.tr][a.tc]!.kind] : 0;
     const capB = st.board[b.tr][b.tc] ? VALS[st.board[b.tr][b.tc]!.kind] : 0;
@@ -375,6 +385,7 @@ export function ChessGame({
   const [capturedB, setCapturedB] = useState<string[]>([]);
   const [moveLog, setMoveLog] = useState<string[]>([]);
   const [gameOver, setGameOver] = useState<string | null>(null);
+  const [pieceMode, setPieceMode] = useState<"ascii" | "glyph">("ascii");
 
   const moves = useMemo(() => legalMoves(state), [state]);
   const isCheck = useMemo(() => inCheck(state.board, state.turn), [state.board, state.turn]);
@@ -397,6 +408,7 @@ export function ChessGame({
       const { next, captured } = applyMove(state, m, promoChoice);
       if (captured) {
         sfx.capture();
+        emitAsciiFx("capture");
         const glyph = GLYPHS[captured.color][captured.kind];
         if (captured.color === "w") setCapturedW((p) => [...p, glyph]);
         else setCapturedB((p) => [...p, glyph]);
@@ -424,19 +436,20 @@ export function ChessGame({
         if (nextInCheck) {
           const winnerLabel = state.turn === "w" ? "WHITE" : config.opponent === "friend" ? "BLACK" : "LUNA";
           setGameOver(`CHECKMATE! ${winnerLabel} WINS!`);
+          emitAsciiFx("win");
           if (state.turn === "w" || config.opponent === "friend") sfx.win();
           else sfx.lose();
           return `Checkmate with ${notation}!`;
         } else {
-          setGameOver("STALEMATE // DRAW");
+          setGameOver("STALEMATE — DRAW");
           return "Stalemate.";
         }
       }
       if (insufficientMaterial(next.board)) {
-        setGameOver("DRAW // INSUFFICIENT MATERIAL");
+        setGameOver("DRAW — INSUFFICIENT MATERIAL");
         return "Draw by insufficient material.";
       } else if (next.halfmove >= 100) {
-        setGameOver("DRAW // 50-MOVE RULE");
+        setGameOver("DRAW — 50-MOVE RULE");
         return "Draw by 50-move rule.";
       }
       if (nextInCheck) return `${notation} — Check!`;
@@ -464,8 +477,15 @@ export function ChessGame({
         }
       }
       const context = commitMove(chosen, chosen.promo);
-      getOpponentComment(config, "Chess", context).then(onCommentary);
-    }, 320);
+      const mood: DialogueMood = context.includes("Checkmate")
+        ? "win"
+        : context.includes("Check!")
+          ? "big_play"
+          : context.includes("Captured")
+            ? "capture"
+            : "move";
+      getOpponentComment(config, "Chess", context, mood).then(onCommentary);
+    }, humanThinkMs(config.difficulty, "deep"));
     return () => clearTimeout(timer);
   }, [isAiTurn, moves, state, config, commitMove, onCommentary]);
 
@@ -477,12 +497,27 @@ export function ChessGame({
   const files = ["a", "b", "c", "d", "e", "f", "g", "h"];
 
   return (
-    <div className="flex flex-col lg:flex-row items-center justify-center gap-6">
-      <div className="relative border-2 border-[#2a2518] bg-[#09090d] p-2.5">
+    <div className="flex flex-col lg:flex-row items-center justify-center gap-6 w-full">
+      <div className="relative border border-[#3a3220] bg-[#07080c]/90 p-3 shadow-[0_0_30px_rgba(245,196,81,0.06)]">
+        {/* ASCII Box-Drawn Board Header */}
+        <div className="flex items-center justify-between text-[10px] text-[#f5c451]/80 pb-1.5 border-b border-[#252218] mb-2">
+          <span>╔══ CHESS BOARD · 8×8 ══╗</span>
+          <button
+            type="button"
+            onClick={() => {
+              sfx.click();
+              setPieceMode((m) => (m === "ascii" ? "glyph" : "ascii"));
+            }}
+            className="border border-[#3a3220] px-2 py-0.5 text-[10px] text-[#e2dfd5] hover:border-[#f5c451] cursor-pointer"
+          >
+            {pieceMode === "ascii" ? "[ ART: ASCII ]" : "[ ART: GLYPH ]"}
+          </button>
+        </div>
+
         <div className="flex">
-          <div className="flex flex-col justify-around pr-1.5 text-[10px] text-[#6b7280] select-none">
+          <div className="flex flex-col justify-around pr-2 text-[11px] text-[#6b7280] select-none">
             {Array.from({ length: 8 }).map((_, r) => (
-              <span key={r} className="h-9 sm:h-11 flex items-center">{8 - r}</span>
+              <span key={r} className="h-10 sm:h-12 md:h-14 flex items-center">{8 - r}</span>
             ))}
           </div>
           <div>
@@ -497,11 +532,13 @@ export function ChessGame({
                   const isKingCheck = kingSquare && kingSquare[0] === r && kingSquare[1] === c;
                   const target = selectedTargets.find((m) => m.tr === r && m.tc === c);
                   const canPick = !isAiTurn && !gameOver && !pendingPromo && sq?.color === state.turn;
+                  const isCaptureTarget = Boolean(target && sq);
 
                   return (
                     <button
                       key={`${r}-${c}`}
                       type="button"
+                      aria-label={`${files[c]}${8 - r}${sq ? ` ${sq.color === "w" ? "White" : "Black"} ${sq.kind}` : ""}`}
                       onClick={() => {
                         if (isAiTurn || gameOver || pendingPromo) return;
                         if (target) {
@@ -517,38 +554,65 @@ export function ChessGame({
                           setSelected(null);
                         }
                       }}
-                      className={`w-9 h-9 sm:w-11 sm:h-11 border flex items-center justify-center text-xl sm:text-2xl transition-all ${
-                        target || canPick ? "cursor-pointer" : "cursor-default"
+                      className={`relative w-10 h-10 sm:w-12 sm:h-12 md:w-14 md:h-14 border flex items-center justify-center transition-all ${
+                        target || canPick ? "cursor-pointer hover:scale-[1.04] active:scale-95" : "cursor-default"
                       } ${isKingCheck ? "animate-pulse" : ""}`}
                       style={{
                         backgroundColor: isKingCheck
-                          ? "rgba(239,68,68,0.28)"
+                          ? "rgba(239,68,68,0.3)"
                           : isSel
-                            ? "rgba(245,196,81,0.24)"
-                            : target
-                              ? "rgba(245,196,81,0.12)"
-                              : isLast
-                                ? "rgba(245,196,81,0.07)"
-                                : dark
-                                  ? "#111218"
-                                  : "#090a0e",
+                            ? "rgba(245,196,81,0.22)"
+                            : isCaptureTarget
+                              ? "rgba(251,113,133,0.18)"
+                              : target
+                                ? "rgba(245,196,81,0.11)"
+                                : isLast
+                                  ? "rgba(245,196,81,0.07)"
+                                  : dark
+                                    ? "#101218"
+                                    : "#07080c",
                         borderColor: isKingCheck
                           ? "#ef4444"
                           : isSel
                             ? "#f5c451"
-                            : target
-                              ? "rgba(245,196,81,0.55)"
-                              : "#1b1d26",
-                        color: sq?.color === "w" ? "#f5c451" : sq?.color === "b" ? "#e2dfd5" : "#4b5563",
+                            : isCaptureTarget
+                              ? "#fb7185"
+                              : target
+                                ? "rgba(245,196,81,0.65)"
+                                : "#1e212b",
+                        color:
+                          sq?.color === "w"
+                            ? "#f5c451"
+                            : sq?.color === "b"
+                              ? "#7dd3fc"
+                              : isCaptureTarget
+                                ? "#fb7185"
+                                : target
+                                  ? "#f5c451"
+                                  : "#2d3242",
                       }}
                     >
-                      {sq ? GLYPHS[sq.color][sq.kind] : target ? "·" : ""}
+                      {/* Subtle ASCII dither backdrop on dark empty squares */}
+                      {!sq && !target && dark && (
+                        <span className="text-[10px] opacity-25 select-none pointer-events-none">░░</span>
+                      )}
+                      {sq ? (
+                        pieceMode === "ascii" ? (
+                          <pre className="text-[8px] sm:text-[9px] md:text-[10px] leading-[1.05] font-bold whitespace-pre select-none">
+                            {ASCII_PIECES[sq.kind].join("\n")}
+                          </pre>
+                        ) : (
+                          <span className="text-2xl md:text-3xl">{GLYPHS[sq.color][sq.kind]}</span>
+                        )
+                      ) : target ? (
+                        <span className="text-xs font-bold">[·]</span>
+                      ) : null}
                     </button>
                   );
                 }),
               )}
             </div>
-            <div className="grid grid-cols-8 gap-0.5 pt-1 text-[10px] text-[#6b7280] text-center select-none">
+            <div className="grid grid-cols-8 gap-0.5 pt-1.5 text-[11px] text-[#6b7280] text-center select-none">
               {files.map((f) => (
                 <span key={f}>{f}</span>
               ))}
@@ -582,16 +646,24 @@ export function ChessGame({
         )}
       </div>
 
-      <div className="w-full max-w-xs border border-[#232734] bg-[#07080c] p-3 text-xs space-y-3">
+      {/* Tactical Side Console */}
+      <div className="w-full max-w-xs border border-[#232734] bg-[#07080c]/90 p-4 text-xs space-y-4">
+        <div className="text-[10px] text-[#7c8296] tracking-widest border-b border-[#1c202c] pb-2">
+          ┌── MATCH SUMMARY ──┐
+        </div>
+        <div className="flex items-center justify-between text-[11px]">
+          <span className="text-[#f5c451] font-bold">WHITE · GOLD</span>
+          <span className="text-[#7dd3fc] font-bold">BLACK · CYAN</span>
+        </div>
         <div>
-          <div className="text-[10px] text-[#7c8296]">CAPTURED</div>
-          <div className="text-sm text-[#e2dfd5] min-h-5">{capturedB.join(" ") || "—"}</div>
+          <div className="text-[10px] text-[#7c8296] mb-1">CAPTURED PIECES</div>
+          <div className="text-sm text-[#7dd3fc] min-h-5">{capturedB.join(" ") || "—"}</div>
           <div className="text-sm text-[#f5c451] min-h-5">{capturedW.join(" ") || "—"}</div>
         </div>
         <div className="text-[11px] text-[#f5c451] font-bold border-b border-[#232734] pb-1.5">
           MOVE LOG
         </div>
-        <div className="space-y-1 max-h-56 overflow-y-auto text-[#9ca3af]">
+        <div className="space-y-1 max-h-60 overflow-y-auto text-[#9ca3af]">
           {moveLog.length === 0 ? (
             <div className="opacity-50">Waiting for 1. White...</div>
           ) : (

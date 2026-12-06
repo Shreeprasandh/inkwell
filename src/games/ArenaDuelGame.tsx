@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
+import { humanThinkMs } from "@/lib/ai/timing";
+import { emitAsciiFx } from "@/lib/ascii/fx";
 import { sfx } from "@/lib/sound/sfx";
 
 interface Fighter {
@@ -62,9 +64,9 @@ export function ArenaDuelGame({
     if (winner) {
       onStatusChange(
         winner === 1
-          ? "P1 VICTORY // K.O.!"
+          ? "P1 VICTORY — K.O.!"
           : config.opponent === "friend"
-            ? "P2 VICTORY // K.O.!"
+            ? "P2 VICTORY — K.O.!"
             : "LUNA K.O.'D YOU!",
       );
     } else {
@@ -103,6 +105,7 @@ export function ArenaDuelGame({
         target.hp = Math.max(0, target.hp - dmg);
         msg = `${actorLabel} HEAVY CLEAVE for ${dmg} DMG${target.guarding ? " (GUARDED)" : ""}!`;
         sfx.explosion();
+        emitAsciiFx("explosion");
         animState = { actor: by, kind: "slash", hitTarget: true };
       } else if (action === "guard") {
         actor.guarding = true;
@@ -123,6 +126,7 @@ export function ArenaDuelGame({
         target.hp = Math.max(0, target.hp - dmg);
         msg = `${actorLabel} OVERDRIVE BURST for ${dmg} DMG${target.guarding ? " (GUARDED)" : ""}!`;
         sfx.explosion();
+        emitAsciiFx("explosion");
         animState = { actor: by, kind: "slash", hitTarget: true };
       } else {
         return;
@@ -170,8 +174,13 @@ export function ArenaDuelGame({
         choice = "guard";
       }
       act(choice, 2);
-      getOpponentComment(config, "Arena Duel", `Used ${choice.toUpperCase()}.`).then(onCommentary);
-    }, 480);
+      getOpponentComment(
+        config,
+        "Arena Duel",
+        `Used ${choice.toUpperCase()}.`,
+        choice === "overdrive" || choice === "heavy" ? "big_play" : choice === "strike" ? "capture" : "move",
+      ).then(onCommentary);
+    }, humanThinkMs(config.difficulty, "quick"));
     return () => clearTimeout(timer);
   }, [isAiTurn, p1.mp, p1.guarding, p2.hp, p2.mp, config, act, onCommentary]);
 
@@ -215,7 +224,7 @@ export function ArenaDuelGame({
 
   return (
     <div className="flex flex-col items-center gap-6">
-      <div className="w-full max-w-2xl border-2 border-[#2a1820] bg-[#0a0709] p-5 flex flex-col gap-5">
+      <div className="w-full max-w-3xl border-2 border-[#2a1820] bg-[#0a0709]/90 p-6 flex flex-col gap-5">
         <div className="grid grid-cols-2 gap-6 text-xs">
           <div>
             <div className="flex justify-between font-bold text-[#f97316]">
@@ -236,9 +245,9 @@ export function ArenaDuelGame({
           </div>
         </div>
 
-        <div className="border border-[#1f161b] bg-[#060406] py-6 px-6 sm:px-10 flex items-center justify-between">
+        <div className="border border-[#1f161b] bg-[#060406] py-8 px-8 sm:px-14 flex items-center justify-between">
           <pre
-            className={`text-lg leading-tight font-bold transition-transform ${
+            className={`text-xl sm:text-2xl leading-tight font-bold transition-transform ${
               anim?.actor === 1 && anim.kind === "slash" ? "translate-x-5" : ""
             } ${anim?.actor === 2 && anim.hitTarget ? "animate-ascii-shake" : ""}`}
             style={{ color: "#f97316" }}
@@ -251,7 +260,7 @@ export function ArenaDuelGame({
           </span>
 
           <pre
-            className={`text-lg leading-tight font-bold transition-transform ${
+            className={`text-xl sm:text-2xl leading-tight font-bold transition-transform ${
               anim?.actor === 2 && anim.kind === "slash" ? "-translate-x-5" : ""
             } ${anim?.actor === 1 && anim.hitTarget ? "animate-ascii-shake" : ""}`}
             style={{ color: "#22d3ee" }}

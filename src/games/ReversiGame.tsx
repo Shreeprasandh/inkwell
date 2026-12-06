@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
+import { humanThinkMs } from "@/lib/ai/timing";
+import { emitAsciiFx } from "@/lib/ascii/fx";
 import { sfx } from "@/lib/sound/sfx";
 
 type Disc = 0 | 1 | 2;
@@ -140,6 +142,7 @@ export function ReversiGame({
       for (const [fr, fc] of flips) next[fr][fc] = player;
 
       sfx.capture();
+      emitAsciiFx(flips.length >= 3 ? "explosion" : "capture");
       if (flipTimerRef.current) clearTimeout(flipTimerRef.current);
       setFlipping(new Set(flips.map(([fr, fc]) => `${fr}-${fc}`)));
       flipTimerRef.current = setTimeout(() => setFlipping(new Set()), 320);
@@ -157,6 +160,7 @@ export function ReversiGame({
         return { passed: true, ended: false };
       } else {
         setGameOver(true);
+        emitAsciiFx("win");
         let p1 = 0;
         let p2 = 0;
         for (const row of next) {
@@ -192,7 +196,6 @@ export function ReversiGame({
           }
         }
       } else {
-        // Ruthless: 2-ply lookahead
         let best = -Infinity;
         for (const m of moves) {
           const sim = board.map((row) => [...row]);
@@ -219,21 +222,29 @@ export function ReversiGame({
       }
       const res = applyMove(chosen.r, chosen.c, chosen.flips, 2);
       if (!res.passed && !res.ended) {
-        getOpponentComment(config, "Reversi", `Flipped ${chosen.flips.length} discs.`).then(onCommentary);
+        getOpponentComment(
+          config,
+          "Reversi",
+          `Flipped ${chosen.flips.length} discs.`,
+          chosen.flips.length >= 4 ? "big_play" : chosen.flips.length >= 2 ? "capture" : "move",
+        ).then(onCommentary);
       }
-    }, 360);
+    }, humanThinkMs(config.difficulty, "normal"));
     return () => clearTimeout(timer);
   }, [isAiTurn, board, config, applyMove, onCommentary]);
 
   return (
     <div className="flex flex-col items-center gap-4">
       <div className="flex items-center gap-6 text-xs">
-        <span className="text-[#4ade80] font-bold">● JADE: {counts.p1}</span>
+        <span className="text-[#4ade80] font-bold">[●] JADE: {counts.p1}</span>
         <span className="text-[#7c8296]">|</span>
-        <span className="text-[#f8fafc] font-bold">○ IVORY: {counts.p2}</span>
+        <span className="text-[#f8fafc] font-bold">[○] IVORY: {counts.p2}</span>
       </div>
 
-      <div className="border-2 border-[#232734] bg-[#050b07] p-2">
+      <div className="border border-[#1c3826] bg-[#050b07]/90 p-3 shadow-[0_0_24px_rgba(74,222,128,0.06)]">
+        <div className="text-[10px] text-[#4ade80]/80 pb-1.5 border-b border-[#142b1d] mb-2 text-center">
+          ╔══ REVERSI BOARD · 8×8 ══╗
+        </div>
         <div className="grid grid-cols-8 gap-1">
           {board.map((row, r) =>
             row.map((cell, c) => {
@@ -245,23 +256,33 @@ export function ReversiGame({
                   type="button"
                   disabled={!legal}
                   onClick={() => legal && applyMove(r, c, legal.flips, turn)}
-                  className={`w-9 h-9 sm:w-11 sm:h-11 border flex items-center justify-center text-lg sm:text-xl transition-all ${
-                    legal ? "cursor-pointer hover:bg-emerald-500/15" : "cursor-default"
+                  className={`w-10 h-10 sm:w-12 sm:h-12 md:w-14 md:h-14 border flex items-center justify-center text-xl md:text-2xl transition-all ${
+                    legal ? "cursor-pointer hover:bg-emerald-500/20 hover:scale-105 active:scale-95" : "cursor-default"
                   } ${isFlip ? "scale-110" : ""}`}
                   style={{
-                    borderColor: legal ? "rgba(74,222,128,0.45)" : "#16241b",
-                    backgroundColor: isFlip ? "rgba(74,222,128,0.22)" : "#07100a",
+                    borderColor: legal ? "rgba(74,222,128,0.5)" : "#16241b",
+                    backgroundColor: isFlip ? "rgba(74,222,128,0.24)" : "#07100a",
                     color:
                       cell === 1
                         ? "#4ade80"
                         : cell === 2
                           ? "#f8fafc"
                           : legal
-                            ? "rgba(74,222,128,0.55)"
-                            : "#16241b",
+                            ? "rgba(74,222,128,0.75)"
+                            : "#1c2e22",
                   }}
                 >
-                  {isFlip ? "◐" : cell === 1 ? "●" : cell === 2 ? "○" : legal ? "+" : "·"}
+                  {isFlip ? (
+                    "◐"
+                  ) : cell === 1 ? (
+                    <span className="text-base md:text-lg font-bold">(●)</span>
+                  ) : cell === 2 ? (
+                    <span className="text-base md:text-lg font-bold">(○)</span>
+                  ) : legal ? (
+                    <span className="text-xs font-bold">+</span>
+                  ) : (
+                    "·"
+                  )}
                 </button>
               );
             }),

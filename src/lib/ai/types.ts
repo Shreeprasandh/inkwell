@@ -4,14 +4,27 @@ export type Difficulty = "casual" | "tactical" | "ruthless";
 
 export type GameId =
   | "chess"
+  | "ludo"
+  | "snakes-ladders"
   | "checkers"
   | "reversi"
+  | "gomoku"
+  | "mancala"
+  | "uno"
+  | "rummy"
+  | "ace"
+  | "bluff"
+  | "liars-dice"
+  | "bingo"
+  | "dots-boxes"
+  | "sos"
+  | "hangman"
   | "connect4"
   | "ultimate-ttt"
   | "battleship"
-  | "liars-dice"
-  | "mancala"
   | "arena"
+  | "starfighter"
+  | "jumpman"
   | "twenty-q";
 
 export interface MatchConfig {
@@ -34,7 +47,7 @@ export interface GameMeta {
   code: string;
   title: string;
   subtitle: string;
-  category: "BOARD" | "STRATEGY" | "HIDDEN" | "ACTION" | "MIND";
+  category: "BOARD" | "CARD" | "PAPER" | "STRATEGY" | "ARCADE" | "MIND";
   players: string;
   hasPrivacyCurtain?: boolean;
   palette: GamePalette;

@@ -3,12 +3,41 @@
   "version": "1.0.0",
   "description": "Reactive 60 FPS ASCII Arcade — 10 classic & tactical games with Pass & Play curtains, Luna engine, and local Ollama support.",
   "author": "Shreeprasandh K",
+  "main": "electron/main.cjs",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "electron": "electron .",
+    "electron:prepare": "npm run build && rm -rf .next/standalone/.next/static && cp -R .next/static .next/standalone/.next/static",
+    "electron:build": "npm run electron:prepare && electron-builder --mac dir && rm -rf dist/mac-arm64/Inkwell.app/Contents/Resources/standalone/node_modules && cp -R .next/standalone/node_modules dist/mac-arm64/Inkwell.app/Contents/Resources/standalone/node_modules"
+  },
+  "build": {
+    "appId": "in.vanguardz.inkwell",
+    "productName": "Inkwell",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "package.json",
+      "!**/node_modules/**"
+    ],
+    "extraResources": [
+      {
+        "from": ".next/standalone",
+        "to": "standalone"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.games",
+      "icon": "resources/icon.png",
+      "target": [
+        "dir"
+      ]
+    }
   },
   "dependencies": {
     "next": "16.5.0",
@@ -20,6 +49,8 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
     "tailwindcss": "4.3.3",

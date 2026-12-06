@@ -37,7 +37,7 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
       <div className="w-full max-w-3xl border border-[#2b3040] bg-[#080a0f] text-[#e6e4dd] flex flex-col max-h-[88vh]">
         <div className="px-4 py-3 border-b border-[#232734] flex items-center justify-between">
           <span className="text-xs font-bold tracking-widest text-[#f5c451]">
-            INKWELL // CARTRIDGE RULES MANUAL
+            INKWELL — RULES MANUAL
           </span>
           <button
             type="button"

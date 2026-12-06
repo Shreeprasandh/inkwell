@@ -4,14 +4,14 @@ import { useEffect, useRef } from "react";
 import { AsciiCanvasField, INK_GLOW, INK_LIT, INK_SCALE, INK_SHIMMER } from "@/lib/ascii/cellEngine";
 import { sfx } from "@/lib/sound/sfx";
 
+// Exact 26-column x 6-row symmetric ASCII gamepad
 const CONTROLLER_ART = [
-  "   .-----------------.   ",
-  "  /  _           (Y)  \\  ",
-  " | _| |_      (X)   (B)| ",
-  " ||_   _|  ===   (A)   | ",
-  " |  |_|   [o o]        | ",
-  "  \\   .-----------.   /  ",
-  "   '-'             '-'   ",
+  "  .--------------------.  ",
+  " /    _             Y   \\ ",
+  "|   _| |_   ==    X   B  |",
+  "|  |_   _|          A    |",
+  "|    |_|  .------.       |",
+  " \\_____/          \\_____/ ",
 ];
 
 export function AsciiControllerLogo() {
@@ -28,12 +28,12 @@ export function AsciiControllerLogo() {
     fieldRef.current = field;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const width = 236;
-    const height = 98;
+    const width = 240;
+    const height = 96;
     canvas.width = width * dpr;
     canvas.height = height * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    field.resize(width, height, 13);
+    field.resize(width, height, 12);
 
     let raf = 0;
     let last = performance.now();
@@ -45,8 +45,8 @@ export function AsciiControllerLogo() {
 
       const t = now / 1000;
       field.render(ctx, "#07080c", "rgba(255,255,255,0.03)", t, (putCell, cols, rows) => {
-        const startR = Math.max(0, Math.floor((rows - CONTROLLER_ART.length) / 2));
-        const startC = Math.max(0, Math.floor((cols - CONTROLLER_ART[0].length) / 2));
+        const startR = Math.floor((rows - CONTROLLER_ART.length) / 2);
+        const startC = Math.floor((cols - CONTROLLER_ART[0].length) / 2);
 
         for (let r = 0; r < CONTROLLER_ART.length; r++) {
           const line = CONTROLLER_ART[r];
@@ -56,7 +56,6 @@ export function AsciiControllerLogo() {
             const cc = startC + c;
             const rr = startR + r;
 
-            // Button highlights
             if (ch === "Y" || ch === "X" || ch === "B" || ch === "A") {
               const pulse = Math.sin(t * 3.2 + c * 0.6) > 0.35;
               const color: [number, number, number] =
@@ -69,9 +68,9 @@ export function AsciiControllerLogo() {
                       : [245, 196, 81];
               putCell(cc, rr, ch, color, pulse ? INK_LIT : INK_SHIMMER, 1);
             } else if (ch === "_" || ch === "|" || ch === "=") {
-              putCell(cc, rr, ch, [226, 223, 213], INK_SCALE, 0.85);
+              putCell(cc, rr, ch, [226, 223, 213], INK_SCALE, 0.88);
             } else {
-              putCell(cc, rr, ch, [148, 163, 184], INK_GLOW, 0.8);
+              putCell(cc, rr, ch, [148, 163, 184], INK_GLOW, 0.85);
             }
           }
         }
@@ -111,8 +110,8 @@ export function AsciiControllerLogo() {
         if (fieldRef.current) fieldRef.current.pointerActive = false;
       }}
       onClick={handleClick}
-      className="w-[236px] h-[98px] cursor-pointer border border-[#232734] bg-[#07080c]"
-      title="INKWELL // Click to spark"
+      className="w-[240px] h-[96px] shrink-0 cursor-pointer border border-[#232734] bg-[#07080c]"
+      title="INKWELL — Click to spark"
     />
   );
 }

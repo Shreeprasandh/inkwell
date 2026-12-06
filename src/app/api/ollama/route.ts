@@ -55,6 +55,10 @@ export async function POST(req: Request) {
         system,
         prompt,
         stream: false,
+        options: {
+          temperature: 0.9,
+          top_p: 0.92,
+        },
       }),
       signal: controller.signal,
     });

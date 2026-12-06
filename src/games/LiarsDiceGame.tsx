@@ -3,10 +3,21 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
+import { humanThinkMs } from "@/lib/ai/timing";
+import { emitAsciiFx } from "@/lib/ascii/fx";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { sfx } from "@/lib/sound/sfx";
 
 const FACES = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
+
+const ASCII_DIE: Record<number, [string, string, string, string, string]> = {
+  1: ["┌─────┐", "│     │", "│  ●  │", "│     │", "└─────┘"],
+  2: ["┌─────┐", "│ ●   │", "│     │", "│   ● │", "└─────┘"],
+  3: ["┌─────┐", "│ ●   │", "│  ●  │", "│   ● │", "└─────┘"],
+  4: ["┌─────┐", "│ ● ● │", "│     │", "│ ● ● │", "└─────┘"],
+  5: ["┌─────┐", "│ ● ● │", "│  ●  │", "│ ● ● │", "└─────┘"],
+  6: ["┌─────┐", "│ ● ● │", "│ ● ● │", "│ ● ● │", "└─────┘"],
+};
 
 function rollDice(n: number): number[] {
   return Array.from({ length: n }, () => 1 + Math.floor(Math.random() * 6));
@@ -91,6 +102,7 @@ export function LiarsDiceGame({
       const loser: 1 | 2 = bidderWon ? caller : currentBid.by;
 
       sfx.explosion();
+      emitAsciiFx("explosion");
       const msg = `REVEAL: ${actual}× ${FACES[currentBid.face]} (1s wild) vs bid ${currentBid.qty}×! P${loser} LOSES 1 DIE.`;
 
       const nextP1 = loser === 1 ? p1Dice.length - 1 : p1Dice.length;
@@ -99,10 +111,12 @@ export function LiarsDiceGame({
 
       if (nextP1 <= 0) {
         setWinner(2);
+        emitAsciiFx("win");
         if (config.opponent === "friend") sfx.win();
         else sfx.lose();
       } else if (nextP2 <= 0) {
         setWinner(1);
+        emitAsciiFx("win");
         sfx.win();
       }
     },
@@ -144,15 +158,15 @@ export function LiarsDiceGame({
           currentBid.qty >= totalDice
         ) {
           callLiar(2);
-          getOpponentComment(config, "Liar's Dice", "Calling your bluff.").then(onCommentary);
+          getOpponentComment(config, "Liar's Dice", "Calling your bluff!", "big_play").then(onCommentary);
           return;
         }
       }
       const nextQ = currentBid ? (currentBid.face < 6 ? currentBid.qty : Math.min(totalDice, currentBid.qty + 1)) : 1;
       const nextF = currentBid ? (currentBid.face < 6 ? currentBid.face + 1 : 2) : 3;
       placeBid(nextQ, nextF, 2);
-      getOpponentComment(config, "Liar's Dice", `I bid ${nextQ}× ${FACES[nextF]}.`).then(onCommentary);
-    }, 520);
+      getOpponentComment(config, "Liar's Dice", `I bid ${nextQ}× ${FACES[nextF]}.`, "move").then(onCommentary);
+    }, humanThinkMs(config.difficulty, "normal"));
     return () => clearTimeout(timer);
   }, [isAiTurn, p1Dice.length, p2Dice, currentBid, totalDice, config, callLiar, placeBid, onCommentary]);
 
@@ -177,35 +191,44 @@ export function LiarsDiceGame({
         </span>
       </div>
 
-      <div className="border-2 border-[#3f1622] bg-[#0d0609] p-5 flex flex-col items-center gap-3 min-w-[300px]">
+      <div className="border-2 border-[#3f1622] bg-[#0d0609]/90 p-5 flex flex-col items-center gap-4 min-w-[320px] sm:min-w-[440px]">
+        <div className="text-[10px] text-[#f43f5e]/80 tracking-widest">
+          ╔══ VELVET DICE TRAY · 1s ARE WILD ══╗
+        </div>
         <span className="text-[11px] text-[#9ca3af]">
           {revealState
-            ? "PLAYER 1 DICE (1s WILD)"
+            ? "PLAYER 1 DICE"
             : config.opponent === "friend"
-              ? `PLAYER ${turn} PRIVATE CUP (1s WILD)`
-              : "YOUR CUP (1s WILD)"}
+              ? `PLAYER ${turn} PRIVATE CUP`
+              : "YOUR CUP"}
         </span>
-        <div className="flex items-center gap-3 text-4xl">
+        <div className="flex flex-wrap justify-center items-center gap-3">
           {(revealState ? p1Dice : activeDice).map((d, i) => (
-            <span
+            <pre
               key={i}
-              className={`transition-transform ${rolling ? "animate-spin" : ""}`}
+              className={`text-xs leading-[1.15] font-bold transition-transform ${
+                rolling ? "animate-ascii-shake" : "hover:scale-105"
+              }`}
               style={{ color: "#fbbf24" }}
             >
-              {FACES[d]}
-            </span>
+              {ASCII_DIE[d].join("\n")}
+            </pre>
           ))}
         </div>
         {revealState && (
           <>
-            <span className="text-[11px] text-[#9ca3af] pt-2 border-t border-[#2a1219] w-full text-center">
+            <span className="text-[11px] text-[#9ca3af] pt-3 border-t border-[#2a1219] w-full text-center">
               {config.opponent === "friend" ? "PLAYER 2 DICE" : "LUNA DICE"}
             </span>
-            <div className="flex items-center gap-3 text-4xl">
+            <div className="flex flex-wrap justify-center items-center gap-3">
               {p2Dice.map((d, i) => (
-                <span key={i} style={{ color: "#f43f5e" }}>
-                  {FACES[d]}
-                </span>
+                <pre
+                  key={i}
+                  className="text-xs leading-[1.15] font-bold"
+                  style={{ color: "#f43f5e" }}
+                >
+                  {ASCII_DIE[d].join("\n")}
+                </pre>
               ))}
             </div>
           </>

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
+import { humanThinkMs } from "@/lib/ai/timing";
+import { emitAsciiFx } from "@/lib/ascii/fx";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { sfx } from "@/lib/sound/sfx";
 
@@ -133,21 +135,21 @@ export function BattleshipGame({
     if (winner) {
       onStatusChange(
         winner === 1
-          ? "FLEET VICTORY // PLAYER 1 WINS!"
+          ? "FLEET VICTORY — PLAYER 1 WINS!"
           : config.opponent === "friend"
             ? "PLAYER 2 WINS!"
             : "LUNA SUNK YOUR FLEET!",
       );
     } else if (awaitingPass) {
-      onStatusChange(shotSummary ?? "SHOT FIRED // PASS TO NEXT PLAYER");
+      onStatusChange(shotSummary ?? "SHOT FIRED — PASS TO NEXT PLAYER");
     } else if (shotSummary) {
       onStatusChange(shotSummary);
     } else {
       onStatusChange(
         turn === 1
-          ? "P1 RADAR // SELECT TARGET COORDINATES"
+          ? "P1 RADAR — SELECT TARGET COORDINATES"
           : config.opponent === "friend"
-            ? "P2 RADAR // SELECT TARGET COORDINATES"
+            ? "P2 RADAR — SELECT TARGET COORDINATES"
             : "LUNA LOCKING TORPEDO...",
       );
     }
@@ -175,6 +177,7 @@ export function BattleshipGame({
       let summary = `${shooterLabel} FIRED AT ${coord} — MISS`;
       if (hit) {
         sfx.explosion();
+        emitAsciiFx("explosion");
         if (isShipSunk(next, cur.shipId)) {
           const name = SHIP_DEFS.find((s) => s.id === cur.shipId)?.name ?? "VESSEL";
           summary = `${shooterLabel} HIT ${coord} — SUNK ${name.toUpperCase()}!`;
@@ -247,12 +250,14 @@ export function BattleshipGame({
       const [tr, tc] = pool[Math.floor(Math.random() * pool.length)];
       const wasHit = p1Board[tr][tc].shipId !== 0;
       fireAt(tr, tc);
-      if (wasHit && !allSunk(p1Board)) {
-        getOpponentComment(config, "Battleship", `Direct hit at ${String.fromCharCode(65 + tc)}${tr + 1}!`).then(
-          onCommentary,
-        );
-      }
-    }, 440);
+      const coord = `${String.fromCharCode(65 + tc)}${tr + 1}`;
+      getOpponentComment(
+        config,
+        "Battleship",
+        wasHit ? `Hit at ${coord}!` : `Missed at ${coord}.`,
+        wasHit ? "capture" : "move",
+      ).then(onCommentary);
+    }, humanThinkMs(config.difficulty, "normal"));
     return () => clearTimeout(timer);
   }, [isAiTurn, p1Board, config, fireAt, onCommentary]);
 
@@ -295,15 +300,15 @@ export function BattleshipGame({
         </div>
 
         <div className="border-2 border-[#16324f] bg-[#050b12] p-2">
-          <div className="flex pl-5 pb-1 text-[9px] text-[#475569] gap-0.5">
+          <div className="flex pl-5 pb-1 text-[10px] text-[#475569] gap-0.5">
             {cols.map((col) => (
-              <span key={col} className="w-7 sm:w-8 text-center">{col}</span>
+              <span key={col} className="w-7 sm:w-9 md:w-10 text-center">{col}</span>
             ))}
           </div>
           <div className="flex">
-            <div className="flex flex-col justify-around pr-1.5 text-[9px] text-[#475569]">
+            <div className="flex flex-col justify-around pr-1.5 text-[10px] text-[#475569]">
               {Array.from({ length: N }).map((_, r) => (
-                <span key={r} className="h-7 sm:h-8 flex items-center justify-end w-3.5">{r + 1}</span>
+                <span key={r} className="h-7 sm:h-9 md:h-10 flex items-center justify-end w-3.5">{r + 1}</span>
               ))}
             </div>
             <div className="grid grid-cols-10 gap-0.5">
@@ -318,8 +323,8 @@ export function BattleshipGame({
                       type="button"
                       disabled={!canFire}
                       onClick={() => canFire && fireAt(r, c)}
-                      className={`w-7 h-7 sm:w-8 sm:h-8 border text-xs font-bold flex items-center justify-center transition-all ${
-                        canFire ? "cursor-crosshair hover:bg-sky-500/20" : "cursor-default"
+                      className={`w-7 h-7 sm:w-9 sm:h-9 md:w-10 md:h-10 border text-xs md:text-sm font-bold flex items-center justify-center transition-all ${
+                        canFire ? "cursor-crosshair hover:bg-sky-500/25 hover:scale-105 active:scale-95" : "cursor-default"
                       } ${isBlast ? "scale-125" : ""}`}
                       style={{
                         borderColor: "#0f243a",

@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { GameMeta, MatchConfig } from "@/lib/ai/types";
+import { emitAsciiFx } from "@/lib/ascii/fx";
 import { AmbientAsciiField } from "@/components/AmbientAsciiField";
+import { MatchOutcomeBanner, type MatchOutcomeKind } from "@/components/MatchOutcomeBanner";
 import { RulesModal } from "@/components/RulesModal";
 import { sfx } from "@/lib/sound/sfx";
 
@@ -14,6 +16,49 @@ interface GameShellProps {
   onBack: () => void;
   onReset: () => void;
   children: ReactNode;
+}
+
+function detectOutcome(statusLine: string, config: MatchConfig): MatchOutcomeKind | null {
+  const s = statusLine.toUpperCase();
+  if (
+    s.includes("STALEMATE") ||
+    s.includes("TIE!") ||
+    s.startsWith("DRAW —") ||
+    s.startsWith("DRAW (") ||
+    s.endsWith("— DRAW") ||
+    s.endsWith(" DRAW!") ||
+    s === "DRAW"
+  ) {
+    return "draw";
+  }
+
+  const isLunaWin =
+    config.opponent !== "friend" &&
+    (/\bLUNA\b.*\bWINS\b/.test(s) ||
+      s.includes("LUNA SUNK") ||
+      s.includes("LUNA K.O.") ||
+      s.includes("LUNA CONNECTS") ||
+      s.includes("LUNA REACHED 100") ||
+      s.includes("LUNA DECLARED RUMMY SHOW") ||
+      s.includes("LUNA SHED ALL CARDS") ||
+      s.includes("OUT OF LIVES") ||
+      s.includes("SHIP DESTROYED") ||
+      s.includes("OUT OF QUESTIONS") ||
+      s.includes("MIND READ IN"));
+  if (isLunaWin) return "lose";
+
+  const isWin =
+    /\bWINS\b/.test(s) ||
+    s.includes("VICTORY") ||
+    s.includes("SOLVED!") ||
+    s.includes("CONNECTS FIVE") ||
+    s.includes("CRACKED IT") ||
+    s.includes("YOU WIN") ||
+    s.includes("YOU STUMPED") ||
+    s.includes("REACHED 100");
+  if (isWin) return "win";
+
+  return null;
 }
 
 export function GameShell({
@@ -28,13 +73,76 @@ export function GameShell({
   const [muted, setMuted] = useState(sfx.muted);
   const [scanlines, setScanlines] = useState(true);
   const [showRules, setShowRules] = useState(false);
+  const [dismissedForStatus, setDismissedForStatus] = useState<string | null>(null);
+  const [typedState, setTypedState] = useState<{ source: string; count: number }>({
+    source: "",
+    count: 0,
+  });
+  const [dotsTick, setDotsTick] = useState(0);
+
+  const outcome = useMemo(() => detectOutcome(statusLine, config), [statusLine, config]);
+
+  const isThinking = useMemo(() => {
+    const s = statusLine.toUpperCase();
+    return (
+      config.opponent !== "friend" &&
+      (s.includes("THINKING") ||
+        s.includes("CALCULATING") ||
+        s.includes("SCANNING") ||
+        s.includes("READING") ||
+        s.includes("LOCKING") ||
+        s.includes("SOWING") ||
+        s.includes("PREPARING") ||
+        s.includes("CALLING"))
+    );
+  }, [statusLine, config.opponent]);
+
+  useEffect(() => {
+    if (!isThinking) return;
+    const id = setInterval(() => setDotsTick((d) => (d + 1) % 3), 300);
+    return () => clearInterval(id);
+  }, [isThinking]);
+
+  useEffect(() => {
+    if (outcome === "lose") {
+      emitAsciiFx("lose");
+    }
+  }, [outcome]);
+
+  // Human-like typewriter reveal for opponent commentary
+  useEffect(() => {
+    if (!commentary) return;
+    let idx = 0;
+    const timer = setInterval(() => {
+      idx++;
+      setTypedState({ source: commentary, count: idx });
+      if (idx >= commentary.length) clearInterval(timer);
+    }, 18);
+    return () => clearInterval(timer);
+  }, [commentary]);
+
+  const typedText = commentary
+    ? typedState.source === commentary
+      ? commentary.slice(0, typedState.count)
+      : ""
+    : "";
+  const showOutcome = Boolean(outcome && dismissedForStatus !== statusLine);
+
+  const speakerLabel =
+    config.opponent === "friend"
+      ? "REFEREE"
+      : config.opponent === "ollama"
+        ? (config.ollamaModel || "OLLAMA").split(":")[0].toUpperCase()
+        : "LUNA";
 
   const opponentLabel =
     config.opponent === "friend"
       ? "PASS & PLAY (2P)"
       : config.opponent === "ollama"
         ? `OLLAMA: ${config.ollamaModel || "llama3.2:3b"} · ${config.difficulty.toUpperCase()}`
-        : `LUNA ENGINE · ${config.difficulty.toUpperCase()}`;
+        : `LUNA · ${config.difficulty.toUpperCase()}`;
+
+  const thinkingDots = isThinking ? ".".repeat(dotsTick + 1) : "";
 
   return (
     <div className="relative min-h-screen flex flex-col">
@@ -103,6 +211,7 @@ export function GameShell({
               type="button"
               onClick={() => {
                 sfx.click();
+                setDismissedForStatus(null);
                 onReset();
               }}
               className="px-3 py-1.5 text-[11px] font-bold border transition-colors cursor-pointer hover:bg-white/5"
@@ -114,26 +223,51 @@ export function GameShell({
         </div>
       </header>
 
-      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-4 py-5 flex flex-col gap-4">
-        <div className="border border-[#232734] bg-[#0a0c12]/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-4 py-4 flex flex-col gap-3">
+        {/* Status & Live Human Dialogue Bar */}
+        <div className="border border-[#232734] bg-[#0a0c12]/90 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 text-xs">
             <span
-              className="inline-block w-2 h-2 shrink-0"
+              className={`inline-block w-2 h-2 shrink-0 ${isThinking ? "animate-ping" : ""}`}
               style={{ backgroundColor: game.palette.primary }}
             />
             <span className="font-bold tracking-wide text-[#f4f1ea]">{statusLine}</span>
           </div>
-          {commentary && (
-            <div className="text-xs text-[#9ca3af] italic max-w-xl break-words">
-              &gt; {commentary}
-            </div>
-          )}
+
+          <div className="flex items-center gap-2 text-xs border border-[#1d2230] bg-[#07080c] px-3 py-1.5 max-w-xl">
+            <span className="font-bold shrink-0" style={{ color: game.palette.secondary }}>
+              {speakerLabel}:
+            </span>
+            <span className="text-[#cbd5e1] break-words">
+              {isThinking
+                ? `typing${thinkingDots}`
+                : typedText || (config.opponent === "friend" ? "Your move." : "Ready when you are.")}
+            </span>
+          </div>
         </div>
 
-        <div className="border border-[#232734] bg-[#090b10]/92 p-4 sm:p-6 flex-1">
-          {children}
+        <div
+          className="border bg-[#090b10]/62 backdrop-blur-[2px] p-4 sm:p-7 flex-1 flex items-center justify-center"
+          style={{ borderColor: `${game.palette.primary}38` }}
+        >
+          <div className="w-full">{children}</div>
         </div>
       </main>
+
+      {showOutcome && outcome && (
+        <MatchOutcomeBanner
+          kind={outcome}
+          headline={statusLine}
+          commentary={commentary}
+          accentColor={game.palette.primary}
+          onRematch={() => {
+            setDismissedForStatus(null);
+            onReset();
+          }}
+          onDismiss={() => setDismissedForStatus(statusLine)}
+          onBack={onBack}
+        />
+      )}
 
       {showRules && <RulesModal initialGameId={game.id} onClose={() => setShowRules(false)} />}
     </div>

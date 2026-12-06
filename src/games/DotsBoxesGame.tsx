@@ -1,0 +1,288 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { MatchConfig } from "@/lib/ai/types";
+import { getOpponentComment } from "@/lib/ai/ollamaClient";
+import { humanThinkMs } from "@/lib/ai/timing";
+import { emitAsciiFx } from "@/lib/ascii/fx";
+import { sfx } from "@/lib/sound/sfx";
+
+// 5x5 dots -> 4x4 boxes
+const DOTS = 5;
+const BOXES = 4;
+
+type Owner = 0 | 1 | 2;
+
+export function DotsBoxesGame({
+  config,
+  onStatusChange,
+  onCommentary,
+}: {
+  config: MatchConfig;
+  onStatusChange: (s: string) => void;
+  onCommentary: (t: string) => void;
+}) {
+  // hEdges[r][c]: 5 rows x 4 cols; vEdges[r][c]: 4 rows x 5 cols
+  const [hEdges, setHEdges] = useState<Owner[][]>(() =>
+    Array.from({ length: DOTS }, () => Array<Owner>(BOXES).fill(0)),
+  );
+  const [vEdges, setVEdges] = useState<Owner[][]>(() =>
+    Array.from({ length: BOXES }, () => Array<Owner>(DOTS).fill(0)),
+  );
+  const [boxes, setBoxes] = useState<Owner[][]>(() =>
+    Array.from({ length: BOXES }, () => Array<Owner>(BOXES).fill(0)),
+  );
+  const [turn, setTurn] = useState<1 | 2>(1);
+  const [winner, setWinner] = useState<1 | 2 | "DRAW" | null>(null);
+
+  const scores = useMemo(() => {
+    let p1 = 0;
+    let p2 = 0;
+    for (const row of boxes) {
+      for (const b of row) {
+        if (b === 1) p1++;
+        else if (b === 2) p2++;
+      }
+    }
+    return { p1, p2 };
+  }, [boxes]);
+
+  const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner;
+
+  useEffect(() => {
+    if (winner === 1) onStatusChange(`P1 CYAN WINS (${scores.p1} - ${scores.p2})!`);
+    else if (winner === 2)
+      onStatusChange(
+        `${config.opponent === "friend" ? "P2 AMBER" : "LUNA"} WINS (${scores.p2} - ${scores.p1})!`,
+      );
+    else if (winner === "DRAW") onStatusChange(`DRAW (${scores.p1} - ${scores.p2})!`);
+    else
+      onStatusChange(
+        turn === 1
+          ? "P1 CYAN TURN · TRACE AN EDGE"
+          : config.opponent === "friend"
+            ? "P2 AMBER TURN · TRACE AN EDGE"
+            : "LUNA SCANNING CHAINS...",
+      );
+  }, [winner, scores, turn, config.opponent, onStatusChange]);
+
+  const countBoxSides = useCallback(
+    (h: Owner[][], v: Owner[][], r: number, c: number) =>
+      (h[r][c] ? 1 : 0) + (h[r + 1][c] ? 1 : 0) + (v[r][c] ? 1 : 0) + (v[r][c + 1] ? 1 : 0),
+    [],
+  );
+
+  const claimEdge = useCallback(
+    (kind: "h" | "v", r: number, c: number) => {
+      if (winner) return;
+      if (kind === "h" && hEdges[r][c] !== 0) return;
+      if (kind === "v" && vEdges[r][c] !== 0) return;
+
+      const nextH = hEdges.map((row) => [...row]);
+      const nextV = vEdges.map((row) => [...row]);
+      const nextB = boxes.map((row) => [...row]);
+      if (kind === "h") nextH[r][c] = turn;
+      else nextV[r][c] = turn;
+
+      let gained = 0;
+      for (let br = 0; br < BOXES; br++) {
+        for (let bc = 0; bc < BOXES; bc++) {
+          if (nextB[br][bc] === 0 && countBoxSides(nextH, nextV, br, bc) === 4) {
+            nextB[br][bc] = turn;
+            gained++;
+          }
+        }
+      }
+
+      setHEdges(nextH);
+      setVEdges(nextV);
+      setBoxes(nextB);
+
+      if (gained > 0) {
+        sfx.capture();
+        emitAsciiFx("capture");
+      } else {
+        sfx.click();
+      }
+
+      const allDone = nextB.every((row) => row.every((b) => b !== 0));
+      if (allDone) {
+        let p1 = 0;
+        let p2 = 0;
+        for (const row of nextB) {
+          for (const b of row) {
+            if (b === 1) p1++;
+            else p2++;
+          }
+        }
+        setWinner(p1 > p2 ? 1 : p2 > p1 ? 2 : "DRAW");
+        emitAsciiFx("win");
+        if (p1 > p2 || (config.opponent === "friend" && p2 > p1)) sfx.win();
+        else if (p2 > p1) sfx.lose();
+        return;
+      }
+
+      if (gained === 0) {
+        setTurn(turn === 1 ? 2 : 1);
+      } else {
+        onCommentary(`Box captured! Bonus turn.`);
+      }
+    },
+    [winner, hEdges, vEdges, boxes, turn, countBoxSides, config.opponent, onCommentary],
+  );
+
+  useEffect(() => {
+    if (!isAiTurn) return;
+    const allEdges: Array<{ kind: "h" | "v"; r: number; c: number }> = [];
+    for (let r = 0; r < DOTS; r++) {
+      for (let c = 0; c < BOXES; c++) {
+        if (hEdges[r][c] === 0) allEdges.push({ kind: "h", r, c });
+      }
+    }
+    for (let r = 0; r < BOXES; r++) {
+      for (let c = 0; c < DOTS; c++) {
+        if (vEdges[r][c] === 0) allEdges.push({ kind: "v", r, c });
+      }
+    }
+    if (allEdges.length === 0) return;
+
+    const t = setTimeout(() => {
+      let chosen = allEdges[Math.floor(Math.random() * allEdges.length)];
+      if (config.difficulty !== "casual") {
+        let bestScore = -Infinity;
+        for (const e of allEdges) {
+          const simH = hEdges.map((row) => [...row]);
+          const simV = vEdges.map((row) => [...row]);
+          if (e.kind === "h") simH[e.r][e.c] = 2;
+          else simV[e.r][e.c] = 2;
+          let completed = 0;
+          let givesThree = 0;
+          for (let br = 0; br < BOXES; br++) {
+            for (let bc = 0; bc < BOXES; bc++) {
+              if (boxes[br][bc] !== 0) continue;
+              const s = countBoxSides(simH, simV, br, bc);
+              if (s === 4) completed++;
+              else if (s === 3) givesThree++;
+            }
+          }
+          const score =
+            completed * 50 -
+            (config.difficulty === "ruthless" ? givesThree * 22 : givesThree * 8) +
+            Math.random() * 2;
+          if (score > bestScore) {
+            bestScore = score;
+            chosen = e;
+          }
+        }
+      }
+      claimEdge(chosen.kind, chosen.r, chosen.c);
+      getOpponentComment(config, "Dots & Boxes", "Edge claimed.", "move").then(onCommentary);
+    }, humanThinkMs(config.difficulty, "normal"));
+    return () => clearTimeout(t);
+  }, [isAiTurn, hEdges, vEdges, boxes, config, countBoxSides, claimEdge, onCommentary]);
+
+  return (
+    <div className="flex flex-col items-center gap-5">
+      <div className="flex items-center gap-6 text-xs">
+        <span className="text-[#38bdf8] font-bold">[P1] CYAN: {scores.p1}</span>
+        <span className="text-[#7c8296]">|</span>
+        <span className="text-[#fb923c] font-bold">
+          [{config.opponent === "friend" ? "P2" : "AI"}] AMBER: {scores.p2}
+        </span>
+      </div>
+
+      <div className="border border-[#1c2b3a] bg-[#06090f]/90 p-5 select-none">
+        <div className="flex flex-col">
+          {Array.from({ length: DOTS }).map((_, r) => (
+            <div key={r}>
+              {/* Dot + Horizontal Edge Row */}
+              <div className="flex items-center">
+                {Array.from({ length: DOTS }).map((__, c) => (
+                  <div key={c} className="flex items-center">
+                    <span className="w-5 h-5 flex items-center justify-center text-sm font-bold text-[#e2e8f0]">
+                      ●
+                    </span>
+                    {c < BOXES && (
+                      <button
+                        type="button"
+                        disabled={hEdges[r][c] !== 0 || isAiTurn || Boolean(winner)}
+                        onClick={() => claimEdge("h", r, c)}
+                        aria-label={`Horizontal edge ${r}-${c}`}
+                        className={`w-14 sm:w-16 h-5 flex items-center justify-center text-xs font-bold transition-colors ${
+                          hEdges[r][c] === 0 && !isAiTurn && !winner
+                            ? "cursor-pointer text-[#475569] hover:text-[#38bdf8]"
+                            : "cursor-default"
+                        }`}
+                        style={{
+                          color:
+                            hEdges[r][c] === 1
+                              ? "#38bdf8"
+                              : hEdges[r][c] === 2
+                                ? "#fb923c"
+                                : undefined,
+                        }}
+                      >
+                        {hEdges[r][c] ? "━━━━━" : "· · ·"}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Vertical Edge + Box Interior Row */}
+              {r < BOXES && (
+                <div className="flex items-center">
+                  {Array.from({ length: DOTS }).map((__, c) => (
+                    <div key={c} className="flex items-center">
+                      <button
+                        type="button"
+                        disabled={vEdges[r][c] !== 0 || isAiTurn || Boolean(winner)}
+                        onClick={() => claimEdge("v", r, c)}
+                        aria-label={`Vertical edge ${r}-${c}`}
+                        className={`w-5 h-14 sm:h-16 flex items-center justify-center leading-none transition-colors ${
+                          vEdges[r][c] === 0 && !isAiTurn && !winner
+                            ? "cursor-pointer text-[#475569] hover:text-[#38bdf8]"
+                            : "cursor-default"
+                        }`}
+                        style={{
+                          color:
+                            vEdges[r][c] === 1
+                              ? "#38bdf8"
+                              : vEdges[r][c] === 2
+                                ? "#fb923c"
+                                : undefined,
+                        }}
+                      >
+                        {vEdges[r][c] ? (
+                          <pre className="text-[11px] leading-[1.05] font-bold">{"┃\n┃\n┃"}</pre>
+                        ) : (
+                          <pre className="text-[10px] leading-[1.05] opacity-65">{"┆\n┆\n┆"}</pre>
+                        )}
+                      </button>
+                      {c < BOXES && (
+                        <div
+                          className="w-14 sm:w-16 h-14 sm:h-16 flex items-center justify-center text-xs font-bold transition-colors"
+                          style={{
+                            backgroundColor:
+                              boxes[r][c] === 1
+                                ? "rgba(56,189,248,0.16)"
+                                : boxes[r][c] === 2
+                                  ? "rgba(251,146,60,0.16)"
+                                  : "transparent",
+                            color: boxes[r][c] === 1 ? "#38bdf8" : "#fb923c",
+                          }}
+                        >
+                          {boxes[r][c] === 1 ? "P1" : boxes[r][c] === 2 ? (config.opponent === "friend" ? "P2" : "AI") : ""}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

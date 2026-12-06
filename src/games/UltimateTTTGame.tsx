@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
+import { humanThinkMs } from "@/lib/ai/timing";
+import { emitAsciiFx } from "@/lib/ascii/fx";
 import { sfx } from "@/lib/sound/sfx";
 
 type Mark = 0 | 1 | 2;
@@ -63,6 +65,7 @@ export function UltimateTTTGame({
       if (miniRes !== 0) {
         nextMacro[bIdx] = miniRes;
         sfx.capture();
+        emitAsciiFx("capture");
       } else {
         sfx.click();
       }
@@ -76,6 +79,7 @@ export function UltimateTTTGame({
       setLastCell([bIdx, cIdx]);
       if (metaWin !== 0) {
         setWinner(metaWin);
+        emitAsciiFx("win");
         if (metaWin === 1 || (config.opponent === "friend" && metaWin === 2)) sfx.win();
         else if (metaWin === 2) sfx.lose();
         return;
@@ -122,8 +126,8 @@ export function UltimateTTTGame({
         }
       }
       playCell(chosen[0], chosen[1]);
-      getOpponentComment(config, "Ultimate Tic-Tac-Toe", `Sent you to board #${chosen[1] + 1}.`).then(onCommentary);
-    }, 340);
+      getOpponentComment(config, "Ultimate Tic-Tac-Toe", `Sent you to board #${chosen[1] + 1}.`, "move").then(onCommentary);
+    }, humanThinkMs(config.difficulty, "normal"));
 
     return () => clearTimeout(timer);
   }, [isAiTurn, boards, macro, activeBoard, config, playCell, onCommentary]);

@@ -77,7 +77,7 @@ export function LegalModal({ tab, onChangeTab, onClose }: LegalModalProps) {
         <div className="p-5 overflow-y-auto space-y-4 text-xs leading-relaxed text-[#cbd5e1]">
           {tab === "privacy" ? (
             <>
-              <h2 className="text-sm font-bold text-[#f5c451]">INKWELL // PRIVACY POLICY</h2>
+              <h2 className="text-sm font-bold text-[#f5c451]">INKWELL — PRIVACY POLICY</h2>
               <p>
                 Effective Date: December 2026. INKWELL runs 100% locally on your device. No
                 telemetry, analytics trackers, advertising cookies, or external cloud accounts are
@@ -106,7 +106,7 @@ export function LegalModal({ tab, onChangeTab, onClose }: LegalModalProps) {
           ) : (
             <>
               <h2 className="text-sm font-bold text-[#f5c451]">
-                INKWELL // TERMS, CONDITIONS &amp; COPYRIGHT
+                INKWELL — TERMS, CONDITIONS &amp; COPYRIGHT
               </h2>
               <p>
                 By launching and playing INKWELL, you agree to the following local software terms:

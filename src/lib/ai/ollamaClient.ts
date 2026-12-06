@@ -5,6 +5,142 @@ export interface OllamaStatus {
   models: string[];
 }
 
+export type DialogueMood =
+  | "move"
+  | "capture"
+  | "big_play"
+  | "setback"
+  | "win"
+  | "lose"
+  | "draw";
+
+const RECENT_LINES: string[] = [];
+
+function pickFresh(pool: string[]): string {
+  const candidates = pool.filter((line) => !RECENT_LINES.includes(line));
+  const source = candidates.length > 0 ? candidates : pool;
+  const chosen = source[Math.floor(Math.random() * source.length)];
+  RECENT_LINES.push(chosen);
+  if (RECENT_LINES.length > 14) RECENT_LINES.shift();
+  return chosen;
+}
+
+const MOOD_POOLS: Record<DialogueMood, string[]> = {
+  move: [
+    "Alright, let's see how you answer this.",
+    "Took me a second to spot that — your turn.",
+    "Hmm. Okay, I'll go here.",
+    "Not bad. Let's keep it moving.",
+    "Wait, let me double-check that lane... yeah, this one.",
+    "Putting a little pressure on you now.",
+    "Interesting choice earlier. Here's mine.",
+    "Playing it steady for a moment.",
+    "You're making me actually think here.",
+    "Let's test this side of the board.",
+  ],
+  capture: [
+    "Ooh, couldn't pass that up.",
+    "I'll take that, thank you.",
+    "Caught that one! Your move.",
+    "Clean hit — sorry not sorry.",
+    "Saw that opening a turn ago.",
+    "And that piece is mine.",
+    "Nice trade? Let's find out.",
+  ],
+  big_play: [
+    "Whoa, did you see that setup coming?",
+    "Okay, that felt huge. Back to you.",
+    "Boom! That changes the whole board.",
+    "Finally lined that one up!",
+    "Oh man, things just got real.",
+    "Hold on — I might actually pull ahead here.",
+  ],
+  setback: [
+    "Ugh, walked right into that one.",
+    "Okay okay, good move. Give me a second.",
+    "Ouch. That actually hurt.",
+    "Wait, how did I miss that?!",
+    "Alright, you got me there. Recovering...",
+    "That was sneaky. Respect.",
+  ],
+  win: [
+    "GG! That was a seriously good match.",
+    "Yes! Barely pulled that off — rematch?",
+    "Check and done. Wanna run it back?",
+    "Okay, I'm hyped. Best two out of three?",
+    "Clean finish. You had me sweating earlier though.",
+  ],
+  lose: [
+    "GG — you completely outplayed me there.",
+    "Fair play, I didn't see the counter in time.",
+    "Alright, you win this round. Rematch right now.",
+    "Okay, that was clean. I'm taking notes.",
+    "You got me! Let's go again.",
+  ],
+  draw: [
+    "Dead even! Nobody gave an inch.",
+    "A tie? No way — we have to settle this.",
+    "Stalemate. Neither of us blinked.",
+  ],
+};
+
+const GAME_FLAVOR: Record<string, Partial<Record<DialogueMood, string[]>>> = {
+  Chess: {
+    move: [
+      "Developing slow and steady. Your move.",
+      "Keeping the king safe for now.",
+      "Watch that diagonal — just saying.",
+      "Okay, central tension is rising.",
+    ],
+    capture: [
+      "Snagged that material. Your counter?",
+      "One fewer defender on your side.",
+    ],
+  },
+  Battleship: {
+    move: [
+      "Sending a shot into the dark...",
+      "Trying a fresh sector this time.",
+      "Waters are quiet... too quiet.",
+    ],
+    capture: [
+      "Direct hit! Wait, which ship is that?",
+      "Splash turned into smoke — I'm locking onto that line!",
+    ],
+  },
+  "Liar's Dice": {
+    move: [
+      "Looking right at my dice... yeah, I'm raising.",
+      "Relax, I definitely have those.",
+      "Your turn — trust me or call it.",
+    ],
+    big_play: [
+      "Called it! Knew you were bluffing!",
+      "Look at those 1s saving the whole bid.",
+    ],
+  },
+  "Snakes & Ladders": {
+    big_play: [
+      "Ladder! See you at the top!",
+      "Haha, straight up the board!",
+    ],
+    setback: [
+      "Noooo, not that snake right near the end!",
+      "Sliding all the way back down... brutal.",
+    ],
+  },
+  "Arena Duel": {
+    capture: [
+      "Clean hit! How's your HP holding up?",
+      "Right through the guard!",
+    ],
+    big_play: [
+      "Full Overdrive! Take that!",
+      "Heavy cleave landed square!",
+    ],
+  },
+};
+
 export async function fetchOllamaStatus(): Promise<OllamaStatus> {
   try {
     const res = await fetch("/api/ollama", { cache: "no-store" });
@@ -34,36 +170,27 @@ export async function askOllama(
   }
 }
 
-const GAME_QUIPS: Record<string, string[]> = {
-  Chess: ["Your move.", "Holding the center.", "Watch the back rank.", "Tempo stays mine."],
-  Battleship: ["Sonar sweep complete.", "Holding formation.", "Coordinates locked.", "Waters are quiet."],
-  "Connect 4": ["Column secured.", "Watch the stack.", "Your drop.", "Pressure building."],
-  "Ultimate Tic-Tac-Toe": ["Board routed.", "Think two quadrants ahead.", "Your turn on the grid."],
-  "Liar's Dice": ["Keep a straight face.", "Count the cups.", "Raise or call.", "Dice don't lie—players do."],
-  Reversi: ["Corners decide this.", "Flipping the edge.", "Your move."],
-  Checkers: ["Watch the jump lane.", "Advancing toward king row.", "Your move."],
-  Mancala: ["Seeds distributed.", "Counting the store.", "Your side next."],
-  "Arena Duel": ["Stance reset.", "Watch your guard.", "Ready for the next exchange."],
-};
-
-const DEFAULT_QUIPS = ["Your move.", "Ready when you are.", "Next turn."];
-
 export async function getOpponentComment(
   config: MatchConfig,
   gameName: string,
   context: string,
+  mood: DialogueMood = "move",
 ): Promise<string> {
   if (config.opponent === "friend") {
-    return `PASS & PLAY // ${context}`;
+    return `PASS & PLAY · ${context}`;
   }
   if (config.opponent === "ollama" && config.ollamaModel) {
     const reply = await askOllama(
       config.ollamaModel,
-      `You are ${config.ollamaModel}, an arcade rival playing ${gameName} on ${config.difficulty} difficulty. Reply in ONE crisp sentence (max 14 words).`,
-      context,
+      `You are playing ${gameName} against a friend on ${config.difficulty} difficulty. Speak like a casual, sharp human gamer reacting naturally in the moment (1 short sentence, max 16 words, never repeat yourself, no robotic jargon).`,
+      `Event (${mood}): ${context}`,
     );
     if (reply) return reply;
   }
-  const pool = GAME_QUIPS[gameName] ?? DEFAULT_QUIPS;
-  return pool[Math.floor(Math.random() * pool.length)];
+
+  const flavor = GAME_FLAVOR[gameName]?.[mood];
+  if (flavor && Math.random() < 0.55) {
+    return pickFresh(flavor);
+  }
+  return pickFresh(MOOD_POOLS[mood]);
 }
