@@ -14,6 +14,7 @@ interface CardTableDeskProps {
   playerTurn: boolean;
   tableTag?: string;
   callout?: { id: number; text: string; color: string } | null;
+  deskFx?: "bust" | "win" | "deal" | null;
   centerContent: ReactNode;
   controls?: ReactNode;
   handContent: ReactNode;
@@ -35,6 +36,7 @@ export function CardTableDesk({
   playerTurn,
   tableTag,
   callout,
+  deskFx,
   centerContent,
   controls,
   handContent,
@@ -109,8 +111,18 @@ export function CardTableDesk({
 
       {/* Center Felt Desk */}
       <div
-        className="relative w-full border px-3 sm:px-8 py-4 sm:py-6 flex flex-col items-center gap-3.5 bg-[#09120e]"
-        style={{ borderColor: `${accentColor}55` }}
+        className={`relative w-full border px-3 sm:px-8 pt-4 pb-5 sm:pt-6 sm:pb-6 flex flex-col items-center gap-3.5 bg-[#09120e] transition-colors ${
+          deskFx === "bust" ? "animate-stage-shake" : ""
+        }`}
+        style={{
+          borderColor: deskFx === "bust" ? "#f43f5e" : deskFx === "win" ? "#4ade80" : `${accentColor}55`,
+          boxShadow:
+            deskFx === "win"
+              ? "0 0 24px -6px rgba(74, 222, 128, 0.45)"
+              : deskFx === "bust"
+                ? "0 0 24px -6px rgba(244, 63, 94, 0.45)"
+                : undefined,
+        }}
       >
         <div className="w-full flex flex-wrap items-center justify-between gap-2 text-[10px] tracking-[0.16em] text-[#8e95aa] border-b border-white/10 pb-2 tabular-nums">
           <span>DESK · FELT SURFACE</span>
@@ -120,7 +132,7 @@ export function CardTableDesk({
         {callout && (
           <div
             key={callout.id}
-            className="animate-float-callout px-3 py-1 border text-xs font-bold tracking-widest bg-[#07080c] text-center max-w-full break-words"
+            className="pointer-events-none absolute top-9 left-1/2 -translate-x-1/2 z-20 animate-float-callout px-3 py-1 border text-xs font-bold tracking-widest bg-[#07080c] text-center whitespace-nowrap max-w-[92%] truncate"
             style={{ borderColor: callout.color, color: callout.color }}
           >
             {callout.text}

@@ -9,8 +9,12 @@ import {
   INK_SCALE,
   INK_SHIMMER,
   hash2,
+  pickRandomBurstShape,
+  pickRandomFxPalette,
   type RGB,
 } from "@/lib/ascii/cellEngine";
+import type { AsciiFxPayload } from "@/lib/ascii/fx";
+import { getPrefsSnapshot, resolveReducedMotion } from "@/lib/games/stats";
 
 interface AmbientWalker {
   x: number;
@@ -119,9 +123,7 @@ export function AmbientAsciiField({
     if (!ctx) return;
 
     const field = new AsciiCanvasField();
-    const reduceMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduceMotion = resolveReducedMotion();
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -171,9 +173,11 @@ export function AmbientAsciiField({
       if (paused) return;
       const c = Math.floor(e.clientX / field.cellW);
       const r = Math.floor(e.clientY / field.cellH);
-      const rgb: RGB = Math.random() < 0.5 ? palette.rgbPrimary : palette.rgbSecondary;
-      field.spawnBurst(c, r, rgb, 10, "*+#·");
-      waves.push({ col: c, row: r, life: 0, maxLife: 0.9, rgb });
+      const isPrismatic = getPrefsSnapshot().fxColorMode === "prismatic";
+      const colors = pickRandomFxPalette(palette.rgbPrimary, palette.rgbSecondary, isPrismatic);
+      const shape = isPrismatic ? pickRandomBurstShape() : "supernova-ring";
+      field.spawnFxBurst(c, r, { colors, shape, count: 16 });
+      waves.push({ col: c, row: r, life: 0, maxLife: 0.9, rgb: colors[0] });
       if (waves.length > 5) waves.shift();
     };
 
@@ -389,29 +393,81 @@ export function AmbientAsciiField({
     };
 
     const onFx = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ kind?: string; color?: RGB }>).detail;
+      const detail = (ev as CustomEvent<AsciiFxPayload>).detail;
       const kind = detail?.kind ?? "capture";
+      const isPrismatic = getPrefsSnapshot().fxColorMode === "prismatic";
+      const colors =
+        detail?.colors ??
+        pickRandomFxPalette(
+          detail?.color ?? palette.rgbPrimary,
+          palette.rgbSecondary,
+          isPrismatic,
+        );
+
       if (kind === "win") {
         for (let i = 0; i < 4; i++) {
-          const cx = field.cols * (0.2 + i * 0.2);
-          const cy = field.rows * (0.25 + (i % 2) * 0.2);
-          field.spawnBurst(cx, cy, i % 2 === 0 ? palette.rgbPrimary : palette.rgbSecondary, 20, "*+#◈★", 7);
+          const cx = field.cols * (0.18 + i * 0.21);
+          const cy = field.rows * (0.24 + (i % 2) * 0.22);
+          field.spawnFxBurst(cx, cy, {
+            colors,
+            shape: i % 2 === 0 ? "diagonal-confetti" : "fountain-embers",
+            count: 24,
+          });
         }
         waves.push({
           col: field.cols * 0.5,
           row: field.rows * 0.45,
           life: 0,
           maxLife: 1.0,
-          rgb: palette.rgbSecondary,
+          rgb: colors[0],
         });
-      } else if (kind === "lose") {
-        field.spawnBurst(field.cols * 0.5, field.rows * 0.35, [248, 113, 113], 16, "×·.", 11);
+      } else if (kind === "lose" || kind === "bust") {
+        field.spawnFxBurst(field.cols * 0.5, field.rows * 0.32, {
+          colors: [[248, 113, 113], [251, 146, 60], ...colors],
+          shape: kind === "bust" ? "supernova-ring" : "glyph-rain",
+          count: 22,
+        });
+      } else if (kind === "stage") {
+        field.spawnFxBurst(field.cols * 0.5, field.rows * 0.45, {
+          colors,
+          shape: "shockwave-grid",
+          count: 24,
+        });
+        waves.push({
+          col: field.cols * 0.5,
+          row: field.rows * 0.45,
+          life: 0,
+          maxLife: 0.85,
+          rgb: colors[0],
+        });
+      } else if (kind === "powerup" || kind === "combo") {
+        field.spawnFxBurst(field.cols * 0.5, field.rows * 0.48, {
+          colors,
+          shape: kind === "powerup" ? "vortex-spiral" : "fountain-embers",
+          count: 22,
+        });
       } else if (kind === "draw") {
-        field.spawnBurst(field.cols * 0.5, field.rows * 0.5, palette.rgbPrimary, 14, "=+-·");
-      } else if (kind === "explosion") {
-        field.spawnBurst(field.cols * 0.5, field.rows * 0.45, detail?.color ?? palette.rgbSecondary, 22, "*☼+#@", 5);
+        field.spawnFxBurst(field.cols * 0.5, field.rows * 0.5, {
+          colors: [palette.rgbPrimary, palette.rgbSecondary],
+          shape: "shockwave-grid",
+          count: 16,
+        });
+      } else if (kind === "explosion" || kind === "damage") {
+        field.spawnFxBurst(field.cols * 0.5, field.rows * 0.45, {
+          colors: detail?.color ? [detail.color, [251, 146, 60], [248, 113, 113]] : colors,
+          shape: "supernova-ring",
+          count: 26,
+        });
       } else {
-        field.spawnBurst(field.cols * (0.3 + Math.random() * 0.4), field.rows * 0.45, detail?.color ?? palette.rgbPrimary, 14, "*+·");
+        field.spawnFxBurst(
+          field.cols * (0.28 + Math.random() * 0.44),
+          field.rows * 0.45,
+          {
+            colors,
+            shape: detail?.shape ?? (isPrismatic ? pickRandomBurstShape() : "supernova-ring"),
+            count: 16,
+          },
+        );
       }
 
       if (paused) {

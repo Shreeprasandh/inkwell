@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameComponentProps } from "@/lib/ai/types";
-import { emitAsciiFx } from "@/lib/ascii/fx";
+import { emitAsciiFx, emitHudState } from "@/lib/ascii/fx";
 import { getMatchRng } from "@/lib/games/rng";
 import { useCanvasStage } from "@/lib/ascii/useCanvasStage";
 import { ArcadeStage } from "@/components/ArcadeStage";
@@ -54,6 +54,7 @@ interface StarfighterSim {
   wave: number;
   dir: number;
   invulnUntil: number;
+  shakeUntil: number;
   rapidUntil: number;
   tripleUntil: number;
   lastShot: number;
@@ -110,6 +111,7 @@ function createSim(rng: () => number): StarfighterSim {
     wave: 1,
     dir: 1,
     invulnUntil: 0,
+    shakeUntil: 0,
     rapidUntil: 0,
     tripleUntil: 0,
     lastShot: -1,
@@ -218,9 +220,10 @@ function stepAndRenderStarfighter(
       s.lives--;
       s.bullets.length = 0;
       s.invulnUntil = simTime + 1.2;
+      s.shakeUntil = simTime + 0.36;
       sfx.explosion();
       burst(s.shipX, H - 28, "#fb923c", 22);
-      emitAsciiFx("explosion");
+      emitAsciiFx("damage", { label: "SECTOR BREACH!", shake: true });
       if (s.lives <= 0) {
         deps.onGameOver(s);
         return;
@@ -299,9 +302,10 @@ function stepAndRenderStarfighter(
         s.bullets.splice(i, 1);
         s.lives--;
         s.invulnUntil = simTime + 1.2;
+        s.shakeUntil = simTime + 0.34;
         sfx.explosion();
         burst(s.shipX, H - 28, "#fb923c", 20);
-        emitAsciiFx("explosion");
+        emitAsciiFx("damage", { label: "HULL HIT!", shake: true });
         deps.onSyncHud(s);
         if (s.lives <= 0) {
           deps.onGameOver(s);
@@ -316,8 +320,10 @@ function stepAndRenderStarfighter(
       if (Math.abs(p.x - s.shipX) < 20 && Math.abs(p.y - (H - 28)) < 16) {
         if (p.kind === "R") s.rapidUntil = simTime + 7;
         else s.tripleUntil = simTime + 7;
-        sfx.capture();
-        deps.onCommentary(`Power-up: ${p.kind === "R" ? "RAPID LASER" : "TRIPLE SPREAD"}!`);
+        const pLabel = p.kind === "R" ? "RAPID LASER" : "TRIPLE SPREAD";
+        sfx.powerup();
+        emitAsciiFx("powerup", { label: pLabel });
+        deps.onCommentary(`Power-up: ${pLabel}!`);
         s.powerUps.splice(i, 1);
       } else if (p.y > H + 10) {
         s.powerUps.splice(i, 1);
@@ -339,11 +345,25 @@ function stepAndRenderStarfighter(
         deps.onCommentary(`Wave ${s.wave - 1} cleared! Entering Wave ${s.wave}.`);
       }
       s.aliens = spawnWave(s.wave);
-      s.waveBannerUntil = simTime + 1.6;
-      sfx.win();
-      emitAsciiFx("capture");
+      s.waveBannerUntil = simTime + 1.8;
+      sfx.levelUp();
+      emitAsciiFx("stage", { label: s.wave % 3 === 0 ? `BOSS WAVE ${s.wave}!` : `WAVE ${s.wave}` });
       deps.onSyncHud(s);
     }
+
+    const rRem = Math.max(0, s.rapidUntil - simTime);
+    const tRem = Math.max(0, s.tripleUntil - simTime);
+    const activeBuff = rRem > 0
+      ? { label: "RAPID LASER", remainingSec: rRem, totalSec: 7, urgent: rRem < 2 }
+      : tRem > 0
+        ? { label: "TRIPLE SHOT", remainingSec: tRem, totalSec: 7, urgent: tRem < 2 }
+        : null;
+    const isBossWave = s.wave % 3 === 0;
+    emitHudState({
+      intensity: Math.min(1, 0.48 + (isBossWave ? 0.28 : 0) + (s.lives === 1 ? 0.25 : 0)),
+      buff: activeBuff,
+      urgent: s.lives === 1 || isBossWave || Boolean(activeBuff?.urgent),
+    });
 
     for (let i = s.sparks.length - 1; i >= 0; i--) {
       s.sparks[i].x += s.sparks[i].vx * dt;
@@ -394,9 +414,16 @@ function stepAndRenderStarfighter(
 
   const blinkHide = simTime < s.invulnUntil && Math.floor(simTime * 12) % 2 === 0;
   if (!blinkHide) {
-    ctx.fillStyle = simTime < s.invulnUntil ? "#fde047" : "#22d3ee";
-    ctx.fillText("/^\\", s.shipX, H - 34);
-    ctx.fillText("<A>", s.shipX, H - 20);
+    ctx.save();
+    if (simTime < s.shakeUntil) {
+      ctx.translate((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 5);
+    }
+    const triple = simTime < s.tripleUntil;
+    const rapid = simTime < s.rapidUntil;
+    ctx.fillStyle = simTime < s.invulnUntil ? "#fde047" : triple ? "#f472b6" : rapid ? "#fde047" : "#22d3ee";
+    ctx.fillText(triple ? "/^\\" : "/^\\", s.shipX, H - 34);
+    ctx.fillText(triple ? "<<A>>" : rapid ? "{A}" : "<A>", s.shipX, H - 20);
+    ctx.restore();
   }
 
   for (const sp of s.sparks) {
@@ -405,7 +432,8 @@ function stepAndRenderStarfighter(
   }
 
   if (simTime < s.waveBannerUntil) {
-    ctx.fillStyle = "#facc15";
+    const boss = s.wave % 3 === 0;
+    ctx.fillStyle = boss && Math.floor(simTime * 10) % 2 === 0 ? "#fb7185" : "#facc15";
     ctx.fillText(`══ ${s.waveBanner} ══`, W / 2, H / 2 - 20);
   }
 }

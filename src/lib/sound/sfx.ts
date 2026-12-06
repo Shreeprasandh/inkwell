@@ -1,148 +1,300 @@
-/**
- * Zero-asset Web Audio API 8-bit retro synthesizer for Inkwell.
- * Includes dynamics compression to prevent rapid multi-voice clipping and persistent mute state.
- */
+"use client";
+
+import { getPrefsSnapshot, setSfxPref } from "@/lib/games/stats";
+import { audioBus } from "@/lib/sound/audioBus";
+
+interface VoiceOptions {
+  freq: number;
+  dur: number;
+  type?: OscillatorType;
+  gain?: number;
+  slideTo?: number;
+  offset?: number;
+  centsJitter?: number;
+  pan?: number;
+}
+
+interface NoiseOptions {
+  dur: number;
+  filterFreq: number;
+  filterType?: BiquadFilterType;
+  q?: number;
+  gain?: number;
+  offset?: number;
+  pan?: number;
+}
+
+// Round-robin scales to ensure UI & event cues stay harmonic and never sound identical twice
+const CLICK_SCALE = [480, 520, 560, 510, 588] as const;
+const CARD_SLAP_FREQS = [215, 240, 198, 258] as const;
+const COIN_PAIRS: readonly [number, number][] = [
+  [987.77, 1318.51],
+  [1046.5, 1396.91],
+  [1174.66, 1567.98],
+];
+const CAPTURE_VARIANTS: readonly [number, number][] = [
+  [240, 520],
+  [275, 588],
+  [220, 494],
+];
+
 class RetroSfx {
-  private ctx: AudioContext | null = null;
-  private outNode: AudioNode | null = null;
-  muted = false;
+  private lastIndices: Record<string, number> = {};
+
+  get muted(): boolean {
+    return getPrefsSnapshot().sfxMuted;
+  }
+
+  set muted(val: boolean) {
+    setSfxPref(val);
+    audioBus.syncGains();
+  }
 
   syncMutedFromStorage() {
-    if (typeof window === "undefined") return;
-    try {
-      const raw = window.localStorage.getItem("inkwell.prefs.v1");
-      if (raw) {
-        const parsed = JSON.parse(raw) as { sfxMuted?: boolean };
-        if (typeof parsed.sfxMuted === "boolean") this.muted = parsed.sfxMuted;
-      }
-    } catch {
-      // Ignore storage access errors
-    }
+    audioBus.syncGains();
   }
 
-  private ensure(): AudioContext | null {
-    if (this.muted || typeof window === "undefined") return null;
-    try {
-      if (!this.ctx) {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (!AudioCtx) return null;
-        this.ctx = new AudioCtx();
-        const compressor = this.ctx.createDynamicsCompressor();
-        compressor.threshold.value = -14;
-        compressor.ratio.value = 6;
-        compressor.connect(this.ctx.destination);
-        this.outNode = compressor;
-      }
-      if (this.ctx.state === "suspended") {
-        this.ctx.resume().catch(() => {});
-      }
-      return this.ctx;
-    } catch {
-      return null;
-    }
+  private nextRoundRobin(key: string, length: number): number {
+    if (length <= 1) return 0;
+    const prev = this.lastIndices[key] ?? -1;
+    let pick = Math.floor(Math.random() * length);
+    if (pick === prev) pick = (prev + 1) % length;
+    this.lastIndices[key] = pick;
+    return pick;
   }
 
-  private tone(freq: number, dur: number, type: OscillatorType = "square", gainVal = 0.06, slideTo?: number) {
-    const ctx = this.ensure();
-    if (!ctx || !this.outNode) return;
+  private playVoice(opts: VoiceOptions) {
+    const prefs = getPrefsSnapshot();
+    if (prefs.sfxMuted || prefs.masterVolume * prefs.sfxVolume <= 0.005) return;
+    const nodes = audioBus.ensureNodes();
+    if (!nodes) return;
+
+    const { ctx, sfxGain } = nodes;
+    const startAt = ctx.currentTime + (opts.offset ?? 0);
+    const dur = Math.max(0.018, opts.dur * (0.94 + Math.random() * 0.12));
+    const gainPeak = opts.gain ?? 0.06;
+
     try {
-      const now = ctx.currentTime;
       const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, now);
-      if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), now + dur);
-      gain.gain.setValueAtTime(gainVal, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-      osc.connect(gain);
-      gain.connect(this.outNode);
-      osc.start(now);
-      osc.stop(now + dur);
+      const env = ctx.createGain();
+      osc.type = opts.type ?? "triangle";
+      osc.frequency.setValueAtTime(opts.freq, startAt);
+
+      const jitterCents = opts.centsJitter ?? 24;
+      if (jitterCents > 0) {
+        osc.detune.setValueAtTime((Math.random() * 2 - 1) * jitterCents, startAt);
+      }
+
+      if (opts.slideTo) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(30, opts.slideTo), startAt + dur);
+      }
+
+      env.gain.setValueAtTime(0.0001, startAt);
+      env.gain.linearRampToValueAtTime(gainPeak, startAt + Math.min(0.008, dur * 0.25));
+      env.gain.exponentialRampToValueAtTime(0.0008, startAt + dur);
+
+      osc.connect(env);
+      if (typeof ctx.createStereoPanner === "function") {
+        const panner = ctx.createStereoPanner();
+        panner.pan.setValueAtTime(opts.pan ?? (Math.random() * 2 - 1) * 0.16, startAt);
+        env.connect(panner);
+        panner.connect(sfxGain);
+      } else {
+        env.connect(sfxGain);
+      }
+
+      osc.start(startAt);
+      osc.stop(startAt + dur + 0.015);
     } catch {
       // Safe fallback in restricted audio environments
     }
   }
 
+  private playNoise(opts: NoiseOptions) {
+    const prefs = getPrefsSnapshot();
+    if (prefs.sfxMuted || prefs.masterVolume * prefs.sfxVolume <= 0.005) return;
+    const nodes = audioBus.ensureNodes();
+    if (!nodes) return;
+
+    const { ctx, sfxGain, noiseBuffer } = nodes;
+    const startAt = ctx.currentTime + (opts.offset ?? 0);
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = opts.filterType ?? "bandpass";
+      filter.frequency.setValueAtTime(opts.filterFreq * (0.9 + Math.random() * 0.2), startAt);
+      filter.Q.setValueAtTime(opts.q ?? 1.4, startAt);
+
+      const env = ctx.createGain();
+      const peak = opts.gain ?? 0.05;
+      env.gain.setValueAtTime(0.0001, startAt);
+      env.gain.linearRampToValueAtTime(peak, startAt + 0.004);
+      env.gain.exponentialRampToValueAtTime(0.0008, startAt + opts.dur);
+
+      src.connect(filter);
+      filter.connect(env);
+      if (typeof ctx.createStereoPanner === "function" && opts.pan !== undefined) {
+        const panner = ctx.createStereoPanner();
+        panner.pan.setValueAtTime(opts.pan, startAt);
+        env.connect(panner);
+        panner.connect(sfxGain);
+      } else {
+        env.connect(sfxGain);
+      }
+
+      src.start(startAt);
+      src.stop(startAt + opts.dur + 0.015);
+    } catch {
+      // Ignore audio errors cleanly
+    }
+  }
+
   click() {
-    this.tone(520, 0.045, "triangle", 0.05, 320);
+    const base = CLICK_SCALE[this.nextRoundRobin("click", CLICK_SCALE.length)];
+    this.playVoice({ freq: base, dur: 0.044, type: "triangle", gain: 0.05, slideTo: base * 0.62, centsJitter: 30 });
   }
 
   drop() {
-    this.tone(360, 0.09, "sine", 0.07, 150);
+    const base = 330 + Math.random() * 65;
+    this.playVoice({ freq: base, dur: 0.09, type: "sine", gain: 0.072, slideTo: base * 0.42, centsJitter: 20 });
+    this.playNoise({ dur: 0.04, filterFreq: 900, filterType: "lowpass", gain: 0.028 });
   }
 
   jump() {
-    this.tone(240, 0.13, "square", 0.055, 620);
+    const base = 225 + Math.random() * 35;
+    this.playVoice({ freq: base, dur: 0.135, type: "square", gain: 0.05, slideTo: base * 2.55, centsJitter: 26 });
   }
 
   coin() {
-    this.tone(987.77, 0.06, "square", 0.05);
-    setTimeout(() => this.tone(1318.51, 0.16, "square", 0.05), 55);
+    const [f1, f2] = COIN_PAIRS[this.nextRoundRobin("coin", COIN_PAIRS.length)];
+    this.playVoice({ freq: f1, dur: 0.058, type: "square", gain: 0.046, centsJitter: 12 });
+    this.playVoice({ freq: f2, dur: 0.16, type: "triangle", gain: 0.06, offset: 0.052, centsJitter: 12 });
   }
 
   clear() {
-    [523.25, 659.25, 783.99].forEach((n, idx) => {
-      setTimeout(() => this.tone(n, 0.11, "triangle", 0.06), idx * 70);
+    const chords = [
+      [523.25, 659.25, 783.99],
+      [587.33, 739.99, 880],
+      [440, 554.37, 659.25],
+    ];
+    const pick = chords[this.nextRoundRobin("clear", chords.length)];
+    pick.forEach((n, idx) => {
+      this.playVoice({ freq: n, dur: 0.12, type: "triangle", gain: 0.06, offset: idx * 0.064, centsJitter: 10 });
     });
   }
 
   error() {
-    this.tone(150, 0.09, "sawtooth", 0.06, 95);
-    setTimeout(() => this.tone(115, 0.12, "sawtooth", 0.06, 75), 75);
+    this.playVoice({ freq: 155, dur: 0.088, type: "sawtooth", gain: 0.055, slideTo: 92, centsJitter: 24 });
+    this.playVoice({ freq: 118, dur: 0.12, type: "sawtooth", gain: 0.055, slideTo: 72, offset: 0.07, centsJitter: 24 });
   }
 
   capture() {
-    this.tone(240, 0.08, "sawtooth", 0.06, 520);
+    const [f1, f2] = CAPTURE_VARIANTS[this.nextRoundRobin("capture", CAPTURE_VARIANTS.length)];
+    this.playVoice({ freq: f1, dur: 0.082, type: "sawtooth", gain: 0.055, slideTo: f2, centsJitter: 25 });
+    this.playNoise({ dur: 0.05, filterFreq: 1800, filterType: "bandpass", gain: 0.032 });
   }
 
   sonar() {
-    this.tone(880, 0.24, "sine", 0.05, 860);
+    this.playVoice({ freq: 880, dur: 0.25, type: "sine", gain: 0.052, slideTo: 855, centsJitter: 16 });
+    this.playVoice({ freq: 1320, dur: 0.2, type: "sine", gain: 0.02, offset: 0.09, centsJitter: 18 });
   }
 
   explosion() {
-    this.tone(130, 0.28, "sawtooth", 0.09, 38);
+    this.playVoice({ freq: 128, dur: 0.28, type: "sawtooth", gain: 0.085, slideTo: 36, centsJitter: 45 });
+    this.playNoise({ dur: 0.3, filterFreq: 420, filterType: "lowpass", q: 0.9, gain: 0.095 });
   }
 
   dice() {
-    this.tone(640, 0.03, "square", 0.04, 420);
-    setTimeout(() => this.tone(760, 0.03, "square", 0.04, 510), 45);
-    setTimeout(() => this.tone(580, 0.04, "square", 0.04, 390), 90);
+    this.playNoise({ dur: 0.04, filterFreq: 1950, gain: 0.045, offset: 0, pan: -0.2 });
+    this.playNoise({ dur: 0.04, filterFreq: 2300, gain: 0.04, offset: 0.045, pan: 0.2 });
+    this.playNoise({ dur: 0.05, filterFreq: 1700, gain: 0.045, offset: 0.095, pan: 0 });
+    this.playVoice({ freq: 590 + Math.random() * 140, dur: 0.03, type: "square", gain: 0.028, slideTo: 380 });
   }
 
   dieTick(step = 0) {
-    this.tone(420 + (step % 4) * 55, 0.025, "triangle", 0.03, 280);
+    const freqs = [392, 440, 493.88, 554.37, 622.25, 466.16];
+    const base = freqs[step % freqs.length];
+    this.playVoice({ freq: base, dur: 0.024, type: "triangle", gain: 0.03, slideTo: base * 0.65, centsJitter: 36 });
+    this.playNoise({ dur: 0.018, filterFreq: 2200, gain: 0.022 });
   }
 
   dieLand() {
-    this.tone(280, 0.06, "sine", 0.07, 140);
-    setTimeout(() => this.tone(620, 0.05, "triangle", 0.04), 35);
+    this.playVoice({ freq: 270, dur: 0.06, type: "sine", gain: 0.072, slideTo: 132, centsJitter: 20 });
+    this.playVoice({ freq: 620, dur: 0.055, type: "triangle", gain: 0.04, offset: 0.032, centsJitter: 18 });
+    this.playNoise({ dur: 0.045, filterFreq: 1100, filterType: "lowpass", gain: 0.038 });
+  }
+
+  diceSix() {
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+      this.playVoice({ freq, dur: 0.13, type: "triangle", gain: 0.06, offset: i * 0.055, centsJitter: 10 });
+    });
   }
 
   cardSlap() {
-    this.tone(240, 0.055, "triangle", 0.07, 110);
+    const base = CARD_SLAP_FREQS[this.nextRoundRobin("cardSlap", CARD_SLAP_FREQS.length)];
+    this.playVoice({ freq: base, dur: 0.055, type: "triangle", gain: 0.068, slideTo: base * 0.45, centsJitter: 28 });
+    this.playNoise({ dur: 0.048, filterFreq: 2400, filterType: "bandpass", gain: 0.048 });
   }
 
   cardFlip() {
-    this.tone(480, 0.035, "sine", 0.045, 720);
+    this.playVoice({ freq: 470, dur: 0.038, type: "sine", gain: 0.042, slideTo: 730, centsJitter: 32 });
+    this.playNoise({ dur: 0.026, filterFreq: 3200, filterType: "highpass", gain: 0.024 });
   }
 
   slash() {
-    this.tone(740, 0.11, "sawtooth", 0.07, 160);
+    this.playVoice({ freq: 720, dur: 0.11, type: "sawtooth", gain: 0.06, slideTo: 155, centsJitter: 30 });
+    this.playNoise({ dur: 0.09, filterFreq: 2800, filterType: "bandpass", q: 1.8, gain: 0.055 });
+  }
+
+  combo(tier = 1) {
+    const semitones = Math.min(12, Math.max(0, tier - 1)) * 2;
+    const freq = 440 * Math.pow(2, semitones / 12);
+    this.playVoice({ freq, dur: 0.09, type: "triangle", gain: 0.058, slideTo: freq * 1.25, centsJitter: 15 });
+    this.playVoice({ freq: freq * 1.5, dur: 0.13, type: "sine", gain: 0.042, offset: 0.04, centsJitter: 12 });
+  }
+
+  powerup() {
+    [440, 554.37, 659.25, 880].forEach((n, idx) => {
+      this.playVoice({ freq: n, dur: 0.1, type: "triangle", gain: 0.055, offset: idx * 0.048, centsJitter: 12 });
+    });
+  }
+
+  tickUrgent() {
+    this.playVoice({ freq: 987.77, dur: 0.032, type: "square", gain: 0.032, slideTo: 880, centsJitter: 15 });
+  }
+
+  bust() {
+    this.playVoice({ freq: 210, dur: 0.16, type: "sawtooth", gain: 0.06, slideTo: 92, centsJitter: 22 });
+    this.playNoise({ dur: 0.12, filterFreq: 550, filterType: "lowpass", gain: 0.045 });
+  }
+
+  levelUp() {
+    [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((n, idx) => {
+      this.playVoice({ freq: n, dur: 0.14, type: "triangle", gain: 0.06, offset: idx * 0.065, centsJitter: 8 });
+    });
+  }
+
+  warp() {
+    this.playVoice({ freq: 196, dur: 0.24, type: "sine", gain: 0.058, slideTo: 784, centsJitter: 14 });
+    this.playVoice({ freq: 392, dur: 0.18, type: "triangle", gain: 0.035, slideTo: 196, offset: 0.09, centsJitter: 14 });
+  }
+
+  banner() {
+    this.playVoice({ freq: 440, dur: 0.1, type: "triangle", gain: 0.045, slideTo: 659.25, centsJitter: 16 });
   }
 
   win() {
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((n, idx) => {
-      setTimeout(() => this.tone(n, 0.14, "triangle", 0.07), idx * 90);
+      this.playVoice({ freq: n, dur: 0.15, type: "triangle", gain: 0.072, offset: idx * 0.085, centsJitter: 8 });
     });
   }
 
   lose() {
     const notes = [392, 349.23, 311.13, 261.63];
     notes.forEach((n, idx) => {
-      setTimeout(() => this.tone(n, 0.16, "sawtooth", 0.05), idx * 110);
+      this.playVoice({ freq: n, dur: 0.16, type: "sawtooth", gain: 0.048, offset: idx * 0.105, centsJitter: 10 });
     });
   }
 }

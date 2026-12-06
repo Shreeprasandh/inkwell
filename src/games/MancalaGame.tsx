@@ -6,6 +6,7 @@ import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { getMatchRng } from "@/lib/games/rng";
+import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
 
 function initPits(): number[] {
@@ -35,8 +36,16 @@ function simulateAiPit(pits: number[], pitIdx: number): number {
   return (next[13] - pits[13]) * 5 + bonus;
 }
 
+interface MancalaSnapshot {
+  pits: number[];
+  turn: 1 | 2;
+  activePit: number | null;
+  gameOver: boolean;
+}
+
 export function MancalaGame({
   config,
+  remote,
   onStatusChange,
   onCommentary,
   onMatchEnd,
@@ -58,28 +67,37 @@ export function MancalaGame({
     };
   }, []);
 
-  const isAiTurn = config.opponent !== "friend" && turn === 2 && !gameOver && !sowing;
+  const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !gameOver && !sowing;
+  const localSeat = remote?.localSeat ?? 1;
+  const canLocalAct = !isAiTurn && !gameOver && !sowing && (!remote || (remote.status === "connected" && turn === localSeat));
+  const remoteEndFiredRef = useRef(false);
+  const pushRef = useRef<(s?: MancalaSnapshot) => void>(() => {});
 
   useEffect(() => {
     if (gameOver) {
       const p1 = pits[6];
       const p2 = pits[13];
-      const p2Name = config.opponent === "friend" ? "P2" : "LUNA";
+      const p2Name = remote ? (remote.role === "guest" ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2" : "LUNA";
+      const p1Name = remote ? (remote.role === "host" ? "YOU" : remote.peerName) : "P1";
       onStatusChange(
-        p1 > p2 ? `P1 WINS (${p1} - ${p2})` : p2 > p1 ? `${p2Name} WINS (${p2} - ${p1})` : `DRAW (${p1} - ${p2})`,
+        p1 > p2 ? `${p1Name} WINS (${p1} - ${p2})` : p2 > p1 ? `${p2Name} WINS (${p2} - ${p1})` : `DRAW (${p1} - ${p2})`,
       );
     } else {
       onStatusChange(
-        turn === 1
-          ? "P1 TERRACOTTA TURN — PICK A BOTTOM PIT (→)"
-          : config.opponent === "friend"
-            ? "P2 LIME TURN — PICK A TOP PIT (←)"
-            : "LUNA SOWING SEEDS...",
+        remote
+          ? turn === localSeat
+            ? `YOUR TURN · PICK YOUR ${localSeat === 1 ? "BOTTOM (→)" : "TOP (←)"} PIT`
+            : `WAITING FOR ${remote.peerName}...`
+          : turn === 1
+            ? "P1 TERRACOTTA TURN — PICK A BOTTOM PIT (→)"
+            : config.opponent === "friend"
+              ? "P2 LIME TURN — PICK A TOP PIT (←)"
+              : "LUNA SOWING SEEDS...",
       );
     }
-  }, [gameOver, pits, turn, config.opponent, onStatusChange]);
+  }, [gameOver, pits, turn, config.opponent, remote, localSeat, onStatusChange]);
 
-  const sow = useCallback(
+  const sowHost = useCallback(
     (pitIdx: number) => {
       if (pits[pitIdx] === 0 || gameOver || sowing) return;
       if (clearActiveRef.current) {
@@ -102,7 +120,9 @@ export function MancalaGame({
           seeds--;
           sfx.drop();
           setActivePit(idx);
-          setPits([...working]);
+          const curArr = [...working];
+          setPits(curArr);
+          pushRef.current({ pits: curArr, turn, activePit: idx, gameOver: false });
           timerRef.current = setTimeout(step, 85);
           return;
         }
@@ -136,56 +156,110 @@ export function MancalaGame({
           working[13] += working.slice(7, 13).reduce((a, b) => a + b, 0);
           for (let i = 0; i < 6; i++) working[i] = 0;
           for (let i = 7; i < 13; i++) working[i] = 0;
-          setPits([...working]);
-          onScoreChange?.(working[6]);
+          const finalArr = [...working];
+          setPits(finalArr);
+          onScoreChange?.(remote ? (localSeat === 1 ? finalArr[6] : finalArr[13]) : finalArr[6]);
           setGameOver(true);
           setSowing(false);
-          const humanWon = working[6] > working[13] || (config.opponent === "friend" && working[13] > working[6]);
-          if (humanWon) {
+          pushRef.current({ pits: finalArr, turn, activePit: null, gameOver: true });
+          const localWon = remote
+            ? localSeat === 1
+              ? finalArr[6] > finalArr[13]
+              : finalArr[13] > finalArr[6]
+            : finalArr[6] > finalArr[13] || (config.opponent === "friend" && finalArr[13] > finalArr[6]);
+          if (localWon) {
             emitAsciiFx("win");
             sfx.win();
-          } else if (working[13] > working[6]) {
+          } else if (finalArr[6] !== finalArr[13]) {
             sfx.lose();
           }
           onMatchEnd?.({
-            kind:
-              working[6] > working[13]
-                ? "win"
-                : working[13] > working[6]
-                  ? config.opponent === "friend"
-                    ? "win"
-                    : "lose"
-                  : "draw",
-            score: working[6],
+            kind: finalArr[6] === finalArr[13] ? "draw" : localWon ? "win" : "lose",
+            score: localSeat === 1 ? finalArr[6] : finalArr[13],
           });
-          if (turn === 2 && config.opponent !== "friend") {
+          if (turn === 2 && !remote && config.opponent !== "friend") {
             getOpponentComment(
               config,
               "Mancala",
-              `Match over: ${working[13]} vs ${working[6]}.`,
-              working[13] > working[6] ? "win" : working[6] > working[13] ? "lose" : "draw",
+              `Match over: ${finalArr[13]} vs ${finalArr[6]}.`,
+              finalArr[13] > finalArr[6] ? "win" : finalArr[6] > finalArr[13] ? "lose" : "draw",
             ).then(onCommentary);
           }
           return;
         }
 
-        onScoreChange?.(working[6]);
-        setPits([...working]);
+        const nextArr = [...working];
+        onScoreChange?.(remote ? (localSeat === 1 ? nextArr[6] : nextArr[13]) : nextArr[6]);
+        setPits(nextArr);
         setSowing(false);
         const extraTurn = (turn === 1 && idx === 6) || (turn === 2 && idx === 13);
+        const nextTurn: 1 | 2 = extraTurn ? turn : turn === 1 ? 2 : 1;
         if (extraTurn) {
-          onCommentary(`${turn === 1 ? "P1" : config.opponent === "friend" ? "P2" : "Luna"} landed in store — EXTRA TURN!`);
+          onCommentary(`${turn === 1 ? "P1" : remote ? remote.peerName : config.opponent === "friend" ? "P2" : "Luna"} landed in store — EXTRA TURN!`);
         } else {
-          setTurn(turn === 1 ? 2 : 1);
-          if (turn === 2) {
+          setTurn(nextTurn);
+          if (turn === 2 && !remote) {
             getOpponentComment(config, "Mancala", `Sowed from pit ${13 - pitIdx}.`, "move").then(onCommentary);
           }
         }
+        pushRef.current({ pits: nextArr, turn: nextTurn, activePit: null, gameOver: false });
       };
 
       timerRef.current = setTimeout(step, 85);
     },
-    [pits, gameOver, sowing, turn, config, onCommentary, onMatchEnd, onScoreChange],
+    [pits, gameOver, sowing, turn, config, remote, localSeat, onCommentary, onMatchEnd, onScoreChange],
+  );
+
+  const { sendIntent, pushState } = useRemoteGameSync<MancalaSnapshot, { pitIdx: number }>({
+    gameId: "mancala",
+    remote,
+    getSnapshot: () => ({ pits, turn, activePit, gameOver }),
+    applySnapshot: (snap) => {
+      setPits(snap.pits);
+      setTurn(snap.turn);
+      setActivePit(snap.activePit);
+      setGameOver(snap.gameOver);
+      if (snap.activePit !== null) sfx.drop();
+      onScoreChange?.(localSeat === 1 ? snap.pits[6] : snap.pits[13]);
+      if (snap.gameOver && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        const p1 = snap.pits[6];
+        const p2 = snap.pits[13];
+        const won = localSeat === 1 ? p1 > p2 : p2 > p1;
+        if (p1 === p2) {
+          onMatchEnd?.({ kind: "draw", score: p1 });
+        } else {
+          if (won) {
+            emitAsciiFx("win");
+            sfx.win();
+          } else {
+            sfx.lose();
+          }
+          onMatchEnd?.({ kind: won ? "win" : "lose", score: localSeat === 1 ? p1 : p2 });
+        }
+      }
+    },
+    onGuestIntent: (act) => {
+      if (turn === 2 && act.pitIdx >= 7 && act.pitIdx <= 12) {
+        sowHost(act.pitIdx);
+      }
+    },
+  });
+
+  useEffect(() => {
+    pushRef.current = pushState;
+  }, [pushState]);
+
+  const sow = useCallback(
+    (pitIdx: number) => {
+      if (!canLocalAct || pits[pitIdx] === 0) return;
+      if (remote && remote.role === "guest") {
+        sendIntent({ pitIdx });
+        return;
+      }
+      sowHost(pitIdx);
+    },
+    [remote, canLocalAct, pits, sendIntent, sowHost],
   );
 
   useEffect(() => {
@@ -220,10 +294,10 @@ export function MancalaGame({
           }
         }
       }
-      sow(chosen);
+      sowHost(chosen);
     }, humanThinkMs(config.difficulty, "normal"));
     return () => clearTimeout(timer);
-  }, [isAiTurn, pits, config.difficulty, sow]);
+  }, [isAiTurn, pits, config.difficulty, sowHost]);
 
   const topPits = [12, 11, 10, 9, 8, 7];
   const botPits = [0, 1, 2, 3, 4, 5];
@@ -255,7 +329,11 @@ export function MancalaGame({
 
           {topPits.map((idx) => {
             const canClick =
-              turn === 2 && config.opponent === "friend" && pits[idx] > 0 && !gameOver && !sowing;
+              turn === 2 &&
+              (config.opponent === "friend" || (remote?.localSeat === 2 && remote.status === "connected")) &&
+              pits[idx] > 0 &&
+              !gameOver &&
+              !sowing;
             return (
               <button
                 key={idx}
@@ -291,7 +369,12 @@ export function MancalaGame({
           </div>
 
           {botPits.map((idx) => {
-            const canClick = turn === 1 && pits[idx] > 0 && !gameOver && !sowing;
+            const canClick =
+              turn === 1 &&
+              (!remote || (remote.localSeat === 1 && remote.status === "connected")) &&
+              pits[idx] > 0 &&
+              !gameOver &&
+              !sowing;
             return (
               <button
                 key={idx}

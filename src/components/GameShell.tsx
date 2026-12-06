@@ -3,22 +3,24 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   recordMatchResult,
-  setCrtPref,
-  setSfxPref,
+  resolveReducedMotion,
   useGameStats,
   useInkwellPrefs,
   type GameStatEntry,
 } from "@/lib/games/stats";
-import type { GameId, GameMeta, MatchConfig, MatchEndOutcome } from "@/lib/ai/types";
-import { emitAsciiFx } from "@/lib/ascii/fx";
+import type { GameId, GameMeta, MatchConfig, MatchEndOutcome, RemoteSession } from "@/lib/ai/types";
+import { clearHudState, emitAsciiFx, useGameFx, type AsciiFxKind, type AsciiFxPayload } from "@/lib/ascii/fx";
 import { AmbientAsciiField } from "@/components/AmbientAsciiField";
 import { MatchOutcomeBanner, type MatchOutcomeKind } from "@/components/MatchOutcomeBanner";
 import { RulesModal } from "@/components/RulesModal";
+import { SettingsModal } from "@/components/SettingsModal";
+import { music } from "@/lib/sound/music";
 import { sfx } from "@/lib/sound/sfx";
 
 interface GameShellProps {
   game: GameMeta;
   config: MatchConfig;
+  remote?: RemoteSession;
   statusLine: string;
   commentary?: string;
   matchKey: number;
@@ -186,6 +188,7 @@ function detectOutcome(statusLine: string, config: MatchConfig): MatchOutcomeKin
 export function GameShell({
   game,
   config,
+  remote,
   statusLine,
   commentary,
   matchKey,
@@ -197,12 +200,14 @@ export function GameShell({
 }: GameShellProps) {
   const prefs = useInkwellPrefs();
   const statsMap = useGameStats();
+  const hudFx = useGameFx();
   const currentStat: GameStatEntry | undefined = statsMap[game.id];
 
   const [showRules, setShowRules] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
   const [dismissedForKey, setDismissedForKey] = useState<string | null>(null);
-  const [fxPulse, setFxPulse] = useState(false);
+  const [fxPulse, setFxPulse] = useState<{ kind: AsciiFxKind; label?: string; shake: boolean; seq: number } | null>(null);
   const [typedState, setTypedState] = useState<{ source: string; count: number }>({
     source: "",
     count: 0,
@@ -212,7 +217,15 @@ export function GameShell({
 
   useEffect(() => {
     sfx.syncMutedFromStorage();
-  }, []);
+    music.setProfile(game.category, game.category === "ARCADE" ? 0.55 : 0.3);
+    return () => {
+      clearHudState();
+    };
+  }, [game.id, game.category]);
+
+  useEffect(() => {
+    music.setIntensity(hudFx.intensity);
+  }, [hudFx.intensity]);
 
   const outcome: MatchOutcomeKind | null = explicitOutcome?.kind ?? detectOutcome(statusLine, config);
   const resolvedScore =
@@ -240,13 +253,23 @@ export function GameShell({
     return () => clearInterval(id);
   }, [isThinking]);
 
-  // Brief reactive bezel pulse when inkwell-fx fires
+  // Reactive bezel flash, stage shake & non-shifting stage callout on inkwell-fx
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | null = null;
-    const onFx = () => {
-      setFxPulse(true);
+    let seq = 0;
+    const onFx = (ev: Event) => {
+      const detail = (ev as CustomEvent<AsciiFxPayload>).detail;
+      const kind = detail?.kind ?? "capture";
+      const shouldShake =
+        Boolean(detail?.shake) ||
+        kind === "explosion" ||
+        kind === "damage" ||
+        kind === "bust" ||
+        kind === "lose";
+      seq++;
+      setFxPulse({ kind, label: detail?.label, shake: shouldShake, seq });
       if (t) clearTimeout(t);
-      t = setTimeout(() => setFxPulse(false), 260);
+      t = setTimeout(() => setFxPulse(null), detail?.durationMs ?? (detail?.label ? 950 : 320));
     };
     window.addEventListener("inkwell-fx", onFx);
     return () => {
@@ -300,23 +323,27 @@ export function GameShell({
   const showDialogueBox = game.capabilities.mode !== "solo-arcade" || Boolean(commentary);
 
   const speakerLabel =
-    config.opponent === "friend"
-      ? "REFEREE"
-      : config.opponent === "ollama" && game.capabilities.usesOllama
-        ? (config.ollamaModel || "OLLAMA").split(":")[0].toUpperCase()
-        : isSoloArcade
-          ? "ARCADE"
-          : "LUNA";
+    remote
+      ? "NETWORK"
+      : config.opponent === "friend"
+        ? "REFEREE"
+        : config.opponent === "ollama" && game.capabilities.usesOllama
+          ? (config.ollamaModel || "OLLAMA").split(":")[0].toUpperCase()
+          : isSoloArcade
+            ? "ARCADE"
+            : "LUNA";
 
   const opponentLabel = isSoloArcade
-    ? `${frame.badge} · SOLO CHALLENGE`
-    : config.opponent === "friend"
-      ? "PASS & PLAY (2P)"
-      : config.opponent === "ollama" && game.capabilities.usesOllama
-        ? `OLLAMA: ${config.ollamaModel || "llama3.2:3b"} · ${config.difficulty.toUpperCase()}`
-        : game.capabilities.usesDifficulty
-          ? `LUNA · ${config.difficulty.toUpperCase()}`
-          : `${frame.badge} · SOLO`;
+    ? `${prefs.playerName} · SOLO CHALLENGE`
+    : remote
+      ? `${prefs.playerName} (P${remote.localSeat}) vs ${remote.peerName} · ROOM ${remote.roomCode} (${remote.status.toUpperCase()})`
+      : config.opponent === "friend"
+        ? `${prefs.playerName} (P1) vs GUEST (P2)`
+        : config.opponent === "ollama" && game.capabilities.usesOllama
+          ? `${prefs.playerName} vs ${(config.ollamaModel || "OLLAMA").toUpperCase()} · ${config.difficulty.toUpperCase()}`
+          : game.capabilities.usesDifficulty
+            ? `${prefs.playerName} vs LUNA · ${config.difficulty.toUpperCase()}`
+            : `${prefs.playerName} · ${frame.badge}`;
 
   const thinkingDots = isThinking ? ".".repeat(dotsTick + 1) : "";
 
@@ -389,24 +416,12 @@ export function GameShell({
             <button
               type="button"
               onClick={() => {
-                const next = !prefs.sfxMuted;
-                sfx.muted = next;
-                setSfxPref(next);
-                if (!next) sfx.click();
-              }}
-              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#232734] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
-            >
-              {prefs.sfxMuted ? "[ SFX: OFF ]" : "[ SFX: ON ]"}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
                 sfx.click();
-                setCrtPref(!prefs.crtScanlines);
+                setShowSettings(true);
               }}
-              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#232734] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
+              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#232734] text-[#9ca3af] hover:text-[#67e8f9] hover:border-[#67e8f9] cursor-pointer"
             >
-              {prefs.crtScanlines ? "[ CRT: ON ]" : "[ CRT: OFF ]"}
+              [ ⚙ SETTINGS ]
             </button>
             <button
               type="button"
@@ -426,15 +441,27 @@ export function GameShell({
 
       <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-2.5 sm:px-4 py-3 sm:py-4 flex flex-col gap-3">
         {/* Status & Live Dialogue / Control Strip */}
-        <div className="border border-[#232734] bg-[#0a0c12] px-3 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs min-w-0">
+        <div
+          className={`border bg-[#0a0c12] px-3 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-colors ${
+            hudFx.urgent ? "border-[#f43f5e] animate-urgency-pulse" : "border-[#232734]"
+          }`}
+        >
+          <div className="flex items-center gap-2 text-xs min-w-0 flex-wrap">
             <span
               className="inline-block w-2 h-2 shrink-0"
-              style={{ backgroundColor: game.palette.primary }}
+              style={{ backgroundColor: hudFx.urgent ? "#f43f5e" : game.palette.primary }}
             />
             <span className="font-bold tracking-wide text-[#f4f1ea] break-words tabular-nums">
               {statusLine}
             </span>
+            {hudFx.combo > 1 && (
+              <span
+                className="text-[10px] font-bold px-1.5 py-0.5 border tabular-nums"
+                style={{ borderColor: game.palette.accent, color: game.palette.accent }}
+              >
+                ×{hudFx.combo} COMBO
+              </span>
+            )}
           </div>
 
           {showDialogueBox && (
@@ -445,7 +472,14 @@ export function GameShell({
               <span className="text-[#cbd5e1] break-words">
                 {isThinking
                   ? `typing${thinkingDots}`
-                  : typedText || (config.opponent === "friend" ? "Your move." : "Ready when you are.")}
+                  : typedText ||
+                    (remote
+                      ? remote.status === "connected"
+                        ? `Linked · You are P${remote.localSeat}`
+                        : `Peer ${remote.status}...`
+                      : config.opponent === "friend"
+                        ? "Your move."
+                        : "Ready when you are.")}
               </span>
             </div>
           )}
@@ -468,15 +502,46 @@ export function GameShell({
 
         {/* Unique Category & Per-Game Stage Bezel */}
         <div
-          className="relative border pt-7 pb-3.5 px-2.5 sm:pt-8 sm:pb-6 sm:px-6 flex-1 flex items-center justify-center transition-all duration-200 overflow-hidden"
+          key={fxPulse?.shake && prefs.screenShake && !resolveReducedMotion(prefs.reducedMotion) ? `shake-${fxPulse.seq}` : "stage"}
+          className={`relative border pt-7 pb-3.5 px-2.5 sm:pt-8 sm:pb-6 sm:px-6 flex-1 flex items-center justify-center transition-all duration-200 overflow-hidden ${
+            fxPulse?.shake && prefs.screenShake && !resolveReducedMotion(prefs.reducedMotion) ? "animate-stage-shake" : ""
+          }`}
           style={{
             backgroundColor: frame.surfaceBg,
-            borderColor: fxPulse ? game.palette.primary : `${game.palette.primary}62`,
+            borderColor:
+              fxPulse?.kind === "damage" || fxPulse?.kind === "explosion" || fxPulse?.kind === "bust"
+                ? "#f43f5e"
+                : fxPulse
+                  ? game.palette.primary
+                  : `${game.palette.primary}62`,
             boxShadow: fxPulse
-              ? `0 0 28px -6px ${game.palette.primary}66`
+              ? `0 0 28px -6px ${
+                  fxPulse.kind === "damage" || fxPulse.kind === "explosion" || fxPulse.kind === "bust"
+                    ? "#f43f5e"
+                    : game.palette.primary
+                }77`
               : `0 0 36px -18px ${game.palette.primary}38`,
           }}
         >
+          {fxPulse?.label && (
+            <div
+              key={fxPulse.seq}
+              aria-hidden="true"
+              className="pointer-events-none absolute top-7 right-4 z-30 px-2.5 py-0.5 text-[10px] font-bold tracking-[0.16em] border bg-[#07080c]/95 animate-callout-rise"
+              style={{
+                borderColor:
+                  fxPulse.kind === "damage" || fxPulse.kind === "explosion" || fxPulse.kind === "bust"
+                    ? "#f43f5e"
+                    : game.palette.accent,
+                color:
+                  fxPulse.kind === "damage" || fxPulse.kind === "explosion" || fxPulse.kind === "bust"
+                    ? "#fda4af"
+                    : game.palette.accent,
+              }}
+            >
+              {fxPulse.label}
+            </div>
+          )}
           {/* Inner Bezel Mat Hairline */}
           <div
             aria-hidden="true"
@@ -545,6 +610,9 @@ export function GameShell({
           accentColor={game.palette.primary}
           stat={currentStat ?? null}
           score={resolvedScore}
+          playerName={prefs.playerName}
+          playerId={prefs.playerId}
+          screenShake={prefs.screenShake && !resolveReducedMotion(prefs.reducedMotion)}
           onRematch={() => {
             setDismissedForKey(null);
             onReset();
@@ -555,6 +623,7 @@ export function GameShell({
       )}
 
       {showRules && <RulesModal initialGameId={game.id} onClose={() => setShowRules(false)} />}
+      {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
     </div>
   );
 }

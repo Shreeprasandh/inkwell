@@ -8,8 +8,11 @@ import {
   INK_LIT,
   INK_SCALE,
   INK_SHIMMER,
+  pickRandomBurstShape,
+  pickRandomFxPalette,
   type RGB,
 } from "@/lib/ascii/cellEngine";
+import { getPrefsSnapshot } from "@/lib/games/stats";
 import { sfx } from "@/lib/sound/sfx";
 
 // Detailed 38-col x 8-row symmetric arcade controller art + framing glyphs
@@ -95,6 +98,13 @@ export function AsciiControllerLogo() {
     let raf = 0;
     let last = performance.now();
 
+    const onPointerDownRgb = (): RGB => {
+      const prefs = getPrefsSnapshot();
+      if (prefs.fxColorMode === "theme") return [245, 196, 81];
+      const pal = pickRandomFxPalette(undefined, undefined, true);
+      return pal[0];
+    };
+
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
       if (document.hidden) {
@@ -105,7 +115,18 @@ export function AsciiControllerLogo() {
       last = now;
       const t = now / 1000;
 
-      field.step(dt, [245, 196, 81]);
+      const trailPalette =
+        getPrefsSnapshot().fxColorMode === "prismatic"
+          ? [
+              [56, 189, 248],
+              [245, 196, 81],
+              [52, 211, 153],
+              [251, 113, 133],
+            ][Math.floor(t * 2) % 4] as RGB
+          : ([245, 196, 81] as RGB);
+
+      field.step(dt, trailPalette);
+      void onPointerDownRgb;
       spring.step(
         dt,
         field.pointerX / field.cellW,
@@ -153,8 +174,21 @@ export function AsciiControllerLogo() {
     const y = ((e.clientY - rect.top) / rect.height) * 104;
     const col = x / field.cellW;
     const row = y / field.cellH;
+    const prefs = getPrefsSnapshot();
+    const isPrismatic = prefs.fxColorMode === "prismatic";
+    // Zone-aware bias near ABXY right cluster vs full rainbow rotation
+    const zoneHint: RGB | undefined =
+      col > 27 && row < 5
+        ? [245, 196, 81]
+        : col > 29 && row >= 5
+          ? [251, 113, 133]
+          : col > 24 && col <= 29 && row >= 4
+            ? [56, 189, 248]
+            : undefined;
+    const colors = pickRandomFxPalette(zoneHint, undefined, isPrismatic);
+    const shape = pickRandomBurstShape();
     spring.triggerBurst(col, row, 14, 34);
-    field.spawnBurst(col, row, [245, 196, 81], 18, "*+#◈★");
+    field.spawnFxBurst(col, row, { colors, shape, count: 22 });
     sfx.coin();
   };
 

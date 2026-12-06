@@ -153,10 +153,13 @@ export function BlackjackGame({
 
       if (netPayout > totalWagered) {
         sfx.win();
-        emitAsciiFx("win");
+        emitAsciiFx("win", { label: onlyNatural ? "NATURAL 21!" : `+$${netPayout - totalWagered}` });
         onCommentary("Clean 21 payout!");
       } else if (netPayout === totalWagered) {
         sfx.drop();
+      } else if (allBusted) {
+        sfx.bust();
+        emitAsciiFx("bust", { label: "BUST!", shake: true });
       } else {
         sfx.lose();
       }
@@ -330,6 +333,15 @@ export function BlackjackGame({
       playerTurn={phase === "player" || phase === "betting"}
       tableTag="21 BLACKJACK · PAYS 3:2"
       callout={callout}
+      deskFx={
+        phase === "settled"
+          ? hands.every((h) => handTotal(h.cards).busted)
+            ? "bust"
+            : resultNote.includes("WIN") || resultNote.includes("BLACKJACK!")
+              ? "win"
+              : null
+          : null
+      }
       centerContent={
         <div className="flex flex-col items-center gap-3 w-full">
           {dealer.length > 0 ? (
@@ -341,14 +353,14 @@ export function BlackjackGame({
                 {dealer.map((card, idx) =>
                   hideHole && idx === 1 ? (
                     <pre
-                      key={card.id}
+                      key={`hole-${card.id}`}
                       className="text-xs leading-[1.08] font-bold text-[#64748b] border border-[#232734] bg-[#080a0f] px-1.5 py-1"
                     >
                       {"┌───┐\n│░░░│\n│ ? │\n└───┘"}
                     </pre>
                   ) : (
                     <pre
-                      key={card.id}
+                      key={`open-${card.id}`}
                       className="text-xs leading-[1.08] font-bold border border-[#2b3040] bg-[#0c0e14] px-1.5 py-1 animate-card-flip"
                       style={{ color: isRedSuit(card.suit) ? "#fb7185" : "#e2e8f0" }}
                     >
@@ -488,10 +500,16 @@ export function BlackjackGame({
             return (
               <div
                 key={idx}
-                className="flex flex-col items-center gap-1.5 p-2 border"
+                className={`flex flex-col items-center gap-1.5 p-2 border ${
+                  ev.busted ? "animate-stage-shake border-[#f43f5e]" : ev.blackjack ? "animate-tile-pop" : ""
+                }`}
                 style={{
-                  borderColor: active ? "#facc15" : "#232734",
-                  backgroundColor: active ? "rgba(250,204,21,0.06)" : "transparent",
+                  borderColor: ev.busted ? "#f43f5e" : active ? "#facc15" : "#232734",
+                  backgroundColor: ev.busted
+                    ? "rgba(244,63,94,0.08)"
+                    : active
+                      ? "rgba(250,204,21,0.06)"
+                      : "transparent",
                 }}
               >
                 <div className="text-[11px] font-bold text-[#e2e8f0] tabular-nums">

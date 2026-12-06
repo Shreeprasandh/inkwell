@@ -6,6 +6,7 @@ import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { getMatchRng } from "@/lib/games/rng";
+import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
 
 type Piece = 0 | 1 | 2 | 3 | 4;
@@ -120,8 +121,17 @@ function getAllMoves(b: Piece[][], player: 1 | 2, locked: [number, number] | nul
   return jumps.length > 0 ? jumps : steps;
 }
 
+interface CheckersSnapshot {
+  board: Piece[][];
+  turn: 1 | 2;
+  lockedPiece: [number, number] | null;
+  lastMove: [number, number] | null;
+  winner: 1 | 2 | null;
+}
+
 export function CheckersGame({
   config,
+  remote,
   onStatusChange,
   onCommentary,
   onMatchEnd,
@@ -149,31 +159,43 @@ export function CheckersGame({
   }, [board]);
 
   const effectiveWinner = winner ?? (moves.length === 0 ? (turn === 1 ? 2 : 1) : null);
-  const isAiTurn = config.opponent !== "friend" && turn === 2 && !effectiveWinner;
+  const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !effectiveWinner;
+  const localSeat = remote?.localSeat ?? 1;
+  const canLocalAct = !isAiTurn && !effectiveWinner && (!remote || (remote.status === "connected" && turn === localSeat));
+  const remoteEndFiredRef = useRef(false);
+  const pushRef = useRef<(s?: CheckersSnapshot) => void>(() => {});
 
   useEffect(() => {
     if (effectiveWinner) {
       onStatusChange(
-        effectiveWinner === 1
-          ? "PLAYER 1 (CRIMSON) WINS!"
-          : config.opponent === "friend"
-            ? "PLAYER 2 (GOLD) WINS!"
-            : "LUNA WINS!",
+        remote
+          ? effectiveWinner === localSeat
+            ? "YOU WIN CHECKERS!"
+            : `${remote.peerName} WINS CHECKERS!`
+          : effectiveWinner === 1
+            ? "PLAYER 1 (CRIMSON) WINS!"
+            : config.opponent === "friend"
+              ? "PLAYER 2 (GOLD) WINS!"
+              : "LUNA WINS!",
       );
     } else if (lockedPiece) {
       onStatusChange(`MULTI-JUMP CHAIN ACTIVE — P${turn} MUST CONTINUE JUMPING`);
     } else {
       onStatusChange(
-        turn === 1
-          ? "P1 CRIMSON TURN"
-          : config.opponent === "friend"
-            ? "P2 GOLD TURN"
-            : "LUNA THINKING...",
+        remote
+          ? turn === localSeat
+            ? `YOUR TURN (${localSeat === 1 ? "CRIMSON" : "GOLD"})`
+            : `WAITING FOR ${remote.peerName}...`
+          : turn === 1
+            ? "P1 CRIMSON TURN"
+            : config.opponent === "friend"
+              ? "P2 GOLD TURN"
+              : "LUNA THINKING...",
       );
     }
-  }, [effectiveWinner, lockedPiece, turn, config.opponent, onStatusChange]);
+  }, [effectiveWinner, lockedPiece, turn, config.opponent, remote, localSeat, onStatusChange]);
 
-  const executeMove = useCallback(
+  const executeHostMove = useCallback(
     (m: Move, isFullChain = false) => {
       const next = board.map((r) => [...r]);
       let piece = next[m.fr][m.fc];
@@ -189,7 +211,8 @@ export function CheckersGame({
         crowned = true;
       }
       next[m.tr][m.tc] = piece;
-      setLastMove([m.tr, m.tc]);
+      const moveTarget: [number, number] = [m.tr, m.tc];
+      setLastMove(moveTarget);
 
       if (m.captures.length > 0) {
         sfx.capture();
@@ -203,8 +226,10 @@ export function CheckersGame({
       if (!isFullChain && m.captures.length > 0 && !crowned) {
         const chainJumps = getSingleJumps(next, m.tr, m.tc, turn);
         if (chainJumps.length > 0) {
-          setLockedPiece([m.tr, m.tc]);
-          setSelected([m.tr, m.tc]);
+          const nextLock: [number, number] = [m.tr, m.tc];
+          setLockedPiece(nextLock);
+          setSelected(nextLock);
+          pushRef.current({ board: next, turn, lockedPiece: nextLock, lastMove: moveTarget, winner: null });
           return;
         }
       }
@@ -219,28 +244,73 @@ export function CheckersGame({
           else if (isP2(c)) nextP2++;
         }
       }
-      onScoreChange?.(nextP1 - nextP2);
+      onScoreChange?.(remote ? (localSeat === 1 ? nextP1 - nextP2 : nextP2 - nextP1) : nextP1 - nextP2);
 
       const nextPlayer: 1 | 2 = turn === 1 ? 2 : 1;
       const oppMoves = getAllMoves(next, nextPlayer, null, false);
       if (oppMoves.length === 0) {
         setWinner(turn);
-        const humanWon = turn === 1 || config.opponent === "friend";
-        if (humanWon) {
+        pushRef.current({ board: next, turn, lockedPiece: null, lastMove: moveTarget, winner: turn });
+        const localWon = remote ? turn === localSeat : turn === 1 || config.opponent === "friend";
+        if (localWon) {
           emitAsciiFx("win");
           sfx.win();
         } else {
           sfx.lose();
         }
-        onMatchEnd?.({
-          kind: turn === 1 || config.opponent === "friend" ? "win" : "lose",
-          score: nextP1,
-        });
+        onMatchEnd?.({ kind: localWon ? "win" : "lose", score: localSeat === 1 ? nextP1 : nextP2 });
       } else {
         setTurn(nextPlayer);
+        pushRef.current({ board: next, turn: nextPlayer, lockedPiece: null, lastMove: moveTarget, winner: null });
       }
     },
-    [board, turn, config.opponent, onMatchEnd, onScoreChange],
+    [board, turn, config.opponent, remote, localSeat, onMatchEnd, onScoreChange],
+  );
+
+  const { sendIntent, pushState } = useRemoteGameSync<CheckersSnapshot, Move>({
+    gameId: "checkers",
+    remote,
+    getSnapshot: () => ({ board, turn, lockedPiece, lastMove, winner }),
+    applySnapshot: (snap) => {
+      setBoard(snap.board);
+      setTurn(snap.turn);
+      setLockedPiece(snap.lockedPiece);
+      setLastMove(snap.lastMove);
+      setWinner(snap.winner);
+      setSelected(snap.lockedPiece);
+      sfx.click();
+      if (snap.winner && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        const won = snap.winner === localSeat;
+        if (won) {
+          emitAsciiFx("win");
+          sfx.win();
+        } else {
+          sfx.lose();
+        }
+        onMatchEnd?.({ kind: won ? "win" : "lose" });
+      }
+    },
+    onGuestIntent: (m) => {
+      if (turn === 2) executeHostMove(m, false);
+    },
+  });
+
+  useEffect(() => {
+    pushRef.current = pushState;
+  }, [pushState]);
+
+  const executeMove = useCallback(
+    (m: Move, isFullChain = false) => {
+      if (!canLocalAct) return;
+      if (remote && remote.role === "guest") {
+        sendIntent(m);
+        setSelected(null);
+        return;
+      }
+      executeHostMove(m, isFullChain);
+    },
+    [remote, canLocalAct, sendIntent, executeHostMove],
   );
 
   useEffect(() => {
@@ -266,7 +336,7 @@ export function CheckersGame({
           }
         }
       }
-      executeMove(chosen, true);
+      executeHostMove(chosen, true);
       getOpponentComment(
         config,
         "Checkers",
@@ -279,7 +349,7 @@ export function CheckersGame({
       ).then(onCommentary);
     }, humanThinkMs(config.difficulty, "normal"));
     return () => clearTimeout(t);
-  }, [isAiTurn, board, config, executeMove, onCommentary]);
+  }, [isAiTurn, board, config, executeHostMove, onCommentary]);
 
   const legalTargets = useMemo(() => {
     const activeSel = lockedPiece ?? selected;
@@ -314,14 +384,14 @@ export function CheckersGame({
               const targetMove = legalTargets.find((m) => m.tr === r && m.tc === c);
               const ownsTurn = (turn === 1 && isP1(cell)) || (turn === 2 && isP2(cell));
               const canSelect =
-                !isAiTurn && !effectiveWinner && !lockedPiece && ownsTurn && moves.some((m) => m.fr === r && m.fc === c);
+                canLocalAct && !lockedPiece && ownsTurn && moves.some((m) => m.fr === r && m.fc === c);
 
               return (
                 <button
                   key={`${r}-${c}`}
                   type="button"
                   onClick={() => {
-                    if (isAiTurn || effectiveWinner) return;
+                    if (!canLocalAct) return;
                     if (targetMove) executeMove(targetMove, false);
                     else if (canSelect) {
                       sfx.click();

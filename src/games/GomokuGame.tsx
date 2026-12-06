@@ -6,6 +6,7 @@ import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { getMatchRng } from "@/lib/games/rng";
+import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
 
 const N = 13;
@@ -63,8 +64,17 @@ function linePotential(b: Stone[][], r: number, c: number, player: Stone): numbe
   return total;
 }
 
+interface GomokuSnapshot {
+  board: Stone[][];
+  turn: 1 | 2;
+  lastMove: [number, number] | null;
+  winLine: Array<[number, number]> | null;
+  isDraw: boolean;
+}
+
 export function GomokuGame({
   config,
+  remote,
   onStatusChange,
   onCommentary,
   onMatchEnd,
@@ -78,60 +88,127 @@ export function GomokuGame({
   const [isDraw, setIsDraw] = useState(false);
   const rngRef = useRef<(() => number) | null>(null);
 
-  const isAiTurn = config.opponent !== "friend" && turn === 2 && !winLine && !isDraw;
+  const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !winLine && !isDraw;
+  const localSeat = remote?.localSeat ?? 1;
+  const canLocalAct = !isAiTurn && !winLine && !isDraw && (!remote || (remote.status === "connected" && turn === localSeat));
+  const remoteEndFiredRef = useRef(false);
+  const pushRef = useRef<(s?: GomokuSnapshot) => void>(() => {});
 
   useEffect(() => {
     if (winLine) {
       const w = board[winLine[0][0]][winLine[0][1]];
       onStatusChange(
-        w === 1 ? "P1 GOLD CONNECTS FIVE!" : config.opponent === "friend" ? "P2 IVORY WINS!" : "LUNA CONNECTS FIVE!",
+        remote
+          ? w === localSeat
+            ? "YOU CONNECT FIVE — VICTORY!"
+            : `${remote.peerName} CONNECTS FIVE!`
+          : w === 1
+            ? "P1 GOLD CONNECTS FIVE!"
+            : config.opponent === "friend"
+              ? "P2 IVORY WINS!"
+              : "LUNA CONNECTS FIVE!",
       );
     } else if (isDraw) {
       onStatusChange("BOARD FULL — DRAW");
     } else {
       onStatusChange(
-        turn === 1
-          ? "P1 GOLD TURN — PLACE STONE"
-          : config.opponent === "friend"
-            ? "P2 IVORY TURN — PLACE STONE"
-            : "LUNA READING INTERSECTIONS...",
+        remote
+          ? turn === localSeat
+            ? "YOUR TURN — PLACE STONE"
+            : `WAITING FOR ${remote.peerName}...`
+          : turn === 1
+            ? "P1 GOLD TURN — PLACE STONE"
+            : config.opponent === "friend"
+              ? "P2 IVORY TURN — PLACE STONE"
+              : "LUNA READING INTERSECTIONS...",
       );
     }
-  }, [winLine, isDraw, board, turn, config.opponent, onStatusChange]);
+  }, [winLine, isDraw, board, turn, config.opponent, remote, localSeat, onStatusChange]);
 
-  const placeStone = useCallback(
+  const placeHostStone = useCallback(
     (r: number, c: number): "win" | "draw" | "continue" | "noop" => {
       if (winLine || isDraw || board[r][c] !== 0) return "noop";
       const next = board.map((row) => [...row]);
       next[r][c] = turn;
+      const move: [number, number] = [r, c];
       setBoard(next);
-      setLastMove([r, c]);
+      setLastMove(move);
 
       const win = findFive(next);
       if (win) {
         setWinLine(win);
-        const humanWon = turn === 1 || config.opponent === "friend";
-        if (humanWon) {
+        pushRef.current({ board: next, turn, lastMove: move, winLine: win, isDraw: false });
+        const localWon = remote ? turn === localSeat : turn === 1 || config.opponent === "friend";
+        if (localWon) {
           emitAsciiFx("win");
           sfx.win();
         } else {
           sfx.lose();
         }
-        onMatchEnd?.({
-          kind: turn === 1 || config.opponent === "friend" ? "win" : "lose",
-        });
+        onMatchEnd?.({ kind: localWon ? "win" : "lose" });
         return "win";
       }
       if (next.every((row) => row.every((s) => s !== 0))) {
         setIsDraw(true);
+        pushRef.current({ board: next, turn, lastMove: move, winLine: null, isDraw: true });
         onMatchEnd?.({ kind: "draw" });
         return "draw";
       }
+      const nextTurn: 1 | 2 = turn === 1 ? 2 : 1;
       sfx.drop();
-      setTurn(turn === 1 ? 2 : 1);
+      setTurn(nextTurn);
+      pushRef.current({ board: next, turn: nextTurn, lastMove: move, winLine: null, isDraw: false });
       return "continue";
     },
-    [winLine, isDraw, board, turn, config.opponent, onMatchEnd],
+    [winLine, isDraw, board, turn, config.opponent, remote, localSeat, onMatchEnd],
+  );
+
+  const { sendIntent, pushState } = useRemoteGameSync<GomokuSnapshot, { r: number; c: number }>({
+    gameId: "gomoku",
+    remote,
+    getSnapshot: () => ({ board, turn, lastMove, winLine, isDraw }),
+    applySnapshot: (snap) => {
+      setBoard(snap.board);
+      setTurn(snap.turn);
+      setLastMove(snap.lastMove);
+      setWinLine(snap.winLine);
+      setIsDraw(snap.isDraw);
+      sfx.drop();
+      if (snap.winLine && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        const winner = snap.board[snap.winLine[0][0]][snap.winLine[0][1]];
+        const won = winner === localSeat;
+        if (won) {
+          emitAsciiFx("win");
+          sfx.win();
+        } else {
+          sfx.lose();
+        }
+        onMatchEnd?.({ kind: won ? "win" : "lose" });
+      } else if (snap.isDraw && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        onMatchEnd?.({ kind: "draw" });
+      }
+    },
+    onGuestIntent: (act) => {
+      if (turn === 2) placeHostStone(act.r, act.c);
+    },
+  });
+
+  useEffect(() => {
+    pushRef.current = pushState;
+  }, [pushState]);
+
+  const placeStone = useCallback(
+    (r: number, c: number): "win" | "draw" | "continue" | "noop" => {
+      if (!canLocalAct || board[r][c] !== 0) return "noop";
+      if (remote && remote.role === "guest") {
+        sendIntent({ r, c });
+        return "continue";
+      }
+      return placeHostStone(r, c);
+    },
+    [remote, canLocalAct, board, sendIntent, placeHostStone],
   );
 
   useEffect(() => {
@@ -165,7 +242,7 @@ export function GomokuGame({
           }
         }
       }
-      const outcome = placeStone(chosen[0], chosen[1]);
+      const outcome = placeHostStone(chosen[0], chosen[1]);
       if (outcome === "win") {
         getOpponentComment(config, "Gomoku", "Connected five stones in a row!", "win").then(onCommentary);
       } else if (outcome === "draw") {
@@ -176,7 +253,7 @@ export function GomokuGame({
     }, humanThinkMs(config.difficulty, "deep"));
 
     return () => clearTimeout(t);
-  }, [isAiTurn, board, config, placeStone, onCommentary]);
+  }, [isAiTurn, board, config, placeHostStone, onCommentary]);
 
   const isWin = (r: number, c: number) => winLine?.some(([wr, wc]) => wr === r && wc === c) ?? false;
 
@@ -199,7 +276,7 @@ export function GomokuGame({
             row.map((cell, c) => {
               const won = isWin(r, c);
               const isLast = lastMove && lastMove[0] === r && lastMove[1] === c;
-              const clickable = !isAiTurn && !winLine && !isDraw && cell === 0;
+              const clickable = canLocalAct && cell === 0;
               return (
                 <button
                   key={`${r}-${c}`}

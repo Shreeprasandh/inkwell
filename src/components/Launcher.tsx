@@ -1,12 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Difficulty, GameId, MatchConfig, OpponentType } from "@/lib/ai/types";
+import { isRemoteDuelSupported, type Difficulty, type GameId, type MatchConfig, type OpponentType } from "@/lib/ai/types";
 import { fetchOllamaStatus, type OllamaStatus } from "@/lib/ai/ollamaClient";
 import { GAMES, getGameMeta } from "@/lib/games/registry";
+import type { PeerRoomController } from "@/lib/net/peerSession";
 import {
-  setCrtPref,
-  setSfxPref,
   toggleFavoriteGame,
   useGameStats,
   useInkwellPrefs,
@@ -14,12 +13,16 @@ import {
 import { AsciiControllerLogo } from "@/components/AsciiControllerLogo";
 import { CartridgePreview } from "@/components/CartridgePreview";
 import { LauncherBackground } from "@/components/LauncherBackground";
+import { OnlineLobbyBar } from "@/components/OnlineLobbyModal";
 import { RulesModal } from "@/components/RulesModal";
+import { SettingsModal } from "@/components/SettingsModal";
 import { LegalModal, type LegalTab } from "@/components/LegalModal";
+import { music } from "@/lib/sound/music";
 import { sfx } from "@/lib/sound/sfx";
 
 interface LauncherProps {
   config: MatchConfig;
+  peerRoom: PeerRoomController;
   onChangeConfig: (next: MatchConfig) => void;
   onLaunch: (id: GameId) => void;
 }
@@ -27,7 +30,7 @@ interface LauncherProps {
 const CATEGORIES = ["ALL", "FAVORITES", "BOARD", "CARD", "PAPER", "STRATEGY", "ARCADE", "MIND"] as const;
 type CategoryFilter = (typeof CATEGORIES)[number];
 
-export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
+export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: LauncherProps) {
   const stats = useGameStats();
   const prefs = useInkwellPrefs();
 
@@ -37,16 +40,27 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeId, setActiveId] = useState<GameId | null>(null);
   const [showRules, setShowRules] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     sfx.syncMutedFromStorage();
+    music.setProfile("LAUNCHER", 0.25);
   }, []);
 
   useEffect(() => {
+    if (activeId) {
+      const m = getGameMeta(activeId);
+      music.setIntensity(m.category === "ARCADE" ? 0.55 : 0.35);
+    } else {
+      music.setIntensity(0.25);
+    }
+  }, [activeId]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (showRules || legalTab) return;
+      if (showRules || showSettings || legalTab) return;
       const tag = (document.activeElement?.tagName ?? "").toLowerCase();
       if (e.key === "/" && tag !== "input" && tag !== "textarea" && tag !== "select") {
         e.preventDefault();
@@ -58,7 +72,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showRules, legalTab]);
+  }, [showRules, showSettings, legalTab]);
 
   const checkOllama = useCallback(() => {
     setRefreshingOllama(true);
@@ -146,6 +160,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
         }
         hoverGlyph={hoveredGame?.glyph ?? null}
       />
+      {prefs.crtScanlines && <div className="fixed inset-0 z-30 crt-scanlines" />}
 
       <header className="relative z-10 border-b border-[#232734] bg-[#0a0c12]/84">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -176,39 +191,37 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 self-start md:self-center">
+          <div className="flex flex-wrap md:flex-nowrap items-center gap-2 self-start md:self-center shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                sfx.click();
+                setShowSettings(true);
+              }}
+              title="Player identity & settings"
+              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#263147] text-[#67e8f9] hover:border-[#67e8f9] cursor-pointer tabular-nums"
+            >
+              @{prefs.playerName}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                sfx.click();
+                setShowSettings(true);
+              }}
+              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#232734] text-[#9aa1b7] hover:text-[#e6e4dd] hover:border-[#e6e4dd] cursor-pointer"
+            >
+              [ ⚙ SETTINGS ]
+            </button>
             <button
               type="button"
               onClick={() => {
                 sfx.click();
                 setShowRules(true);
               }}
-              className="px-2.5 sm:px-3 py-1.5 text-xs border border-[#232734] text-[#f5c451] hover:border-[#f5c451] cursor-pointer"
+              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#232734] text-[#f5c451] hover:border-[#f5c451] cursor-pointer"
             >
               [ ? RULES ]
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const next = !prefs.crtScanlines;
-                setCrtPref(next);
-                sfx.click();
-              }}
-              className="px-2.5 sm:px-3 py-1.5 text-xs border border-[#232734] text-[#9aa1b7] hover:text-[#e6e4dd] cursor-pointer"
-            >
-              {prefs.crtScanlines ? "[ CRT: ON ]" : "[ CRT: OFF ]"}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const nextMuted = !prefs.sfxMuted;
-                sfx.muted = nextMuted;
-                setSfxPref(nextMuted);
-                if (!nextMuted) sfx.click();
-              }}
-              className="px-2.5 sm:px-3 py-1.5 text-xs border border-[#232734] text-[#9aa1b7] hover:text-[#e6e4dd] cursor-pointer"
-            >
-              {prefs.sfxMuted ? "[ SFX: OFF ]" : "[ SFX: ON ]"}
             </button>
           </div>
         </div>
@@ -223,6 +236,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
                 { id: "luna", label: "LUNA ENGINE" },
                 { id: "ollama", label: "LOCAL OLLAMA" },
                 { id: "friend", label: "PASS & PLAY" },
+                { id: "remote", label: "ONLINE P2P" },
               ] as const
             ).map((opt) => {
               const active = config.opponent === opt.id;
@@ -233,7 +247,9 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
                   onClick={() => setOpponent(opt.id)}
                   className={`px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs border transition-colors cursor-pointer ${
                     active
-                      ? "border-[#f5c451] bg-[#f5c451]/10 text-[#f5c451] font-bold"
+                      ? opt.id === "remote"
+                        ? "border-[#38bdf8] bg-[#38bdf8]/12 text-[#38bdf8] font-bold"
+                        : "border-[#f5c451] bg-[#f5c451]/10 text-[#f5c451] font-bold"
                       : "border-[#232734] text-[#9aa1b7] hover:border-[#3b4254] hover:text-[#e6e4dd]"
                   }`}
                 >
@@ -283,7 +299,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
             )}
           </div>
 
-          {config.opponent !== "friend" && (
+          {(config.opponent === "luna" || config.opponent === "ollama") && (
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] text-[#8e95aa] mr-1 tracking-wider">DIFFICULTY:</span>
               {(["casual", "tactical", "ruthless"] as const).map((d) => {
@@ -307,6 +323,12 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
           )}
         </div>
       </section>
+
+      {config.opponent === "remote" && (
+        <div className="relative z-10">
+          <OnlineLobbyBar peerRoom={peerRoom} />
+        </div>
+      )}
 
       <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-5 sm:py-6">
         {/* Recent strip */}
@@ -442,13 +464,20 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
 
                   <button
                     type="button"
+                    disabled={config.opponent === "remote" && (!isRemoteDuelSupported(game.id) || peerRoom.status !== "connected" || peerRoom.role === "guest")}
                     onFocus={() => setActiveId(game.id)}
                     onBlur={() => setActiveId(null)}
                     onClick={() => {
                       sfx.click();
                       onLaunch(game.id);
                     }}
-                    className="text-left focus-visible:outline-none cursor-pointer flex-1 flex flex-col w-full"
+                    className={`text-left focus-visible:outline-none flex-1 flex flex-col w-full ${
+                      config.opponent === "remote" && !isRemoteDuelSupported(game.id)
+                        ? "opacity-45 cursor-not-allowed"
+                        : config.opponent === "remote" && (peerRoom.status !== "connected" || peerRoom.role === "guest")
+                          ? "cursor-not-allowed"
+                          : "cursor-pointer"
+                    }`}
                   >
                     <CartridgePreview game={game} hovered={isActive} />
                     <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-2.5 w-full">
@@ -461,7 +490,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
                             {game.glyph} {game.title}
                           </span>
                           <span className="text-[10px] text-[#8e95aa] border border-[#232734] px-1.5 py-0.5 tabular-nums">
-                            #{game.code}
+                            {isRemoteDuelSupported(game.id) && config.opponent === "remote" ? "P2P" : `#${game.code}`}
                           </span>
                         </div>
                         <p className="text-xs text-[#a1a8bd] mt-1">{game.subtitle}</p>
@@ -483,9 +512,20 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
                         </div>
                         <span
                           className="font-bold opacity-80 group-hover:opacity-100 transition-opacity shrink-0"
-                          style={{ color: game.palette.primary }}
+                          style={{
+                            color:
+                              config.opponent === "remote" && !isRemoteDuelSupported(game.id)
+                                ? "#64748b"
+                                : game.palette.primary,
+                          }}
                         >
-                          [ PLAY → ]
+                          {config.opponent === "remote" && !isRemoteDuelSupported(game.id)
+                            ? "[ LOCAL ONLY ]"
+                            : config.opponent === "remote" && peerRoom.status !== "connected"
+                              ? "[ LINK FIRST ]"
+                              : config.opponent === "remote" && peerRoom.role === "guest"
+                                ? "[ HOST PICKS ]"
+                                : "[ PLAY → ]"}
                         </span>
                       </div>
                     </div>
@@ -536,6 +576,7 @@ export function Launcher({ config, onChangeConfig, onLaunch }: LauncherProps) {
       </footer>
 
       {showRules && <RulesModal onClose={() => setShowRules(false)} />}
+      {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
       {legalTab && (
         <LegalModal
           tab={legalTab}

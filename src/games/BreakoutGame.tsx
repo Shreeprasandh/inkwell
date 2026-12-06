@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameComponentProps } from "@/lib/ai/types";
-import { emitAsciiFx } from "@/lib/ascii/fx";
+import { emitAsciiFx, emitHudState } from "@/lib/ascii/fx";
 import { getMatchRng } from "@/lib/games/rng";
 import { useCanvasStage } from "@/lib/ascii/useCanvasStage";
 import { ArcadeStage } from "@/components/ArcadeStage";
@@ -61,6 +61,8 @@ interface BreakoutSim {
   score: number;
   lives: number;
   wave: number;
+  brickCombo: number;
+  shakeUntil: number;
   banner: string;
   bannerUntil: number;
   rng: () => number;
@@ -115,6 +117,8 @@ function createSim(rng: () => number): BreakoutSim {
     score: 0,
     lives: 3,
     wave: 1,
+    brickCombo: 0,
+    shakeUntil: 0,
     banner: "WAVE 1 · PRESS SPACE TO LAUNCH",
     bannerUntil: 2.2,
     rng,
@@ -182,9 +186,16 @@ function stepAndRenderBreakout(
         hit.hp--;
         burst(bolt.x, bolt.y, hit.color);
         if (hit.hp <= 0) {
-          s.score += 35 * hit.maxHp;
-          sfx.capture();
-          emitAsciiFx("capture");
+          s.brickCombo++;
+          const bonus = Math.min(4, Math.floor(s.brickCombo / 2));
+          s.score += 35 * hit.maxHp + bonus * 5;
+          if (s.brickCombo >= 3) {
+            sfx.combo(Math.min(5, s.brickCombo - 1));
+            emitAsciiFx("combo", { label: `BRICK CHAIN ×${s.brickCombo}!` });
+          } else {
+            sfx.capture();
+            emitAsciiFx("capture");
+          }
           deps.onSyncHud(s);
         } else {
           sfx.click();
@@ -202,8 +213,10 @@ function stepAndRenderBreakout(
           const ref = s.balls[0];
           s.balls.push({ x: ref.x, y: ref.y, vx: -ref.vx, vy: ref.vy });
         }
-        sfx.coin();
-        deps.onCommentary(`Power-up: ${d.kind === "W" ? "WIDE PADDLE" : d.kind === "L" ? "LASER" : "MULTI-BALL"}!`);
+        const label = d.kind === "W" ? "WIDE PADDLE" : d.kind === "L" ? "LASER CANNON" : "MULTI-BALL";
+        sfx.powerup();
+        emitAsciiFx("powerup", { label });
+        deps.onCommentary(`Power-up: ${label}!`);
         s.drops.splice(di, 1);
       } else if (d.y > H + 10) {
         s.drops.splice(di, 1);
@@ -237,6 +250,7 @@ function stepAndRenderBreakout(
           b.vx = offset * spd * 0.85;
           b.vy = -Math.max(170, Math.sqrt(Math.max(100, spd * spd - b.vx * b.vx)));
           b.y = H - 33;
+          s.brickCombo = 0;
           sfx.drop();
         }
 
@@ -251,9 +265,16 @@ function stepAndRenderBreakout(
             br.hp--;
             burst(b.x, b.y, br.color);
             if (br.hp <= 0) {
-              s.score += 30 * br.maxHp;
-              sfx.capture();
-              emitAsciiFx("capture");
+              s.brickCombo++;
+              const bonus = Math.min(4, Math.floor(s.brickCombo / 2));
+              s.score += 30 * br.maxHp + bonus * 5;
+              if (s.brickCombo >= 3) {
+                sfx.combo(Math.min(5, s.brickCombo - 1));
+                emitAsciiFx("combo", { label: `CHAIN ×${s.brickCombo}!` });
+              } else {
+                sfx.capture();
+                emitAsciiFx("capture");
+              }
               if (s.rng() < 0.18) {
                 const roll = s.rng();
                 s.drops.push({
@@ -277,8 +298,11 @@ function stepAndRenderBreakout(
 
       if (s.balls.length === 0) {
         s.lives--;
+        s.brickCombo = 0;
+        s.shakeUntil = simTime + 0.32;
+        burst(s.paddleX, H - 18, "#f43f5e");
         sfx.explosion();
-        emitAsciiFx("explosion");
+        emitAsciiFx("damage", { label: "BALL LOST!", shake: true });
         deps.onSyncHud(s);
         if (s.lives <= 0) {
           deps.onFinishRun(s);
@@ -300,11 +324,25 @@ function stepAndRenderBreakout(
       s.balls = [{ x: s.paddleX, y: H - 36, vx: 150, vy: -245 }];
       s.banner = `WALL CLEARED! WAVE ${s.wave} (+1 LIFE)`;
       s.bannerUntil = simTime + 2.0;
-      sfx.win();
-      emitAsciiFx("win");
+      sfx.levelUp();
+      emitAsciiFx("stage", { label: `WAVE ${s.wave} · +1 LIFE!` });
       deps.onCommentary(`Brick wall destroyed! Wave ${s.wave} advancing!`);
       deps.onSyncHud(s);
     }
+
+    const laserRem = Math.max(0, s.laserUntil - simTime);
+    const wideRem = Math.max(0, s.wideUntil - simTime);
+    const activeBuff = laserRem > 0
+      ? { label: "LASER", remainingSec: laserRem, totalSec: 8, urgent: laserRem < 2 }
+      : wideRem > 0
+        ? { label: "WIDE", remainingSec: wideRem, totalSec: 10, urgent: wideRem < 2 }
+        : null;
+    emitHudState({
+      intensity: Math.min(1, 0.42 + (s.wave - 1) * 0.1 + (s.balls.length > 1 ? 0.15 : 0) + (s.lives === 1 ? 0.25 : 0)),
+      combo: s.brickCombo,
+      buff: activeBuff,
+      urgent: s.lives === 1 || Boolean(activeBuff?.urgent),
+    });
 
     for (let i = s.sparks.length - 1; i >= 0; i--) {
       s.sparks[i].x += s.sparks[i].vx * dt;
@@ -341,12 +379,17 @@ function stepAndRenderBreakout(
   }
 
   const pColor = simTime < s.laserUntil ? "#fb7185" : simTime < s.wideUntil ? "#4ade80" : "#22d3ee";
+  ctx.save();
+  if (simTime < s.shakeUntil) {
+    ctx.translate((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 5);
+  }
   ctx.fillStyle = `${pColor}35`;
   ctx.fillRect(s.paddleX - s.paddleW / 2, H - 28, s.paddleW, 12);
   ctx.strokeStyle = pColor;
   ctx.strokeRect(s.paddleX - s.paddleW / 2, H - 28, s.paddleW, 12);
   ctx.fillStyle = pColor;
   ctx.fillText(simTime < s.wideUntil ? "<════════>" : "<══════>", s.paddleX, H - 22);
+  ctx.restore();
 
   for (const b of s.balls) {
     ctx.fillStyle = "#f4f1ea";

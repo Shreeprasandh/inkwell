@@ -84,11 +84,12 @@ export function LegalModal({ tab, onChangeTab, onClose }: LegalModalProps) {
                 used.
               </p>
               <div className="space-y-2">
-                <p className="font-bold text-[#f4f1ea]">1. Local Data &amp; Game State</p>
+                <p className="font-bold text-[#f4f1ea]">1. Local Data &amp; Storage</p>
                 <p>
-                  All board states, scores, and audio preferences exist strictly in local browser
-                  memory during your session. Pass &amp; Play Privacy Curtains mask hidden boards on
-                  the same device without transmitting data over any network.
+                  Your custom player handle, audio/visual preferences, favorites, and match ledger
+                  are persisted locally in your browser via <code className="text-[#f5c451]">localStorage</code>{" "}
+                  and can be exported or cleared anytime in Settings. Pass &amp; Play Privacy Curtains
+                  mask hidden boards on the same device without external telemetry.
                 </p>
                 <p className="font-bold text-[#f4f1ea]">2. Local Model Connections</p>
                 <p>
@@ -96,10 +97,10 @@ export function LegalModal({ tab, onChangeTab, onClose }: LegalModalProps) {
                   machine at <code className="text-[#f5c451]">127.0.0.1:11434</code>. Nothing leaves
                   your workstation.
                 </p>
-                <p className="font-bold text-[#f4f1ea]">3. Audio Synthesis</p>
+                <p className="font-bold text-[#f4f1ea]">3. Generative Audio Synthesis</p>
                 <p>
-                  Sound effects are synthesized client-side via the browser Web Audio API. No
-                  microphone or recording permissions are requested.
+                  Adaptive music and retro SFX are synthesized live in-browser via the Web Audio
+                  API. No audio files are streamed and no microphone permissions are requested.
                 </p>
               </div>
             </>

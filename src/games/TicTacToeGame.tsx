@@ -6,6 +6,7 @@ import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { getMatchRng } from "@/lib/games/rng";
+import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
 
 type Cell = 0 | 1 | 2;
@@ -91,8 +92,23 @@ function minimaxInfinity(p1Q: number[], p2Q: number[], depth: number, maximizing
   return best;
 }
 
+interface TttSnapshot {
+  variant: Variant;
+  p1Q: number[];
+  p2Q: number[];
+  turn: 1 | 2;
+  result: { winner: 1 | 2 | "DRAW"; lineIdx: number | null } | null;
+  tally: { p1: number; draws: number; p2: number };
+}
+
+type TttIntent =
+  | { type: "PLAY"; idx: number }
+  | { type: "NEXT_ROUND" }
+  | { type: "TOGGLE_VARIANT" };
+
 export function TicTacToeGame({
   config,
+  remote,
   onStatusChange,
   onCommentary,
   onMatchEnd,
@@ -113,30 +129,47 @@ export function TicTacToeGame({
     return q.length >= 3 ? q[0] : null;
   }, [variant, result, turn, p1Q, p2Q]);
 
-  const isAiTurn = config.opponent !== "friend" && turn === 2 && !result;
+  const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !result;
   const started = p1Q.length > 0 || p2Q.length > 0;
+  const localSeat = remote?.localSeat ?? 1;
+  const canLocalInput = !isAiTurn && !result && (!remote || (remote.status === "connected" && turn === localSeat));
+  const remoteEndFiredRef = useRef(false);
+  const pushRef = useRef<(snap?: TttSnapshot) => void>(() => {});
 
   useEffect(() => {
     if (result) {
-      if (result.winner === 1) onStatusChange("PLAYER 1 (X) WINS X & O!");
-      else if (result.winner === 2)
-        onStatusChange(config.opponent === "friend" ? "PLAYER 2 (O) WINS X & O!" : "LUNA (O) WINS X & O!");
-      else onStatusChange("CLASSIC DRAW — NOBODY BLINKED");
+      if (result.winner === 1) {
+        onStatusChange(remote ? `${remote.role === "host" ? "YOU" : remote.peerName} (X) WIN X & O!` : "PLAYER 1 (X) WINS X & O!");
+      } else if (result.winner === 2) {
+        onStatusChange(
+          remote
+            ? `${remote.role === "guest" ? "YOU" : remote.peerName} (O) WIN X & O!`
+            : config.opponent === "friend"
+              ? "PLAYER 2 (O) WINS X & O!"
+              : "LUNA (O) WINS X & O!",
+        );
+      } else {
+        onStatusChange("CLASSIC DRAW — NOBODY BLINKED");
+      }
     } else {
       const modeTag = variant === "infinity" ? "BOLT 3-MARK" : "3×3 CLASSIC";
       onStatusChange(
         `${modeTag} · ${
-          turn === 1
-            ? "P1 [X] TURN (KEYS 1-9)"
-            : config.opponent === "friend"
-              ? "P2 [O] TURN (KEYS 1-9)"
-              : "LUNA [O] CALCULATING..."
+          remote
+            ? turn === localSeat
+              ? `YOUR TURN [${localSeat === 1 ? "X" : "O"}]`
+              : `WAITING FOR ${remote.peerName} [${turn === 1 ? "X" : "O"}]...`
+            : turn === 1
+              ? "P1 [X] TURN (KEYS 1-9)"
+              : config.opponent === "friend"
+                ? "P2 [O] TURN (KEYS 1-9)"
+                : "LUNA [O] CALCULATING..."
         }`,
       );
     }
-  }, [result, variant, turn, config.opponent, onStatusChange]);
+  }, [result, variant, turn, config.opponent, remote, localSeat, onStatusChange]);
 
-  const playCell = useCallback(
+  const playCellHost = useCallback(
     (idx: number): 1 | 2 | "DRAW" | null => {
       if (result || board[idx] !== 0) return null;
       const nextP1 = [...p1Q];
@@ -154,43 +187,109 @@ export function TicTacToeGame({
 
       const win = findWinner(nextBoard);
       if (win) {
-        setResult({ winner: win.winner, lineIdx: win.lineIdx });
-        const humanWon = win.winner === 1 || config.opponent === "friend";
-        if (humanWon) {
+        const resObj = { winner: win.winner, lineIdx: win.lineIdx };
+        setResult(resObj);
+        const nextTally = {
+          ...tally,
+          p1: win.winner === 1 ? tally.p1 + 1 : tally.p1,
+          p2: win.winner === 2 ? tally.p2 + 1 : tally.p2,
+        };
+        setTally(nextTally);
+        onScoreChange?.(remote ? (localSeat === 1 ? nextTally.p1 : nextTally.p2) : nextTally.p1);
+        pushRef.current({ variant, p1Q: nextP1, p2Q: nextP2, turn, result: resObj, tally: nextTally });
+
+        const localWon = remote ? win.winner === localSeat : win.winner === 1 || config.opponent === "friend";
+        if (localWon) {
           emitAsciiFx("win");
           sfx.win();
         } else {
           sfx.lose();
         }
-        setTally((prev) => {
-          const next = {
-            ...prev,
-            p1: win.winner === 1 ? prev.p1 + 1 : prev.p1,
-            p2: win.winner === 2 ? prev.p2 + 1 : prev.p2,
-          };
-          onScoreChange?.(next.p1);
-          return next;
-        });
         onMatchEnd?.({
-          kind: win.winner === 1 || config.opponent === "friend" ? "win" : "lose",
-          score: win.winner === 1 ? 100 : 0,
+          kind: localWon ? "win" : "lose",
+          score: localWon ? 100 : 0,
         });
         return win.winner;
       }
 
       if (variant === "classic" && nextBoard.every((c) => c !== 0)) {
-        setResult({ winner: "DRAW", lineIdx: null });
+        const resObj = { winner: "DRAW" as const, lineIdx: null };
+        setResult(resObj);
         sfx.drop();
-        setTally((prev) => ({ ...prev, draws: prev.draws + 1 }));
+        const nextTally = { ...tally, draws: tally.draws + 1 };
+        setTally(nextTally);
+        pushRef.current({ variant, p1Q: nextP1, p2Q: nextP2, turn, result: resObj, tally: nextTally });
         onMatchEnd?.({ kind: "draw", score: 50 });
         return "DRAW";
       }
 
+      const nextTurn: 1 | 2 = turn === 1 ? 2 : 1;
       sfx.click();
-      setTurn(turn === 1 ? 2 : 1);
+      setTurn(nextTurn);
+      pushRef.current({ variant, p1Q: nextP1, p2Q: nextP2, turn: nextTurn, result: null, tally });
       return null;
     },
-    [result, board, p1Q, p2Q, turn, variant, config.opponent, onMatchEnd, onScoreChange],
+    [result, board, p1Q, p2Q, turn, variant, tally, config.opponent, remote, localSeat, onMatchEnd, onScoreChange],
+  );
+
+  const { sendIntent, pushState } = useRemoteGameSync<TttSnapshot, TttIntent>({
+    gameId: "tictactoe",
+    remote,
+    getSnapshot: () => ({ variant, p1Q, p2Q, turn, result, tally }),
+    applySnapshot: (snap) => {
+      setVariant(snap.variant);
+      setP1Q(snap.p1Q);
+      setP2Q(snap.p2Q);
+      setTurn(snap.turn);
+      setResult(snap.result);
+      setTally(snap.tally);
+      if (!snap.result) {
+        remoteEndFiredRef.current = false;
+        sfx.click();
+      } else if (!remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        if (snap.result.winner === "DRAW") {
+          sfx.drop();
+          onMatchEnd?.({ kind: "draw", score: 50 });
+        } else {
+          const won = snap.result.winner === localSeat;
+          if (won) {
+            emitAsciiFx("win");
+            sfx.win();
+          } else {
+            sfx.lose();
+          }
+          onMatchEnd?.({ kind: won ? "win" : "lose", score: won ? 100 : 0 });
+        }
+      }
+    },
+    onGuestIntent: (act) => {
+      if (act.type === "PLAY" && turn === 2) {
+        playCellHost(act.idx);
+      } else if (act.type === "NEXT_ROUND") {
+        setP1Q([]);
+        setP2Q([]);
+        setTurn(1);
+        setResult(null);
+        pushRef.current({ variant, p1Q: [], p2Q: [], turn: 1, result: null, tally });
+      }
+    },
+  });
+
+  useEffect(() => {
+    pushRef.current = pushState;
+  }, [pushState]);
+
+  const playCell = useCallback(
+    (idx: number): 1 | 2 | "DRAW" | null => {
+      if (!canLocalInput || board[idx] !== 0) return null;
+      if (remote && remote.role === "guest") {
+        sendIntent({ type: "PLAY", idx });
+        return null;
+      }
+      return playCellHost(idx);
+    },
+    [canLocalInput, board, remote, sendIntent, playCellHost],
   );
 
   useEffect(() => {
@@ -231,7 +330,7 @@ export function TicTacToeGame({
         chosen = candidates[Math.floor(rng() * candidates.length)];
       }
 
-      const outcome = playCell(chosen);
+      const outcome = playCellHost(chosen);
       if (outcome === 2) {
         getOpponentComment(config, "X & O", "Three in a row!", "win").then(onCommentary);
       } else if (outcome === "DRAW") {
@@ -242,25 +341,30 @@ export function TicTacToeGame({
     }, humanThinkMs(config.difficulty, "quick"));
 
     return () => clearTimeout(timer);
-  }, [isAiTurn, board, p1Q, p2Q, variant, config, playCell, onCommentary]);
+  }, [isAiTurn, board, p1Q, p2Q, variant, config, playCellHost, onCommentary]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"]')) return;
-      if (isAiTurn || result) return;
+      if (!canLocalInput) return;
       const n = Number(e.key);
       if (n >= 1 && n <= 9) playCell(n - 1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isAiTurn, result, playCell]);
+  }, [canLocalInput, playCell]);
 
   const nextSeriesRound = () => {
     sfx.click();
+    if (remote && remote.role === "guest") {
+      sendIntent({ type: "NEXT_ROUND" });
+      return;
+    }
     setP1Q([]);
     setP2Q([]);
     setTurn(1);
     setResult(null);
+    pushRef.current({ variant, p1Q: [], p2Q: [], turn: 1, result: null, tally });
   };
 
   return (
@@ -268,14 +372,16 @@ export function TicTacToeGame({
       <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 text-xs">
         <button
           type="button"
-          disabled={started && !result}
+          disabled={(started && !result) || remote?.role === "guest"}
           onClick={() => {
             sfx.click();
-            setVariant((v) => (v === "classic" ? "infinity" : "classic"));
+            const nextVar: Variant = variant === "classic" ? "infinity" : "classic";
+            setVariant(nextVar);
             setP1Q([]);
             setP2Q([]);
             setTurn(1);
             setResult(null);
+            pushRef.current({ variant: nextVar, p1Q: [], p2Q: [], turn: 1, result: null, tally });
           }}
           className="px-2.5 py-1 border border-[#2b3040] bg-[#090b10] text-[#e6e4dd] hover:border-[#22d3ee] disabled:opacity-50 cursor-pointer"
         >
@@ -297,7 +403,7 @@ export function TicTacToeGame({
               result?.lineIdx !== undefined &&
               WIN_LINES[result.lineIdx].includes(idx);
             const isFading = fadingIdx === idx;
-            const clickable = !isAiTurn && !result && cell === 0;
+            const clickable = canLocalInput && cell === 0;
 
             return (
               <button

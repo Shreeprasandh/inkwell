@@ -1,7 +1,16 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { AsciiCanvasField, INK_GLOW, INK_LIT, INK_SHIMMER, type RGB } from "@/lib/ascii/cellEngine";
+import {
+  AsciiCanvasField,
+  INK_GLOW,
+  INK_LIT,
+  INK_SHIMMER,
+  pickRandomBurstShape,
+  pickRandomFxPalette,
+  type RGB,
+} from "@/lib/ascii/cellEngine";
+import { getPrefsSnapshot, resolveReducedMotion, subscribePrefs } from "@/lib/games/stats";
 
 interface Swimmer {
   ox: number;
@@ -65,8 +74,10 @@ export function LauncherBackground({
     if (!ctx) return;
 
     const field = new AsciiCanvasField();
-    const reduceMotion =
-      typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    let reduceMotion = resolveReducedMotion();
+    const unsubPrefs = subscribePrefs(() => {
+      reduceMotion = resolveReducedMotion();
+    });
 
     const syncSize = () => {
       const w = window.innerWidth;
@@ -129,9 +140,28 @@ export function LauncherBackground({
     const onDown = (e: PointerEvent) => {
       const col = e.clientX / field.cellW;
       const row = e.clientY / field.cellH;
-      const tint = hoverColorsRef.current?.[0] ?? [245, 196, 81];
-      field.spawnBurst(col, row, tint, 14, "*+#◈·");
-      shockwaves.push({ col, row, radius: 1, maxRadius: 22, color: tint });
+      const prefs = getPrefsSnapshot();
+      const isPrismatic = prefs.fxColorMode === "prismatic";
+      const hc = hoverColorsRef.current;
+      const colors = pickRandomFxPalette(hc?.[0], hc?.[1], isPrismatic);
+      const shape = isPrismatic ? pickRandomBurstShape() : "supernova-ring";
+      field.spawnFxBurst(col, row, { colors, shape, count: 22 });
+      shockwaves.push({
+        col,
+        row,
+        radius: 1,
+        maxRadius: 20 + Math.floor(Math.random() * 8),
+        color: colors[Math.floor(Math.random() * colors.length)],
+      });
+      if (isPrismatic && colors.length > 1) {
+        shockwaves.push({
+          col,
+          row,
+          radius: 0.4,
+          maxRadius: 14,
+          color: colors[1],
+        });
+      }
       for (const s of swimmers) {
         const dx = s.x + s.dx - col;
         const dy = s.y + s.dy - row;
@@ -228,6 +258,7 @@ export function LauncherBackground({
     drawFrame(performance.now() / 1000);
     if (reduceMotion) {
       return () => {
+        unsubPrefs();
         window.removeEventListener("resize", syncSize);
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerdown", onDown);
@@ -252,7 +283,12 @@ export function LauncherBackground({
       accum = 0;
 
       const hc = hoverColorsRef.current;
-      field.step(dt, hc?.[0] ?? [200, 220, 255]);
+      const trailTint =
+        hc?.[0] ??
+        (getPrefsSnapshot().fxColorMode === "prismatic"
+          ? palette[Math.floor((now / 900) % palette.length)]
+          : [200, 220, 255]);
+      field.step(dt, trailTint);
 
       const t = now / 1000;
       const pc = field.pointerX / field.cellW;
@@ -319,6 +355,7 @@ export function LauncherBackground({
     raf = requestAnimationFrame(loop);
     return () => {
       cancelAnimationFrame(raf);
+      unsubPrefs();
       window.removeEventListener("resize", syncSize);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerdown", onDown);

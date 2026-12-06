@@ -63,6 +63,7 @@ export function WordCrackGame({
   const [guesses, setGuesses] = useState<string[]>([]);
   const [current, setCurrent] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [shakeTick, setShakeTick] = useState(0);
   const [outcome, setOutcome] = useState<"playing" | "won" | "lost">("playing");
 
   const isSettingSecret = config.opponent === "friend" && target.length !== 5;
@@ -101,6 +102,7 @@ export function WordCrackGame({
     if (outcome !== "playing" || isSettingSecret || curtainOpen) return;
     if (current.length !== 5) {
       setErrorMsg("ENTER 5 LETTERS FIRST");
+      setShakeTick((s) => s + 1);
       sfx.error();
       return;
     }
@@ -108,11 +110,13 @@ export function WordCrackGame({
     const strictDict = config.difficulty !== "casual" && config.opponent !== "friend";
     if (strictDict && current !== target && !WORD5_VALID_SET.has(current) && !EXTRA_OPENERS.has(current)) {
       setErrorMsg("NOT IN 5-LETTER DICTIONARY");
+      setShakeTick((s) => s + 1);
       sfx.error();
       return;
     }
 
     setErrorMsg(null);
+    sfx.clear();
     const nextGuesses = [...guesses, current];
     setGuesses(nextGuesses);
     setCurrent("");
@@ -235,18 +239,28 @@ export function WordCrackGame({
             const states: TileState[] = committed ? evaluateGuess(committed, target) : Array(5).fill("empty");
 
             return (
-              <div key={r} className="grid grid-cols-5 gap-1.5">
+              <div
+                key={isCurrentRow ? `cur-${r}-${shakeTick}` : r}
+                className={`grid grid-cols-5 gap-1.5 ${isCurrentRow && errorMsg ? "animate-ascii-shake" : ""}`}
+              >
                 {Array.from({ length: 5 }).map((__, c) => {
                   const st = TILE_COLORS[states[c]];
                   const ch = word[c] ?? "";
                   return (
                     <div
-                      key={c}
-                      className="w-11 h-11 sm:w-13 sm:h-13 border-2 flex items-center justify-center text-lg sm:text-xl font-bold transition-colors"
+                      key={committed ? `locked-${r}-${c}` : `live-${r}-${c}-${ch}`}
+                      className={`w-11 h-11 sm:w-13 sm:h-13 border-2 flex items-center justify-center text-lg sm:text-xl font-bold transition-colors ${
+                        committed
+                          ? "animate-row-flip"
+                          : isCurrentRow && ch
+                            ? "animate-tile-pop"
+                            : ""
+                      }`}
                       style={{
                         backgroundColor: st.bg,
                         borderColor: isCurrentRow && ch ? "#86efac" : st.border,
                         color: st.text,
+                        animationDelay: committed ? `${c * 75}ms` : undefined,
                       }}
                     >
                       {ch}

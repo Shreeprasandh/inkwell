@@ -6,6 +6,7 @@ import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { getMatchRng } from "@/lib/games/rng";
+import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
 
 const ROWS = 6;
@@ -162,7 +163,14 @@ function pickAiCol(b: Cell[][], diff: Difficulty, rng: () => number): number {
   return minimax(cloneBoard(b), depth, -Infinity, Infinity, true, 2).col;
 }
 
-export function Connect4Game({ config, onStatusChange, onCommentary, onMatchEnd }: GameComponentProps) {
+interface Connect4Snapshot {
+  board: Cell[][];
+  turn: Cell;
+  winCells: Array<[number, number]> | null;
+  isDraw: boolean;
+}
+
+export function Connect4Game({ config, remote, onStatusChange, onCommentary, onMatchEnd }: GameComponentProps) {
   const [board, setBoard] = useState<Cell[][]>(() => emptyBoard());
   const [turn, setTurn] = useState<Cell>(1);
   const [hoverCol, setHoverCol] = useState<number | null>(null);
@@ -178,28 +186,44 @@ export function Connect4Game({ config, onStatusChange, onCommentary, onMatchEnd 
     };
   }, []);
 
-  const isAiTurn = config.opponent !== "friend" && turn === 2 && !winCells && !isDraw;
+  const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !winCells && !isDraw;
+  const localSeat: Cell = remote?.localSeat === 2 ? 2 : 1;
+  const canLocalAct = !isAiTurn && !winCells && !isDraw && !dropping && (!remote || (remote.status === "connected" && turn === localSeat));
+  const remoteEndFiredRef = useRef(false);
+  const pushRef = useRef<(s?: Connect4Snapshot) => void>(() => {});
 
   useEffect(() => {
     if (winCells) {
       const w = board[winCells[0][0]][winCells[0][1]];
       onStatusChange(
-        w === 1 ? "PLAYER 1 (AMBER) WINS!" : config.opponent === "friend" ? "PLAYER 2 (COBALT) WINS!" : "LUNA WINS!",
+        remote
+          ? w === localSeat
+            ? "YOU CONNECTED FOUR — VICTORY!"
+            : `${remote.peerName} CONNECTED FOUR!`
+          : w === 1
+            ? "PLAYER 1 (AMBER) WINS!"
+            : config.opponent === "friend"
+              ? "PLAYER 2 (COBALT) WINS!"
+              : "LUNA WINS!",
       );
     } else if (isDraw) {
       onStatusChange("DRAW — ALL CHUTES FULL");
     } else {
       onStatusChange(
-        turn === 1
-          ? "PLAYER 1 TURN [ ◉ AMBER ]"
-          : config.opponent === "friend"
-            ? "PLAYER 2 TURN [ ◉ COBALT ]"
-            : "LUNA THINKING...",
+        remote
+          ? turn === localSeat
+            ? `YOUR TURN [ ${localSeat === 1 ? "◉ AMBER" : "◉ COBALT"} ]`
+            : `WAITING FOR ${remote.peerName}...`
+          : turn === 1
+            ? "PLAYER 1 TURN [ ◉ AMBER ]"
+            : config.opponent === "friend"
+              ? "PLAYER 2 TURN [ ◉ COBALT ]"
+              : "LUNA THINKING...",
       );
     }
-  }, [turn, winCells, isDraw, board, config.opponent, onStatusChange]);
+  }, [turn, winCells, isDraw, board, config.opponent, remote, localSeat, onStatusChange]);
 
-  const executeDrop = useCallback(
+  const executeHostDrop = useCallback(
     (col: number, player: Cell) => {
       const targetRow = getDropRow(board, col);
       if (targetRow === -1 || winCells || isDraw || dropping) return;
@@ -222,42 +246,92 @@ export function Connect4Game({ config, onStatusChange, onCommentary, onMatchEnd 
           const win = findWinCells(next);
           if (win) {
             setWinCells(win);
-            const humanWon = player === 1 || config.opponent === "friend";
-            if (humanWon) {
+            pushRef.current({ board: next, turn: player, winCells: win, isDraw: false });
+            const localWon = remote ? player === localSeat : player === 1 || config.opponent === "friend";
+            if (localWon) {
               emitAsciiFx("win");
               sfx.win();
             } else {
               sfx.lose();
             }
-            onMatchEnd?.({
-              kind: player === 1 || config.opponent === "friend" ? "win" : "lose",
-            });
-            getOpponentComment(
-              config,
-              "Connect 4",
-              player === 2 ? "Connected four!" : "Nice connect four.",
-              player === 2 ? "win" : "lose",
-            ).then(onCommentary);
+            onMatchEnd?.({ kind: localWon ? "win" : "lose" });
+            if (!remote) {
+              getOpponentComment(
+                config,
+                "Connect 4",
+                player === 2 ? "Connected four!" : "Nice connect four.",
+                player === 2 ? "win" : "lose",
+              ).then(onCommentary);
+            }
             return;
           }
           if (next[0].every((c) => c !== 0)) {
             setIsDraw(true);
+            pushRef.current({ board: next, turn: player, winCells: null, isDraw: true });
             onMatchEnd?.({ kind: "draw" });
-            if (player === 2) {
+            if (player === 2 && !remote) {
               getOpponentComment(config, "Connect 4", "All chutes filled — draw!", "draw").then(onCommentary);
             }
             return;
           }
           const nextTurn: Cell = player === 1 ? 2 : 1;
           setTurn(nextTurn);
-          if (player === 2) {
+          pushRef.current({ board: next, turn: nextTurn, winCells: null, isDraw: false });
+          if (player === 2 && !remote) {
             getOpponentComment(config, "Connect 4", `Dropped into column ${col + 1}.`).then(onCommentary);
           }
         }
       };
       dropTimerRef.current = setTimeout(step, 34);
     },
-    [board, winCells, isDraw, dropping, config, onCommentary, onMatchEnd],
+    [board, winCells, isDraw, dropping, config, remote, localSeat, onCommentary, onMatchEnd],
+  );
+
+  const { sendIntent, pushState } = useRemoteGameSync<Connect4Snapshot, { col: number }>({
+    gameId: "connect4",
+    remote,
+    getSnapshot: () => ({ board, turn, winCells, isDraw }),
+    applySnapshot: (snap) => {
+      setBoard(snap.board);
+      setTurn(snap.turn);
+      setWinCells(snap.winCells);
+      setIsDraw(snap.isDraw);
+      sfx.drop();
+      if (snap.winCells && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        const winner = snap.board[snap.winCells[0][0]][snap.winCells[0][1]];
+        const won = winner === localSeat;
+        if (won) {
+          emitAsciiFx("win");
+          sfx.win();
+        } else {
+          sfx.lose();
+        }
+        onMatchEnd?.({ kind: won ? "win" : "lose" });
+      } else if (snap.isDraw && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        onMatchEnd?.({ kind: "draw" });
+      }
+    },
+    onGuestIntent: (act) => {
+      if (turn === 2) executeHostDrop(act.col, 2);
+    },
+  });
+
+  useEffect(() => {
+    pushRef.current = pushState;
+  }, [pushState]);
+
+  const executeDrop = useCallback(
+    (col: number, player: Cell) => {
+      if (!canLocalAct) return;
+      if (remote && remote.role === "guest") {
+        sendIntent({ col });
+        return;
+      }
+      executeHostDrop(col, player);
+    },
+    [remote, canLocalAct, sendIntent, executeHostDrop],
   );
 
   useEffect(() => {
@@ -266,15 +340,15 @@ export function Connect4Game({ config, onStatusChange, onCommentary, onMatchEnd 
     const rng = rngRef.current;
     const t = setTimeout(() => {
       const col = pickAiCol(board, config.difficulty, rng);
-      if (col !== -1) executeDrop(col, 2);
+      if (col !== -1) executeHostDrop(col, 2);
     }, humanThinkMs(config.difficulty, "normal"));
     return () => clearTimeout(t);
-  }, [isAiTurn, dropping, board, config.difficulty, executeDrop]);
+  }, [isAiTurn, dropping, board, config.difficulty, executeHostDrop]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"]')) return;
-      if (isAiTurn || dropping || winCells || isDraw) return;
+      if (!canLocalAct) return;
       const num = Number(e.key);
       if (num >= 1 && num <= 7) {
         executeDrop(num - 1, turn);
@@ -282,17 +356,17 @@ export function Connect4Game({ config, onStatusChange, onCommentary, onMatchEnd 
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isAiTurn, dropping, winCells, isDraw, turn, executeDrop]);
+  }, [canLocalAct, turn, executeDrop]);
 
   const isWinCell = (r: number, c: number) => winCells?.some(([wr, wc]) => wr === r && wc === c) ?? false;
 
   return (
     <div className="flex flex-col items-center gap-5">
       <div className="flex items-center gap-6 text-xs text-[#9ca3af]">
-        <span className="text-[#fb923c] font-bold">◉ P1 AMBER</span>
+        <span className="text-[#fb923c] font-bold">◉ P1 {remote?.role === "host" ? "YOU" : remote?.role === "guest" ? remote.peerName : "AMBER"}</span>
         <span>vs</span>
         <span className="text-[#60a5fa] font-bold">
-          ◉ {config.opponent === "friend" ? "P2 COBALT" : "LUNA COBALT"}
+          ◉ {remote ? (remote.role === "guest" ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2 COBALT" : "LUNA COBALT"}
         </span>
       </div>
 
@@ -300,7 +374,7 @@ export function Connect4Game({ config, onStatusChange, onCommentary, onMatchEnd 
       <div className="border-2 border-transparent px-1.5 sm:px-3">
         <div className="grid grid-cols-7 gap-1 sm:gap-2">
           {Array.from({ length: COLS }).map((_, c) => {
-            const canDrop = getDropRow(board, c) !== -1 && !winCells && !isDraw && !isAiTurn && !dropping;
+            const canDrop = getDropRow(board, c) !== -1 && canLocalAct;
             return (
               <button
                 key={c}
@@ -331,7 +405,7 @@ export function Connect4Game({ config, onStatusChange, onCommentary, onMatchEnd 
               const isDrop = dropping && dropping.col === c && dropping.row === r;
               const activeVal: Cell = isDrop ? dropping.player : cell;
               const won = isWinCell(r, c);
-              const canDrop = getDropRow(board, c) !== -1 && !winCells && !isDraw && !isAiTurn && !dropping;
+              const canDrop = getDropRow(board, c) !== -1 && canLocalAct;
               return (
                 <button
                   key={`${r}-${c}`}

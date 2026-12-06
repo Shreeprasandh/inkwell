@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameComponentProps } from "@/lib/ai/types";
-import { emitAsciiFx } from "@/lib/ascii/fx";
+import { emitAsciiFx, emitHudState } from "@/lib/ascii/fx";
 import { getMatchRng, shuffleInPlace } from "@/lib/games/rng";
 import { useCanvasStage } from "@/lib/ascii/useCanvasStage";
 import { ArcadeStage } from "@/components/ArcadeStage";
@@ -144,7 +144,7 @@ function advancePieceAndLock(s: TetrisSim, simTime: number, cb: TetrisCallbacks)
 
   if (fullRows.length > 0) {
     s.flashRows = fullRows;
-    s.flashUntil = simTime + 0.14;
+    s.flashUntil = simTime + 0.18;
     const kept = s.board.filter((_, idx) => !fullRows.includes(idx));
     while (kept.length < ROWS) kept.unshift(Array<string | null>(COLS).fill(null));
     s.board = kept;
@@ -158,15 +158,32 @@ function advancePieceAndLock(s: TetrisSim, simTime: number, cb: TetrisCallbacks)
     const newLevel = 1 + Math.floor(s.lines / 10);
     if (newLevel > s.level) {
       s.level = newLevel;
-      sfx.win();
+      sfx.levelUp();
       cb.onCommentary(`Tetris Level ${newLevel} reached!`);
+      emitAsciiFx("stage", { label: `LEVEL ${newLevel} · SPEED UP!` });
+    } else if (isTetris) {
+      sfx.combo(mult > 1 ? 4 : 3);
+      emitAsciiFx("combo", { label: mult > 1 ? "BACK-TO-BACK TETRIS!" : "TETRIS ×4!" });
     } else {
       sfx.clear();
+      emitAsciiFx("clear", { label: fullRows.length >= 2 ? `${fullRows.length}× LINE CLEAR` : undefined });
     }
-    emitAsciiFx(isTetris ? "win" : "capture");
   } else {
     sfx.drop();
   }
+
+  let highStack = false;
+  for (let r = 0; r < 5; r++) {
+    if (s.board[r].some((cell) => cell !== null)) {
+      highStack = true;
+      break;
+    }
+  }
+  emitHudState({
+    intensity: highStack ? 0.9 : Math.min(0.85, 0.42 + (s.level - 1) * 0.08),
+    combo: s.b2b ? 2 : 0,
+    urgent: highStack,
+  });
 
   if (s.bag.length === 0) s.bag = nextBag(s.rng);
   const nextSpawn = spawnPiece(s.nextId);
@@ -263,6 +280,15 @@ function stepAndRenderTetris(
     ctx.fillText("▓▓", x * CELL + CELL / 2, y * CELL + CELL / 2);
   }
 
+  // Visual lock-delay gauge right under piece when settling
+  if (s.lockTimer > 0.04) {
+    const lockRatio = Math.min(1, s.lockTimer / 0.45);
+    ctx.fillStyle = "rgba(250, 204, 21, 0.25)";
+    ctx.fillRect(s.current.x * CELL + 4, (s.current.y + 3) * CELL - 4, CELL * 3 - 8, 3);
+    ctx.fillStyle = lockRatio > 0.72 ? "#fb7185" : "#facc15";
+    ctx.fillRect(s.current.x * CELL + 4, (s.current.y + 3) * CELL - 4, (CELL * 3 - 8) * lockRatio, 3);
+  }
+
   ctx.fillStyle = "#22d3ee";
   ctx.fillRect(COLS * CELL, 0, 2, H);
 
@@ -296,9 +322,14 @@ function stepAndRenderTetris(
   ctx.fillStyle = "#facc15";
   ctx.fillText(`${s.score} PTS`, sx + 54, 286);
 
-  if (simTime < s.flashUntil) {
-    ctx.fillStyle = "rgba(250, 204, 21, 0.35)";
-    ctx.fillRect(0, 0, COLS * CELL, H);
+  if (simTime < s.flashUntil && s.flashRows.length > 0) {
+    const flashFade = Math.max(0.15, (s.flashUntil - simTime) / 0.18);
+    for (const fr of s.flashRows) {
+      ctx.fillStyle = `rgba(253, 224, 71, ${(0.55 * flashFade).toFixed(2)})`;
+      ctx.fillRect(0, fr * CELL, COLS * CELL, CELL);
+      ctx.fillStyle = `rgba(255, 255, 255, ${(0.9 * flashFade).toFixed(2)})`;
+      ctx.fillText("════════════", (COLS * CELL) / 2, fr * CELL + CELL / 2);
+    }
   }
 }
 

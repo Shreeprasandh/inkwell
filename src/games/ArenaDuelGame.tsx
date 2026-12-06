@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameComponentProps } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
-import { emitAsciiFx } from "@/lib/ascii/fx";
+import { emitAsciiFx, emitHudState } from "@/lib/ascii/fx";
 import { getMatchRng } from "@/lib/games/rng";
+import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
 
 interface Fighter {
@@ -32,8 +33,17 @@ function bar(cur: number, max: number, width = 16): string {
   return "█".repeat(filled) + "░".repeat(width - filled);
 }
 
+interface ArenaSnapshot {
+  p1: Fighter;
+  p2: Fighter;
+  turn: 1 | 2;
+  log: Array<{ id: number; text: string }>;
+  winner: 1 | 2 | null;
+}
+
 export function ArenaDuelGame({
   config,
+  remote,
   onStatusChange,
   onCommentary,
   onMatchEnd,
@@ -42,7 +52,11 @@ export function ArenaDuelGame({
   const [p1, setP1] = useState<Fighter>({ hp: 100, maxHp: 100, mp: 40, guarding: false });
   const [p2, setP2] = useState<Fighter>({ hp: 100, maxHp: 100, mp: 40, guarding: false });
   const [turn, setTurn] = useState<1 | 2>(1);
-  const [log, setLog] = useState<string[]>(["ARENA INITIALIZED. FIGHT!"]);
+  const [log, setLog] = useState<Array<{ id: number; text: string }>>([
+    { id: 0, text: "ARENA INITIALIZED. FIGHT!" },
+  ]);
+  const [floatingTag, setFloatingTag] = useState<{ id: number; text: string; color: string } | null>(null);
+  const logIdRef = useRef(1);
   const [anim, setAnim] = useState<{
     actor: 1 | 2;
     kind: "slash" | "guard" | "focus";
@@ -58,29 +72,41 @@ export function ArenaDuelGame({
     };
   }, []);
 
-  const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner;
+  const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !winner;
+  const localSeat = remote?.localSeat ?? 1;
+  const canLocalAct = !isAiTurn && !winner && !anim && (!remote || (remote.status === "connected" && turn === localSeat));
+  const remoteEndFiredRef = useRef(false);
+  const pushRef = useRef<(s?: ArenaSnapshot) => void>(() => {});
 
   useEffect(() => {
     if (winner) {
       onStatusChange(
-        winner === 1
-          ? "P1 VICTORY — K.O.!"
-          : config.opponent === "friend"
-            ? "P2 VICTORY — K.O.!"
-            : "LUNA K.O.'D YOU!",
+        remote
+          ? winner === localSeat
+            ? "YOU WIN — K.O.!"
+            : `${remote.peerName} K.O.'D YOU!`
+          : winner === 1
+            ? "P1 VICTORY — K.O.!"
+            : config.opponent === "friend"
+              ? "P2 VICTORY — K.O.!"
+              : "LUNA K.O.'D YOU!",
       );
     } else {
       onStatusChange(
-        turn === 1
-          ? "P1 TURN — CHOOSE COMBAT ACTION"
-          : config.opponent === "friend"
-            ? "P2 TURN — CHOOSE COMBAT ACTION"
-            : "LUNA PREPARING STRIKE...",
+        remote
+          ? turn === localSeat
+            ? "YOUR TURN — CHOOSE COMBAT ACTION"
+            : `WAITING FOR ${remote.peerName}...`
+          : turn === 1
+            ? "P1 TURN — CHOOSE COMBAT ACTION"
+            : config.opponent === "friend"
+              ? "P2 TURN — CHOOSE COMBAT ACTION"
+              : "LUNA PREPARING STRIKE...",
       );
     }
-  }, [winner, turn, config.opponent, onStatusChange]);
+  }, [winner, turn, config.opponent, remote, localSeat, onStatusChange]);
 
-  const act = useCallback(
+  const actHost = useCallback(
     (action: ActionType, by: 1 | 2): boolean => {
       if (winner) return false;
       if (!rngRef.current) rngRef.current = getMatchRng("arena");
@@ -91,7 +117,7 @@ export function ArenaDuelGame({
       let msg = "";
       let animState: { actor: 1 | 2; kind: "slash" | "guard" | "focus"; hitTarget: boolean } | null = null;
 
-      const actorLabel = by === 1 ? "P1" : config.opponent === "friend" ? "P2" : "LUNA";
+      const actorLabel = by === 1 ? "P1" : remote ? remote.peerName : config.opponent === "friend" ? "P2" : "LUNA";
       if (action === "strike") {
         const base = 14 + Math.floor(rng() * 5);
         const dmg = target.guarding ? Math.floor(base * 0.5) : base;
@@ -99,6 +125,8 @@ export function ArenaDuelGame({
         actor.mp = Math.min(60, actor.mp + 8);
         msg = `${actorLabel} STRIKES for ${dmg} DMG${target.guarding ? " (GUARDED)" : ""}!`;
         sfx.slash();
+        emitAsciiFx("capture");
+        setFloatingTag({ id: logIdRef.current, text: `-${dmg} HP`, color: "#fb923c" });
         animState = { actor: by, kind: "slash", hitTarget: true };
       } else if (action === "heavy" && actor.mp >= 15) {
         actor.mp -= 15;
@@ -107,13 +135,15 @@ export function ArenaDuelGame({
         target.hp = Math.max(0, target.hp - dmg);
         msg = `${actorLabel} HEAVY CLEAVE for ${dmg} DMG${target.guarding ? " (GUARDED)" : ""}!`;
         sfx.explosion();
-        emitAsciiFx("explosion");
+        emitAsciiFx("damage", { label: `HEAVY -${dmg}`, shake: true });
+        setFloatingTag({ id: logIdRef.current, text: `HEAVY -${dmg}!`, color: "#facc15" });
         animState = { actor: by, kind: "slash", hitTarget: true };
       } else if (action === "guard") {
         actor.guarding = true;
         actor.mp = Math.min(60, actor.mp + 15);
         msg = `${actorLabel} raises IRON GUARD (+15 MP, 50% DMG block).`;
         sfx.click();
+        setFloatingTag({ id: logIdRef.current, text: "+GUARD · +15 MP", color: "#38bdf8" });
         animState = { actor: by, kind: "guard", hitTarget: false };
       } else if (action === "focus") {
         const heal = 12;
@@ -121,6 +151,7 @@ export function ArenaDuelGame({
         actor.mp = Math.min(60, actor.mp + 12);
         msg = `${actorLabel} FOCUSES (+${heal} HP, +12 MP).`;
         sfx.sonar();
+        setFloatingTag({ id: logIdRef.current, text: `+${heal} HP`, color: "#4ade80" });
         animState = { actor: by, kind: "focus", hitTarget: false };
       } else if (action === "overdrive" && actor.mp >= 35) {
         actor.mp -= 35;
@@ -128,7 +159,8 @@ export function ArenaDuelGame({
         target.hp = Math.max(0, target.hp - dmg);
         msg = `${actorLabel} OVERDRIVE BURST for ${dmg} DMG${target.guarding ? " (GUARDED)" : ""}!`;
         sfx.explosion();
-        emitAsciiFx("explosion");
+        emitAsciiFx("damage", { label: `OVERDRIVE -${dmg}!`, shake: true });
+        setFloatingTag({ id: logIdRef.current, text: `⚡ OVERDRIVE -${dmg}`, color: "#f43f5e" });
         animState = { actor: by, kind: "slash", hitTarget: true };
       } else {
         return false;
@@ -136,39 +168,92 @@ export function ArenaDuelGame({
 
       if (animTimerRef.current) clearTimeout(animTimerRef.current);
       setAnim(animState);
-      animTimerRef.current = setTimeout(() => setAnim(null), 340);
+      animTimerRef.current = setTimeout(() => {
+        setAnim(null);
+        setFloatingTag(null);
+      }, 420);
 
-      const nextP1Hp = by === 1 ? actor.hp : target.hp;
-      onScoreChange?.(nextP1Hp);
+      const nextP1 = by === 1 ? actor : target;
+      const nextP2 = by === 1 ? target : actor;
+      onScoreChange?.(remote ? (localSeat === 1 ? nextP1.hp : nextP2.hp) : nextP1.hp);
+      emitHudState({
+        intensity: nextP1.hp <= 30 || nextP2.hp <= 30 ? 0.92 : 0.56,
+        urgent: (remote ? (localSeat === 1 ? nextP1.hp : nextP2.hp) : nextP1.hp) <= 25,
+      });
 
-      if (by === 1) {
-        setP1(actor);
-        setP2(target);
-      } else {
-        setP2(actor);
-        setP1(target);
-      }
+      setP1(nextP1);
+      setP2(nextP2);
+      const nextId = logIdRef.current++;
+      const nextLog = [{ id: nextId, text: msg }, ...log.slice(0, 4)];
+      setLog(nextLog);
 
-      setLog((prev) => [msg, ...prev.slice(0, 4)]);
       if (target.hp <= 0) {
         setWinner(by);
-        const humanWon = by === 1 || config.opponent === "friend";
-        if (humanWon) {
+        pushRef.current({ p1: nextP1, p2: nextP2, turn: by, log: nextLog, winner: by });
+        const localWon = remote ? by === localSeat : by === 1 || config.opponent === "friend";
+        if (localWon) {
           emitAsciiFx("win");
           sfx.win();
         } else {
           sfx.lose();
         }
-        onMatchEnd?.({
-          kind: by === 1 || config.opponent === "friend" ? "win" : "lose",
-          score: nextP1Hp,
-        });
+        onMatchEnd?.({ kind: localWon ? "win" : "lose", score: localSeat === 1 ? nextP1.hp : nextP2.hp });
         return true;
       }
-      setTurn(by === 1 ? 2 : 1);
+      const nextTurn: 1 | 2 = by === 1 ? 2 : 1;
+      setTurn(nextTurn);
+      pushRef.current({ p1: nextP1, p2: nextP2, turn: nextTurn, log: nextLog, winner: null });
       return false;
     },
-    [p1, p2, winner, config.opponent, onMatchEnd, onScoreChange],
+    [p1, p2, log, winner, config.opponent, remote, localSeat, onMatchEnd, onScoreChange],
+  );
+
+  const { sendIntent, pushState } = useRemoteGameSync<ArenaSnapshot, { action: ActionType }>({
+    gameId: "arena",
+    remote,
+    getSnapshot: () => ({ p1, p2, turn, log, winner }),
+    applySnapshot: (snap) => {
+      setP1(snap.p1);
+      setP2(snap.p2);
+      setTurn(snap.turn);
+      setLog(snap.log);
+      setWinner(snap.winner);
+      sfx.slash();
+      emitHudState({
+        intensity: snap.p1.hp <= 30 || snap.p2.hp <= 30 ? 0.92 : 0.56,
+        urgent: (localSeat === 1 ? snap.p1.hp : snap.p2.hp) <= 25,
+      });
+      if (snap.winner && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        const won = snap.winner === localSeat;
+        if (won) {
+          emitAsciiFx("win");
+          sfx.win();
+        } else {
+          sfx.lose();
+        }
+        onMatchEnd?.({ kind: won ? "win" : "lose", score: localSeat === 1 ? snap.p1.hp : snap.p2.hp });
+      }
+    },
+    onGuestIntent: (act) => {
+      if (turn === 2) actHost(act.action, 2);
+    },
+  });
+
+  useEffect(() => {
+    pushRef.current = pushState;
+  }, [pushState]);
+
+  const act = useCallback(
+    (action: ActionType, by: 1 | 2): boolean => {
+      if (!canLocalAct) return false;
+      if (remote && remote.role === "guest") {
+        sendIntent({ action });
+        return false;
+      }
+      return actHost(action, by);
+    },
+    [remote, canLocalAct, sendIntent, actHost],
   );
 
   useEffect(() => {
@@ -196,7 +281,7 @@ export function ArenaDuelGame({
       } else if (config.difficulty !== "casual" && p1.mp >= 35 && rng() < 0.5) {
         choice = "guard";
       }
-      const killed = act(choice, 2);
+      const killed = actHost(choice, 2);
       getOpponentComment(
         config,
         "Arena Duel",
@@ -205,14 +290,14 @@ export function ArenaDuelGame({
       ).then(onCommentary);
     }, humanThinkMs(config.difficulty, "quick"));
     return () => clearTimeout(timer);
-  }, [isAiTurn, p1.hp, p1.mp, p1.guarding, p2.hp, p2.mp, config, act, onCommentary]);
+  }, [isAiTurn, p1.hp, p1.mp, p1.guarding, p2.hp, p2.mp, config, actHost, onCommentary]);
 
   const currentMp = turn === 1 ? p1.mp : p2.mp;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"]')) return;
-      if (winner || isAiTurn || anim) return;
+      if (!canLocalAct) return;
       if (e.key === "1") act("strike", turn);
       else if (e.key === "2" && currentMp >= 15) act("heavy", turn);
       else if (e.key === "3") act("guard", turn);
@@ -221,7 +306,7 @@ export function ArenaDuelGame({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [winner, isAiTurn, anim, turn, currentMp, act]);
+  }, [canLocalAct, turn, currentMp, act]);
 
   const p1Sprite =
     anim?.actor === 1
@@ -268,7 +353,16 @@ export function ArenaDuelGame({
           </div>
         </div>
 
-        <div className="border border-[#1f161b] bg-[#060406] py-6 px-3 sm:py-8 sm:px-14 flex items-center justify-between">
+        <div className="relative border border-[#1f161b] bg-[#060406] py-6 px-3 sm:py-8 sm:px-14 flex items-center justify-between overflow-hidden">
+          {floatingTag && (
+            <span
+              key={floatingTag.id}
+              className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 text-xs font-bold tracking-widest animate-callout-rise"
+              style={{ color: floatingTag.color }}
+            >
+              {floatingTag.text}
+            </span>
+          )}
           <pre
             className={`text-base sm:text-2xl leading-tight font-bold transition-transform ${
               anim?.actor === 1 && anim.kind === "slash" ? "translate-x-5" : ""
@@ -294,14 +388,14 @@ export function ArenaDuelGame({
 
         <div className="text-[11px] text-[#9ca3af] space-y-1 border-t border-[#1f161b] pt-2">
           {log.map((entry, idx) => (
-            <div key={idx} className={idx === 0 ? "text-[#f4f1ea] font-bold" : "opacity-60"}>
-              &gt; {entry}
+            <div key={entry.id} className={`${idx === 0 ? "text-[#f4f1ea] font-bold animate-banner-wipe" : "opacity-60"}`}>
+              &gt; {entry.text}
             </div>
           ))}
         </div>
       </div>
 
-      {!winner && !isAiTurn && (
+      {canLocalAct && (
         <div className="flex flex-wrap justify-center gap-2">
           <button
             type="button"

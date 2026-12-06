@@ -9,8 +9,11 @@ import {
   INK_SCALE,
   INK_SHIMMER,
   hash2,
+  pickRandomBurstShape,
+  pickRandomFxPalette,
   type RGB,
 } from "@/lib/ascii/cellEngine";
+import { getPrefsSnapshot, resolveReducedMotion } from "@/lib/games/stats";
 
 interface Props {
   game: GameMeta;
@@ -812,9 +815,7 @@ export function CartridgePreview({ game, hovered }: Props) {
     const field = fieldRef.current;
     const renderer = PREVIEW_RENDERERS[game.id];
     const [rgb1, rgb2] = [game.palette.rgbPrimary, game.palette.rgbSecondary];
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reducedMotion = resolveReducedMotion();
 
     let phaseOffset = 0;
     for (let i = 0; i < game.id.length; i++) {
@@ -860,7 +861,10 @@ export function CartridgePreview({ game, hovered }: Props) {
       const rect = canvas.getBoundingClientRect();
       const col = Math.floor((e.clientX - rect.left) / field.cellW);
       const row = Math.floor((e.clientY - rect.top) / field.cellH);
-      field.spawnBurst(col, row, rgb2, 14, "✦*+#·");
+      const isPrismatic = getPrefsSnapshot().fxColorMode === "prismatic";
+      const colors = pickRandomFxPalette(rgb1, rgb2, isPrismatic);
+      const shape = isPrismatic ? pickRandomBurstShape() : "supernova-ring";
+      field.spawnFxBurst(col, row, { colors, shape, count: 16 });
     };
 
     canvas.addEventListener("pointermove", onPointerMove, { passive: true });

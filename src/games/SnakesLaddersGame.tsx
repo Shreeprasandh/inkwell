@@ -6,6 +6,7 @@ import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { AsciiDie, useAnimatedDieRoll } from "@/components/AsciiDie";
+import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
 
 const LADDERS: Record<number, number> = {
@@ -79,23 +80,37 @@ function buildSnakeSvg(from: number, to: number, idx: number) {
 }
 
 function pointOnGlidePath(from: number, to: number, kind: "ladder" | "snake", t: number): { x: number; y: number } {
+  const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
   if (kind === "ladder") {
     const a = tileCenter(from);
     const b = tileCenter(to);
-    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    return { x: a.x + (b.x - a.x) * eased, y: a.y + (b.y - a.y) * eased };
   }
   const snakeKeys = Object.keys(SNAKES);
   const idx = Math.max(0, snakeKeys.indexOf(String(from)));
   const { a, c1, c2, b } = buildSnakeSvg(from, to, idx);
-  const u = 1 - t;
+  const u = 1 - eased;
   return {
-    x: u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x,
-    y: u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y,
+    x: u * u * u * a.x + 3 * u * u * eased * c1.x + 3 * u * eased * eased * c2.x + eased * eased * eased * b.x,
+    y: u * u * u * a.y + 3 * u * u * eased * c1.y + 3 * u * eased * eased * c2.y + eased * eased * eased * b.y,
   };
+}
+
+interface SlSnapshot {
+  p1Pos: number;
+  p2Pos: number;
+  turn: 1 | 2;
+  die: number;
+  hasRolled: boolean;
+  rolling: boolean;
+  moving: boolean;
+  eventBanner: string;
+  winner: 1 | 2 | null;
 }
 
 export function SnakesLaddersGame({
   config,
+  remote,
   onStatusChange,
   onCommentary,
   onMatchEnd,
@@ -129,26 +144,42 @@ export function SnakesLaddersGame({
     };
   }, []);
 
-  const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner && !moving && !rolling;
+  const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !winner && !moving && !rolling;
+  const localSeat = remote?.localSeat ?? 1;
+  const canLocalAct = !isAiTurn && !winner && !moving && !rolling && (!remote || (remote.status === "connected" && turn === localSeat));
+  const remoteEndFiredRef = useRef(false);
+  const pushRef = useRef<(s?: SlSnapshot) => void>(() => {});
 
   useEffect(() => {
-    if (winner === 1) onStatusChange("PLAYER 1 REACHED 100 — VICTORY!");
-    else if (winner === 2)
-      onStatusChange(config.opponent === "friend" ? "PLAYER 2 REACHED 100!" : "LUNA REACHED 100!");
-    else onStatusChange(eventBanner);
-  }, [winner, eventBanner, config.opponent, onStatusChange]);
+    if (winner === 1) {
+      onStatusChange(remote ? `${remote.role === "host" ? "YOU" : remote.peerName} REACHED 100 — VICTORY!` : "PLAYER 1 REACHED 100 — VICTORY!");
+    } else if (winner === 2) {
+      onStatusChange(
+        remote
+          ? `${remote.role === "guest" ? "YOU" : remote.peerName} REACHED 100 — VICTORY!`
+          : config.opponent === "friend"
+            ? "PLAYER 2 REACHED 100!"
+            : "LUNA REACHED 100!",
+      );
+    } else {
+      onStatusChange(eventBanner);
+    }
+  }, [winner, eventBanner, config.opponent, remote, onStatusChange]);
 
-  const roll = useCallback(() => {
+  const rollHost = useCallback(() => {
     if (winner || moving || rolling) return;
     setRolling(true);
-    const who = turn === 1 ? "P1" : config.opponent === "friend" ? "P2" : "LUNA";
-    setEventBanner(`${who} ROLLING THE DIE...`);
+    const who = turn === 1 ? "P1" : remote ? remote.peerName : config.opponent === "friend" ? "P2" : "LUNA";
+    const startBanner = `${who} ROLLING THE DIE...`;
+    setEventBanner(startBanner);
+    pushRef.current({ p1Pos, p2Pos, turn, die, hasRolled, rolling: true, moving: false, eventBanner: startBanner, winner: null });
 
     rollWithPhysics({
       onFrame: (face) => setDie(face),
       onSettled: (rolled) => {
         setRolling(false);
         setHasRolled(true);
+        setDie(rolled);
         setMoving(true);
         const activePlayer = turn;
         const startPos = activePlayer === 1 ? p1Pos : p2Pos;
@@ -156,42 +187,49 @@ export function SnakesLaddersGame({
         const bonusTag = rolled === 6 ? " (BONUS ROLL!)" : "";
 
         if (startPos + rolled > 100) {
-          setEventBanner(`${who} ROLLED ${rolled} — NEED EXACT ${100 - startPos} TO FINISH${bonusTag}`);
+          const nextTurn: 1 | 2 = rolled !== 6 ? (activePlayer === 1 ? 2 : 1) : activePlayer;
+          const b = `${who} ROLLED ${rolled} — NEED EXACT ${100 - startPos} TO FINISH${bonusTag}`;
+          setEventBanner(b);
           setMoving(false);
-          if (rolled !== 6) setTurn(activePlayer === 1 ? 2 : 1);
+          if (rolled !== 6) setTurn(nextTurn);
+          pushRef.current({ p1Pos, p2Pos, turn: nextTurn, die: rolled, hasRolled: true, rolling: false, moving: false, eventBanner: b, winner: null });
           return;
         }
 
         let cur = startPos;
         const target = startPos + rolled;
-        setEventBanner(`${who} ROLLED ${rolled} → STEPPING FORWARD`);
+        let nextP1Val = p1Pos;
+        let nextP2Val = p2Pos;
+        const stepBanner = `${who} ROLLED ${rolled} → STEPPING FORWARD`;
+        setEventBanner(stepBanner);
+        pushRef.current({ p1Pos: nextP1Val, p2Pos: nextP2Val, turn: activePlayer, die: rolled, hasRolled: true, rolling: false, moving: true, eventBanner: stepBanner, winner: null });
 
-        const finalizeTurn = (finalPos: number) => {
+        const finalizeTurn = (finalPos: number, bannerMsg: string) => {
+          if (activePlayer === 1) nextP1Val = finalPos;
+          else nextP2Val = finalPos;
           setMoving(false);
           setActiveJump(null);
           setGlide(null);
-          const nextP1 = activePlayer === 1 ? finalPos : p1Pos;
-          onScoreChange?.(nextP1);
+          onScoreChange?.(remote ? (localSeat === 1 ? nextP1Val : nextP2Val) : nextP1Val);
 
           if (finalPos === 100) {
             setWinner(activePlayer);
-            if (activePlayer === 1 || config.opponent === "friend") {
+            pushRef.current({ p1Pos: nextP1Val, p2Pos: nextP2Val, turn: activePlayer, die: rolled, hasRolled: true, rolling: false, moving: false, eventBanner: bannerMsg, winner: activePlayer });
+            const localWon = remote ? activePlayer === localSeat : activePlayer === 1 || config.opponent === "friend";
+            if (localWon) {
               emitAsciiFx("win");
               sfx.win();
             } else {
               sfx.lose();
-              getOpponentComment(config, "Snakes & Ladders", "Reached tile 100!", "win").then(onCommentary);
+              if (!remote) getOpponentComment(config, "Snakes & Ladders", "Reached tile 100!", "win").then(onCommentary);
             }
-            onMatchEnd?.({
-              kind: activePlayer === 1 || config.opponent === "friend" ? "win" : "lose",
-              score: nextP1,
-            });
+            onMatchEnd?.({ kind: localWon ? "win" : "lose", score: localSeat === 1 ? nextP1Val : nextP2Val });
             return;
           }
-          if (rolled !== 6) {
-            setTurn(activePlayer === 1 ? 2 : 1);
-          }
-          if (activePlayer === 2 && config.opponent !== "friend") {
+          const nextTurn: 1 | 2 = rolled !== 6 ? (activePlayer === 1 ? 2 : 1) : activePlayer;
+          if (rolled !== 6) setTurn(nextTurn);
+          pushRef.current({ p1Pos: nextP1Val, p2Pos: nextP2Val, turn: nextTurn, die: rolled, hasRolled: true, rolling: false, moving: false, eventBanner: bannerMsg, winner: null });
+          if (activePlayer === 2 && !remote && config.opponent !== "friend") {
             const mood = LADDERS[target] ? "big_play" : SNAKES[target] ? "setback" : "move";
             getOpponentComment(config, "Snakes & Ladders", `Rolled ${rolled} to tile ${finalPos}.`, mood).then(
               onCommentary,
@@ -199,7 +237,7 @@ export function SnakesLaddersGame({
           }
         };
 
-        const runGlide = (from: number, to: number, kind: "ladder" | "snake", durationMs: number) => {
+        const runGlide = (from: number, to: number, kind: "ladder" | "snake", durationMs: number, bannerMsg: string) => {
           const startedAt = performance.now();
           setGlide({ from, to, kind, player: activePlayer, progress: 0 });
           const tickGlide = (now: number) => {
@@ -210,7 +248,7 @@ export function SnakesLaddersGame({
             } else {
               glideRafRef.current = null;
               setPos(to);
-              finalizeTurn(to);
+              finalizeTurn(to, bannerMsg);
             }
           };
           glideRafRef.current = requestAnimationFrame(tickGlide);
@@ -219,58 +257,111 @@ export function SnakesLaddersGame({
         const hop = () => {
           if (cur < target) {
             cur++;
+            if (activePlayer === 1) nextP1Val = cur;
+            else nextP2Val = cur;
             setPos(cur);
             sfx.click();
+            pushRef.current({ p1Pos: nextP1Val, p2Pos: nextP2Val, turn: activePlayer, die: rolled, hasRolled: true, rolling: false, moving: true, eventBanner: stepBanner, winner: null });
             stepTimerRef.current = setTimeout(hop, 105);
             return;
           }
 
           if (LADDERS[cur]) {
             const dest = LADDERS[cur];
+            const lb = `${who} ROLLED ${rolled} → LADDER CLIMB ${cur} ↑ ${dest}!${bonusTag}`;
             setActiveJump({ from: cur, to: dest, kind: "ladder" });
-            setEventBanner(`${who} ROLLED ${rolled} → LADDER CLIMB ${cur} ↑ ${dest}!${bonusTag}`);
-            sfx.capture();
-            emitAsciiFx("capture");
-            runGlide(cur, dest, "ladder", 500);
+            setEventBanner(lb);
+            sfx.powerup();
+            emitAsciiFx("powerup", { label: `LADDER ↑ ${dest}` });
+            runGlide(cur, dest, "ladder", 500, lb);
             return;
           }
 
           if (SNAKES[cur]) {
             const dest = SNAKES[cur];
+            const sb = `${who} ROLLED ${rolled} → SNAKE SLIDE ${cur} ↓ ${dest}!${bonusTag}`;
             setActiveJump({ from: cur, to: dest, kind: "snake" });
-            setEventBanner(`${who} ROLLED ${rolled} → SNAKE SLIDE ${cur} ↓ ${dest}!${bonusTag}`);
+            setEventBanner(sb);
             sfx.explosion();
-            emitAsciiFx("explosion");
-            runGlide(cur, dest, "snake", 560);
+            emitAsciiFx("damage", { label: `SNAKE ↓ ${dest}`, shake: true });
+            runGlide(cur, dest, "snake", 560, sb);
             return;
           }
 
-          setEventBanner(`${who} ROLLED ${rolled} → TILE ${cur}${bonusTag}`);
-          finalizeTurn(cur);
+          const tb = `${who} ROLLED ${rolled} → TILE ${cur}${bonusTag}`;
+          setEventBanner(tb);
+          finalizeTurn(cur, tb);
         };
 
         stepTimerRef.current = setTimeout(hop, 160);
       },
     });
-  }, [winner, moving, rolling, turn, p1Pos, p2Pos, config, rollWithPhysics, onCommentary, onMatchEnd, onScoreChange]);
+  }, [winner, moving, rolling, turn, p1Pos, p2Pos, die, hasRolled, config, remote, localSeat, rollWithPhysics, onCommentary, onMatchEnd, onScoreChange]);
+
+  const { sendIntent, pushState } = useRemoteGameSync<SlSnapshot, { type: "ROLL" }>({
+    gameId: "snakes-ladders",
+    remote,
+    getSnapshot: () => ({ p1Pos, p2Pos, turn, die, hasRolled, rolling, moving, eventBanner, winner }),
+    applySnapshot: (snap) => {
+      setP1Pos(snap.p1Pos);
+      setP2Pos(snap.p2Pos);
+      setTurn(snap.turn);
+      setDie(snap.die);
+      setHasRolled(snap.hasRolled);
+      setRolling(snap.rolling);
+      setMoving(snap.moving);
+      setEventBanner(snap.eventBanner);
+      setWinner(snap.winner);
+      if (snap.rolling) sfx.dice();
+      else if (snap.moving) sfx.click();
+      onScoreChange?.(localSeat === 1 ? snap.p1Pos : snap.p2Pos);
+      if (snap.winner && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        const won = snap.winner === localSeat;
+        if (won) {
+          emitAsciiFx("win");
+          sfx.win();
+        } else {
+          sfx.lose();
+        }
+        onMatchEnd?.({ kind: won ? "win" : "lose", score: localSeat === 1 ? snap.p1Pos : snap.p2Pos });
+      }
+    },
+    onGuestIntent: (act) => {
+      if (turn === 2 && act.type === "ROLL") rollHost();
+    },
+  });
+
+  useEffect(() => {
+    pushRef.current = pushState;
+  }, [pushState]);
+
+  const roll = useCallback(() => {
+    if (!canLocalAct) return;
+    if (remote && remote.role === "guest") {
+      sendIntent({ type: "ROLL" });
+      return;
+    }
+    rollHost();
+  }, [canLocalAct, remote, sendIntent, rollHost]);
 
   useEffect(() => {
     if (!isAiTurn) return;
-    const t = setTimeout(() => roll(), humanThinkMs(config.difficulty, "quick"));
+    const t = setTimeout(() => rollHost(), humanThinkMs(config.difficulty, "quick"));
     return () => clearTimeout(t);
-  }, [isAiTurn, config.difficulty, roll]);
+  }, [isAiTurn, config.difficulty, rollHost]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"]')) return;
-      if (e.code === "Space" && !isAiTurn && !moving && !rolling && !winner) {
+      if (e.code === "Space" && canLocalAct) {
         e.preventDefault();
         roll();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isAiTurn, moving, rolling, winner, roll]);
+  }, [canLocalAct, roll]);
 
   return (
     <div className="flex flex-col lg:flex-row items-center justify-center gap-6">
@@ -415,14 +506,14 @@ export function SnakesLaddersGame({
           value={die}
           rolling={rolling}
           accentColor="#facc15"
-          disabled={isAiTurn || moving || rolling || Boolean(winner)}
+          disabled={!canLocalAct}
           onClick={roll}
           caption={rolling ? "ROLLING..." : moving ? "HOPPING..." : hasRolled ? `ROLLED ${die}` : "READY TO ROLL"}
         />
 
         <button
           type="button"
-          disabled={isAiTurn || moving || rolling || Boolean(winner)}
+          disabled={!canLocalAct}
           onClick={roll}
           className="px-5 py-2.5 text-xs font-bold border border-[#4ade80] text-[#4ade80] hover:bg-emerald-500/15 disabled:opacity-35 cursor-pointer"
         >

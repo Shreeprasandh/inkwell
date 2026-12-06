@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { emitAsciiFx } from "@/lib/ascii/fx";
 import { rollDieFace } from "@/lib/games/rng";
 import { sfx } from "@/lib/sound/sfx";
 
@@ -57,7 +58,12 @@ export function useAnimatedDieRoll() {
     });
 
     const settleTimer = setTimeout(() => {
-      sfx.dieLand();
+      if (finalFace === 6) {
+        sfx.diceSix();
+        emitAsciiFx("dice", { label: "★ ROLLED A 6! ★", shape: "fountain-embers" });
+      } else {
+        sfx.dieLand();
+      }
       onFrame(finalFace, false);
       onSettled(finalFace);
     }, elapsed + 185);
@@ -100,6 +106,7 @@ export function AsciiDie({
   }, [rolling]);
 
   const faceLines = DIE_FACES[value] ?? DIE_FACES[1];
+  const isSixLanded = !rolling && landCount > 0 && value === 6;
 
   return (
     <div className="flex flex-col items-center gap-1.5">
@@ -108,15 +115,16 @@ export function AsciiDie({
         onClick={onClick}
         disabled={disabled || !onClick}
         aria-label={`Dice tray showing ${value}`}
-        className={`relative border px-5 py-3 bg-[#06070b] transition-colors ${
+        className={`relative border px-5 py-3 bg-[#06070b] transition-all ${
           onClick && !disabled ? "cursor-pointer hover:bg-white/[0.04] active:scale-[0.98]" : "cursor-default"
-        }`}
+        } ${isSixLanded ? "animate-tile-pop" : ""}`}
         style={{
-          borderColor: rolling ? accentColor : landCount > 0 ? `${accentColor}aa` : "#2a2f3e",
+          borderColor: rolling || isSixLanded ? "#facc15" : landCount > 0 ? `${accentColor}aa` : "#2a2f3e",
+          boxShadow: isSixLanded ? "0 0 18px -4px rgba(250, 204, 21, 0.55)" : undefined,
         }}
       >
         <div className="text-[9px] tracking-[0.2em] text-[#8e95aa] mb-1 text-center">
-          {rolling ? "TUMBLING" : "DICE TRAY"}
+          {rolling ? "TUMBLING" : isSixLanded ? "★ CRITICAL SIX ★" : "DICE TRAY"}
         </div>
         <pre
           key={rolling ? "rolling" : `land-${landCount}-${value}`}

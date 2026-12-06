@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameComponentProps } from "@/lib/ai/types";
-import { emitAsciiFx } from "@/lib/ascii/fx";
+import { emitAsciiFx, emitHudState } from "@/lib/ascii/fx";
 import { useCanvasStage } from "@/lib/ascii/useCanvasStage";
 import { ArcadeStage } from "@/components/ArcadeStage";
 import { ArcadeKeyControls } from "@/components/ArcadeControls";
@@ -421,7 +421,7 @@ function stepAndRenderJumpman(
     }
     s.lives--;
     sfx.explosion();
-    emitAsciiFx("explosion");
+    emitAsciiFx("damage", { label: s.lives <= 0 ? "GAME OVER!" : "LIFE LOST!", shake: true });
     deps.onSyncHud(s, sprinting);
     if (s.lives <= 0) {
       deps.onFinishRun(s);
@@ -531,8 +531,8 @@ function stepAndRenderJumpman(
           } else if (pl.reward === "star") {
             s.starUntil = simTime + 8;
             s.score += 250;
-            sfx.win();
-            emitAsciiFx("win");
+            sfx.powerup();
+            emitAsciiFx("powerup", { label: "★ STARMAN!" });
             spawnPopup(pl.x + pl.w / 2, pl.y - 14, "SECRET STARMAN!", "#facc15");
             deps.onCommentary("Secret Starman! Invincible sprint active!");
           } else {
@@ -567,8 +567,8 @@ function stepAndRenderJumpman(
               s.standingPlat = null;
               s.stageBanner = "SECRET BONUS ROOM!";
               s.stageBannerUntil = simTime + 1.8;
-              sfx.capture();
-              emitAsciiFx("capture");
+              sfx.warp();
+              emitAsciiFx("stage", { label: "BONUS PIPE WARP!" });
               deps.onCommentary("Found the Secret Underground Coin Vault!");
               deps.onSyncHud(s, sprinting);
               break;
@@ -583,7 +583,8 @@ function stepAndRenderJumpman(
               s.standingPlat = null;
               s.stageBanner = `BACK IN WORLD ${s.lvl.id}`;
               s.stageBannerUntil = simTime + 1.4;
-              sfx.capture();
+              sfx.warp();
+              emitAsciiFx("stage", { label: `WORLD ${s.lvl.id}` });
               deps.onSyncHud(s, sprinting);
               break;
             }
@@ -596,8 +597,8 @@ function stepAndRenderJumpman(
             if (pl.reward === "star") {
               s.starUntil = simTime + 8;
               s.score += 200;
-              sfx.win();
-              emitAsciiFx("win");
+              sfx.powerup();
+              emitAsciiFx("powerup", { label: "★ STARMAN!" });
               spawnPopup(pl.x + pl.w / 2, pl.y - 14, "STARMAN INVINCIBLE!", "#facc15");
               deps.onCommentary("Starman active! Run through enemies!");
             } else if (pl.reward === "1up") {
@@ -723,8 +724,8 @@ function stepAndRenderJumpman(
         s.lives = Math.min(5, s.lives + 1);
       }
       spawnPopup(s.px, s.py - 24, `STAGE CLEAR +${400 + heightBonus}`, "#4ade80");
-      sfx.win();
-      emitAsciiFx("win");
+      sfx.levelUp();
+      emitAsciiFx("stage", { label: `WORLD ${stageLabel()} CLEAR!` });
 
       if (s.stageIdx < 3) {
         s.stageIdx++;
@@ -879,6 +880,19 @@ function stepAndRenderJumpman(
   if (simTime < s.stageBannerUntil) {
     ctx.fillStyle = "#facc15";
     ctx.fillText(`══ ${s.stageBanner} ══`, W / 2, 74);
+  }
+
+  if (phase === "playing" && !s.ended) {
+    const starRem = Math.max(0, s.starUntil - simTime);
+    const activeBuff =
+      starRem > 0
+        ? { label: "★ STARMAN", remainingSec: starRem, totalSec: 8, urgent: starRem < 2 }
+        : null;
+    emitHudState({
+      intensity: Math.min(1, starRem > 0 ? 0.88 : s.lives === 1 ? 0.85 : s.lvl.bossFight ? 0.78 : 0.48),
+      buff: activeBuff,
+      urgent: s.lives === 1 || Boolean(activeBuff?.urgent),
+    });
   }
 }
 

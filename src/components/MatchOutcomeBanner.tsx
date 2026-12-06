@@ -12,6 +12,9 @@ interface MatchOutcomeBannerProps {
   accentColor: string;
   stat?: GameStatEntry | null;
   score?: number | null;
+  playerName?: string;
+  playerId?: string;
+  screenShake?: boolean;
   onRematch: () => void;
   onDismiss: () => void;
   onBack: () => void;
@@ -42,6 +45,9 @@ export function MatchOutcomeBanner({
   accentColor,
   stat,
   score,
+  playerName,
+  playerId,
+  screenShake = true,
   onRematch,
   onDismiss,
   onBack,
@@ -52,10 +58,10 @@ export function MatchOutcomeBanner({
     typeof score === "number" && stat?.bestScore !== null && stat?.bestScore !== undefined && score > 0 && score >= stat.bestScore;
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/72 flex items-center justify-center p-3 sm:p-4 pointer-events-auto">
+    <div className="fixed inset-0 z-40 bg-black/72 flex items-center justify-center p-3 sm:p-4 pointer-events-auto animate-banner-wipe">
       <div
         className={`w-full max-w-md border-2 bg-[#07080c] p-4 sm:p-6 text-center flex flex-col items-center gap-3.5 ${
-          kind === "lose" ? "animate-ascii-shake" : "animate-card-slam"
+          kind === "lose" && screenShake ? "animate-ascii-shake" : "animate-card-slam"
         }`}
         style={{ borderColor: color }}
       >
@@ -67,14 +73,21 @@ export function MatchOutcomeBanner({
           {headline}
         </p>
 
+        {playerName && (
+          <div className="text-[10px] tracking-[0.18em] text-[#8e95aa] tabular-nums">
+            PLAYER: <span className="text-[#e6e4dd] font-bold">{playerName}</span>
+            {playerId ? ` · ${playerId}` : ""}
+          </div>
+        )}
+
         {isNewBest && (
-          <div className="text-[11px] font-bold tracking-widest px-2.5 py-0.5 border border-[#facc15] text-[#facc15] tabular-nums">
+          <div className="animate-tile-pop text-[11px] font-bold tracking-widest px-2.5 py-0.5 border border-[#facc15] text-[#facc15] tabular-nums">
             ★ NEW PERSONAL BEST: {score} ★
           </div>
         )}
 
         {stat && stat.played > 0 && (
-          <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] text-[#94a3b8] border border-[#1d2230] bg-[#0b0d14] px-3 py-1.5 tabular-nums w-full">
+          <div className="animate-tile-pop flex flex-wrap items-center justify-center gap-3 text-[11px] text-[#94a3b8] border border-[#1d2230] bg-[#0b0d14] px-3 py-1.5 tabular-nums w-full">
             <span>W {stat.wins}</span>
             <span>L {stat.losses}</span>
             <span>D {stat.draws}</span>

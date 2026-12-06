@@ -27,6 +27,95 @@ export interface AsciiCell {
   alpha: number;
 }
 
+export type BurstShape =
+  | "supernova-ring"
+  | "diagonal-confetti"
+  | "shockwave-grid"
+  | "vortex-spiral"
+  | "fountain-embers"
+  | "glyph-rain";
+
+export const FX_PALETTES: Record<string, readonly RGB[]> = {
+  prismatic: [
+    [245, 196, 81],
+    [56, 189, 248],
+    [52, 211, 153],
+    [251, 113, 133],
+    [192, 132, 252],
+  ],
+  cyber: [
+    [56, 189, 248],
+    [34, 211, 238],
+    [167, 139, 250],
+    [244, 114, 182],
+  ],
+  solar: [
+    [253, 224, 71],
+    [251, 146, 60],
+    [248, 113, 113],
+    [244, 63, 94],
+  ],
+  abyssal: [
+    [45, 212, 191],
+    [56, 189, 248],
+    [129, 140, 248],
+    [167, 243, 208],
+  ],
+  emerald: [
+    [74, 222, 128],
+    [52, 211, 153],
+    [250, 204, 21],
+    [56, 189, 248],
+  ],
+  synthwave: [
+    [244, 114, 182],
+    [192, 132, 252],
+    [56, 189, 248],
+    [253, 224, 71],
+  ],
+};
+
+const ALL_SHAPES: readonly BurstShape[] = [
+  "supernova-ring",
+  "diagonal-confetti",
+  "shockwave-grid",
+  "vortex-spiral",
+  "fountain-embers",
+  "glyph-rain",
+];
+
+const PALETTE_KEYS = Object.keys(FX_PALETTES);
+let lastPaletteIdx = -1;
+let lastShapeIdx = -1;
+
+export function pickRandomBurstShape(): BurstShape {
+  let idx = Math.floor(Math.random() * ALL_SHAPES.length);
+  if (idx === lastShapeIdx) idx = (idx + 1) % ALL_SHAPES.length;
+  lastShapeIdx = idx;
+  return ALL_SHAPES[idx];
+}
+
+export function pickRandomFxPalette(
+  primary?: RGB,
+  secondary?: RGB,
+  prismatic = true,
+): readonly RGB[] {
+  if (!prismatic && primary) {
+    return secondary ? [primary, secondary, [245, 240, 225]] : [primary, [245, 240, 225]];
+  }
+  let idx = Math.floor(Math.random() * PALETTE_KEYS.length);
+  if (idx === lastPaletteIdx) idx = (idx + 1) % PALETTE_KEYS.length;
+  lastPaletteIdx = idx;
+  const chosen = FX_PALETTES[PALETTE_KEYS[idx]];
+  if (primary && secondary) {
+    return [primary, secondary, chosen[0], chosen[1], chosen[2]];
+  }
+  if (primary) {
+    return [primary, chosen[0], chosen[1], chosen[2]];
+  }
+  return chosen;
+}
+
 export interface AsciiParticle {
   x: number;
   y: number;
@@ -37,9 +126,17 @@ export interface AsciiParticle {
   r: number;
   g: number;
   b: number;
+  endR?: number;
+  endG?: number;
+  endB?: number;
   ch: string;
   kind: number;
   gravity?: number;
+  drag?: number;
+  spin?: number;
+  mode?: BurstShape;
+  flutterSeed?: number;
+  preserveGlyph?: boolean;
 }
 
 export interface SpringCell {
@@ -266,22 +363,129 @@ export class AsciiCanvasField {
   }
 
   spawnBurst(col: number, row: number, rgb: RGB, count = 16, chars = "*+#·.:", gravity = 0) {
+    this.spawnFxBurst(col, row, {
+      colors: [rgb],
+      shape: "supernova-ring",
+      count,
+      chars,
+      gravityOverride: gravity,
+    });
+  }
+
+  spawnFxBurst(
+    col: number,
+    row: number,
+    opts?: {
+      colors?: readonly RGB[];
+      shape?: BurstShape;
+      count?: number;
+      chars?: string;
+      speedScale?: number;
+      gravityOverride?: number;
+    },
+  ) {
+    const colors = opts?.colors && opts.colors.length > 0 ? opts.colors : FX_PALETTES.prismatic;
+    const shape = opts?.shape ?? pickRandomBurstShape();
+    const count = opts?.count ?? 20;
+    const scale = opts?.speedScale ?? 1;
+
+    const defaultChars =
+      shape === "diagonal-confetti"
+        ? "◆◈★❖■▫"
+        : shape === "shockwave-grid"
+          ? "+┼═║◈✦"
+          : shape === "vortex-spiral"
+            ? "✧✦*~◈·"
+            : shape === "fountain-embers"
+              ? "*+·^★"
+              : shape === "glyph-rain"
+                ? "01+*◈#|"
+                : opts?.chars ?? "*+#◈★·";
+    const chars = opts?.chars && shape === "supernova-ring" ? opts.chars : defaultChars;
+
     for (let i = 0; i < count; i++) {
-      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
-      const spd = 4 + Math.random() * 14;
+      const c1 = colors[i % colors.length];
+      const c2 = colors[(i + 1) % colors.length];
+      const ch = chars[Math.floor(Math.random() * chars.length)];
+      let x = col;
+      let y = row;
+      let vx = 0;
+      let vy = 0;
+      let gravity = opts?.gravityOverride ?? 0;
+      let drag = 0.95;
+      let spin = 0;
+      let maxLife = 0.52 + Math.random() * 0.55;
+
+      if (shape === "diagonal-confetti") {
+        const branch = i % 2 === 0 ? -Math.PI * 0.72 : -Math.PI * 0.28;
+        const spread = (Math.random() - 0.5) * 0.75;
+        const spd = (8 + Math.random() * 14) * scale;
+        vx = Math.cos(branch + spread) * spd;
+        vy = Math.sin(branch + spread) * spd * 0.85;
+        gravity = opts?.gravityOverride ?? 14;
+        drag = 0.94;
+        maxLife = 0.75 + Math.random() * 0.5;
+      } else if (shape === "shockwave-grid") {
+        const sector = i % 8;
+        const ang = (sector / 8) * Math.PI * 2;
+        const spd = (9 + Math.random() * 11) * scale;
+        vx = Math.cos(ang) * spd;
+        vy = Math.sin(ang) * spd * 0.65;
+        drag = 0.92;
+        maxLife = 0.42 + Math.random() * 0.35;
+      } else if (shape === "vortex-spiral") {
+        const ang = (Math.PI * 2 * i) / count;
+        const spd = (5 + Math.random() * 9) * scale;
+        vx = Math.cos(ang) * spd;
+        vy = Math.sin(ang) * spd * 0.68;
+        spin = (i % 2 === 0 ? 1 : 0.85) * 4.4;
+        drag = 0.965;
+        maxLife = 0.65 + Math.random() * 0.5;
+      } else if (shape === "fountain-embers") {
+        const ang = -Math.PI / 2 + (Math.random() - 0.5) * 1.15;
+        const spd = (10 + Math.random() * 13) * scale;
+        vx = Math.cos(ang) * spd;
+        vy = Math.sin(ang) * spd * 0.85;
+        gravity = opts?.gravityOverride ?? 24;
+        drag = 0.965;
+        maxLife = 0.68 + Math.random() * 0.45;
+      } else if (shape === "glyph-rain") {
+        x = col + (Math.random() - 0.5) * 12;
+        y = row - 2 - Math.random() * 3;
+        vx = (Math.random() - 0.5) * 2.2;
+        vy = (7 + Math.random() * 9) * scale;
+        gravity = opts?.gravityOverride ?? 9;
+        drag = 0.985;
+        maxLife = 0.55 + Math.random() * 0.48;
+      } else {
+        const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+        const spd = (5 + Math.random() * 15) * scale;
+        vx = Math.cos(ang) * spd;
+        vy = Math.sin(ang) * spd * 0.65;
+        drag = 0.945;
+      }
+
       this.particles.push({
-        x: col,
-        y: row,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd * 0.65,
+        x,
+        y,
+        vx,
+        vy,
         life: 0,
-        maxLife: 0.45 + Math.random() * 0.55,
-        r: rgb[0],
-        g: rgb[1],
-        b: rgb[2],
-        ch: chars[Math.floor(Math.random() * chars.length)],
+        maxLife,
+        r: c1[0],
+        g: c1[1],
+        b: c1[2],
+        endR: c2[0],
+        endG: c2[1],
+        endB: c2[2],
+        ch,
         kind: i % 3 === 0 ? INK_LIT : INK_GLOW,
         gravity,
+        drag,
+        spin,
+        mode: shape,
+        flutterSeed: i * 1.7 + Math.random() * 6,
+        preserveGlyph: shape !== "supernova-ring" || i % 2 === 0,
       });
     }
   }
@@ -307,11 +511,25 @@ export class AsciiCanvasField {
         continue;
       }
       if (p.gravity) p.vy += p.gravity * dt;
+      if (p.spin) {
+        const prevVx = p.vx;
+        p.vx += -p.vy * p.spin * dt;
+        p.vy += prevVx * p.spin * dt;
+      }
+      if (p.mode === "diagonal-confetti") {
+        p.x += Math.sin(p.life * 14 + (p.flutterSeed ?? 0)) * 3.5 * dt;
+      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vx *= 0.96;
-      p.vy *= 0.96;
-      this.depositTrail(p.x, p.y, 0.25 * (1 - p.life / p.maxLife), [p.r, p.g, p.b]);
+      const damp = Math.pow(p.drag ?? 0.96, dt * 60);
+      p.vx *= damp;
+      p.vy *= damp;
+
+      const u = p.life / p.maxLife;
+      const curR = p.endR !== undefined ? p.r + (p.endR - p.r) * u : p.r;
+      const curG = p.endG !== undefined ? p.g + (p.endG - p.g) * u : p.g;
+      const curB = p.endB !== undefined ? p.b + (p.endB - p.b) * u : p.b;
+      this.depositTrail(p.x, p.y, 0.24 * (1 - u), [curR, curG, curB]);
     }
   }
 
@@ -392,7 +610,10 @@ export class AsciiCanvasField {
         if (ch === "#") finalCh = SCALE_RAMP[sIdx];
         ctx.fillStyle = `rgba(${Math.min(255, rgb[0] + 45)},${Math.min(255, rgb[1] + 45)},${Math.min(255, rgb[2] + 45)},${(alpha * (0.65 + 0.35 * shimmer)).toFixed(2)})`;
       } else if (kind === INK_LIT) {
-        ctx.fillStyle = `rgba(255,252,240,${alpha.toFixed(2)})`;
+        const hiR = Math.min(255, Math.round(rgb[0] * 0.45 + 145));
+        const hiG = Math.min(255, Math.round(rgb[1] * 0.45 + 145));
+        const hiB = Math.min(255, Math.round(rgb[2] * 0.45 + 145));
+        ctx.fillStyle = `rgba(${hiR},${hiG},${hiB},${alpha.toFixed(2)})`;
       } else {
         ctx.fillStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha.toFixed(2)})`;
       }
@@ -405,9 +626,16 @@ export class AsciiCanvasField {
     }
 
     for (const p of this.particles) {
-      const fade = 1 - p.life / p.maxLife;
-      const gCh = p.kind === INK_GLOW ? GLOW_RAMP[Math.floor(fade * (GLOW_RAMP.length - 1))] : p.ch;
-      putCell(p.x, p.y, gCh, [p.r, p.g, p.b], p.kind, fade);
+      const u = p.life / p.maxLife;
+      const fade = 1 - u;
+      const gCh =
+        p.preserveGlyph || p.kind !== INK_GLOW
+          ? p.ch
+          : GLOW_RAMP[Math.floor(fade * (GLOW_RAMP.length - 1))];
+      const pr = Math.round(p.endR !== undefined ? p.r + (p.endR - p.r) * u : p.r);
+      const pg = Math.round(p.endG !== undefined ? p.g + (p.endG - p.g) * u : p.g);
+      const pb = Math.round(p.endB !== undefined ? p.b + (p.endB - p.b) * u : p.b);
+      putCell(p.x, p.y, gCh, [pr, pg, pb], p.kind, fade);
     }
   }
 }

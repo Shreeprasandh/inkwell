@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameComponentProps } from "@/lib/ai/types";
-import { emitAsciiFx } from "@/lib/ascii/fx";
+import { emitAsciiFx, emitHudState } from "@/lib/ascii/fx";
 import { getMatchRng } from "@/lib/games/rng";
 import { useCanvasStage } from "@/lib/ascii/useCanvasStage";
 import { ArcadeStage } from "@/components/ArcadeStage";
@@ -116,6 +116,8 @@ interface SnakeSim {
   stageFreezeUntil: number;
   stageBanner: string;
   stageBannerUntil: number;
+  crashTimer: number;
+  lastFruitTickSec: number;
   sparks: Spark[];
   popups: Popup[];
   stepAccum: number;
@@ -146,6 +148,8 @@ function createSnakeSim(rng: () => number): SnakeSim {
     stageFreezeUntil: 0.9,
     stageBanner: "STAGE 1 · CLASSIC ARENA",
     stageBannerUntil: 1.6,
+    crashTimer: 0,
+    lastFruitTickSec: -1,
     sparks: [],
     popups: [],
     stepAccum: 0,
@@ -310,45 +314,10 @@ export function SnakeGame({
 
             if (hitOuter || hitWall || hitSelf) {
               s.ended = true;
+              s.crashTimer = 0.28;
               sfx.explosion();
-              burst(head.x, head.y, "#f43f5e", 22);
-              emitAsciiFx("explosion");
-              if (config.opponent === "friend" && playerRef.current === 1) {
-                p1ScoreRef.current = s.score;
-                setHud({
-                  score: s.score,
-                  stage: s.stage,
-                  length: s.snake.length,
-                  applesLeft: Math.max(0, 8 - s.applesEatenInStage),
-                  p1Score: s.score,
-                  player: 1,
-                  combo: s.combo,
-                });
-                setPhase("p1done");
-              } else {
-                setHud({
-                  score: s.score,
-                  stage: s.stage,
-                  length: s.snake.length,
-                  applesLeft: Math.max(0, 8 - s.applesEatenInStage),
-                  p1Score: p1ScoreRef.current,
-                  player: playerRef.current,
-                  combo: s.combo,
-                });
-                setPhase("over");
-                const finalBest = config.opponent === "friend" ? Math.max(p1ScoreRef.current, s.score) : s.score;
-                onScoreChange?.(finalBest);
-                onMatchEnd?.({
-                  kind:
-                    config.opponent === "friend"
-                      ? p1ScoreRef.current === s.score
-                        ? "draw"
-                        : "win"
-                      : "lose",
-                  score: finalBest,
-                });
-                sfx.lose();
-              }
+              burst(head.x, head.y, "#f43f5e", 26);
+              emitAsciiFx("damage", { label: "SERPENT CRASH!", shake: true });
               return;
             }
 
@@ -371,9 +340,14 @@ export function SnakeGame({
               s.score += pts;
               s.growPending += 1;
               s.applesEatenInStage++;
-              sfx.capture();
+              if (s.combo > 1) {
+                sfx.combo(s.combo);
+                emitAsciiFx("combo", { label: `SERPENT ×${s.combo}` });
+              } else {
+                sfx.capture();
+                emitAsciiFx("capture");
+              }
               burst(s.apple.x, s.apple.y, "#4ade80", 14);
-              emitAsciiFx("capture");
               spawnPopup(s.apple.x, s.apple.y, s.combo > 1 ? `+${pts} ×${s.combo}!` : `+${pts}`, "#4ade80");
               onScoreChange?.(s.score);
 
@@ -398,8 +372,9 @@ export function SnakeGame({
                 s.lastAppleAt = s.stageFreezeUntil;
                 s.stageBanner = `STAGE ${s.stage} · SPEED UP! (+${100 * s.stage} PTS)`;
                 s.stageBannerUntil = simTime + 2.0;
-                sfx.win();
-                emitAsciiFx("win");
+                sfx.levelUp();
+                sfx.warp();
+                emitAsciiFx("stage", { label: `STAGE ${s.stage} · SPEED UP!` });
                 onCommentary(`Stage ${s.stage} reached! Serpent speed increasing!`);
                 onScoreChange?.(s.score);
               } else {
@@ -418,9 +393,9 @@ export function SnakeGame({
             } else if (s.bonusFruit && nextHead.x === s.bonusFruit.pos.x && nextHead.y === s.bonusFruit.pos.y) {
               s.score += 50 * s.combo;
               s.growPending += 2;
-              sfx.coin();
+              sfx.powerup();
               burst(s.bonusFruit.pos.x, s.bonusFruit.pos.y, "#facc15", 18);
-              emitAsciiFx("win");
+              emitAsciiFx("powerup", { label: `★ BONUS +${50 * s.combo}` });
               spawnPopup(s.bonusFruit.pos.x, s.bonusFruit.pos.y, `+${50 * s.combo} ★`, "#facc15");
               s.bonusFruit = null;
               onScoreChange?.(s.score);
@@ -476,11 +451,77 @@ export function SnakeGame({
       ctx.fillStyle = applePulse ? "#ef4444" : "#fb7185";
       ctx.fillText(applePulse ? "◉" : "●", s.apple.x * CELL + CELL / 2, s.apple.y * CELL + CELL / 2);
 
+      if (s.ended && s.crashTimer > 0 && dt > 0) {
+        s.crashTimer -= dt;
+        if (s.crashTimer <= 0) {
+          s.crashTimer = 0;
+          if (config.opponent === "friend" && playerRef.current === 1) {
+            p1ScoreRef.current = s.score;
+            setHud({
+              score: s.score,
+              stage: s.stage,
+              length: s.snake.length,
+              applesLeft: Math.max(0, 8 - s.applesEatenInStage),
+              p1Score: s.score,
+              player: 1,
+              combo: s.combo,
+            });
+            setPhase("p1done");
+          } else {
+            setHud({
+              score: s.score,
+              stage: s.stage,
+              length: s.snake.length,
+              applesLeft: Math.max(0, 8 - s.applesEatenInStage),
+              p1Score: p1ScoreRef.current,
+              player: playerRef.current,
+              combo: s.combo,
+            });
+            setPhase("over");
+            const finalBest = config.opponent === "friend" ? Math.max(p1ScoreRef.current, s.score) : s.score;
+            onScoreChange?.(finalBest);
+            onMatchEnd?.({
+              kind:
+                config.opponent === "friend"
+                  ? p1ScoreRef.current === s.score
+                    ? "draw"
+                    : "win"
+                  : "lose",
+              score: finalBest,
+            });
+            sfx.lose();
+          }
+        }
+      }
+
+      if (phase === "playing" && !s.ended) {
+        const fruitRem = s.bonusFruit ? Math.max(0, s.bonusFruit.expiresAt - simTime) : 0;
+        const fruitUrgent = Boolean(s.bonusFruit && fruitRem > 0 && fruitRem < 2.2);
+        if (fruitUrgent) {
+          const secCeil = Math.ceil(fruitRem);
+          if (s.lastFruitTickSec !== secCeil) {
+            s.lastFruitTickSec = secCeil;
+            sfx.tickUrgent();
+          }
+        } else {
+          s.lastFruitTickSec = -1;
+        }
+        emitHudState({
+          intensity: Math.min(1, 0.36 + (s.stage - 1) * 0.1 + (s.combo > 1 ? 0.15 : 0) + (fruitUrgent ? 0.22 : 0)),
+          combo: s.combo,
+          buff: s.bonusFruit && fruitRem > 0
+            ? { label: "★ BONUS FRUIT", remainingSec: fruitRem, totalSec: 6.5, urgent: fruitUrgent }
+            : null,
+          urgent: fruitUrgent,
+        });
+      }
+
       if (s.bonusFruit) {
         const rem = Math.max(0, s.bonusFruit.expiresAt - simTime);
-        ctx.fillStyle = Math.floor(simTime * 10) % 2 === 0 ? "#facc15" : "#fde047";
+        ctx.fillStyle = Math.floor(simTime * (rem < 2.2 ? 16 : 10)) % 2 === 0 ? "#facc15" : "#fde047";
         ctx.fillText("★", s.bonusFruit.pos.x * CELL + CELL / 2, s.bonusFruit.pos.y * CELL + CELL / 2);
         ctx.font = "bold 9px ui-monospace, Menlo, monospace";
+        ctx.fillStyle = rem < 2.2 ? "#fb7185" : "#fde047";
         ctx.fillText(`${Math.ceil(rem)}s`, s.bonusFruit.pos.x * CELL + CELL / 2, s.bonusFruit.pos.y * CELL - 4);
         ctx.font = "bold 14px ui-monospace, Menlo, monospace";
       }

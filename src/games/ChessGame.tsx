@@ -6,6 +6,7 @@ import { getOpponentComment, type DialogueMood } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { getMatchRng } from "@/lib/games/rng";
+import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
 
 type Color = "w" | "b";
@@ -389,8 +390,28 @@ function alphabeta(st: ChessState, depth: number, alpha: number, beta: number, m
   }
 }
 
+interface ChessSnapshot {
+  state: ChessState;
+  posCounts: Record<string, number>;
+  lastMove: { fr: number; fc: number; tr: number; tc: number } | null;
+  capturedW: string[];
+  capturedB: string[];
+  moveLog: string[];
+  gameOver: string | null;
+  winnerColor: Color | "draw" | null;
+}
+
+interface ChessIntent {
+  fr: number;
+  fc: number;
+  tr: number;
+  tc: number;
+  promoChoice?: PieceKind;
+}
+
 export function ChessGame({
   config,
+  remote,
   onStatusChange,
   onCommentary,
   onMatchEnd,
@@ -406,34 +427,48 @@ export function ChessGame({
   const [capturedB, setCapturedB] = useState<string[]>([]);
   const [moveLog, setMoveLog] = useState<string[]>([]);
   const [gameOver, setGameOver] = useState<string | null>(null);
+  const [winnerColor, setWinnerColor] = useState<Color | "draw" | null>(null);
   const [pieceMode, setPieceMode] = useState<"ascii" | "glyph">("ascii");
   const rngRef = useRef<(() => number) | null>(null);
+  const remoteEndFiredRef = useRef(false);
+  const pushRef = useRef<(s?: ChessSnapshot) => void>(() => {});
 
   const moves = useMemo(() => legalMoves(state), [state]);
   const isCheck = useMemo(() => inCheck(state.board, state.turn), [state.board, state.turn]);
   const kingSquare = useMemo(() => (isCheck ? findKing(state.board, state.turn) : null), [isCheck, state.board, state.turn]);
-  const isAiTurn = config.opponent !== "friend" && state.turn === "b" && !gameOver;
+  const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && state.turn === "b" && !gameOver;
+  const localColor: Color = remote?.localSeat === 2 ? "b" : "w";
+  const canLocalAct = !isAiTurn && !gameOver && !pendingPromo && (!remote || (remote.status === "connected" && state.turn === localColor));
 
   useEffect(() => {
     if (gameOver) {
       onStatusChange(gameOver);
     } else {
       onStatusChange(
-        `${state.turn === "w" ? "WHITE (GOLD)" : config.opponent === "friend" ? "BLACK (IVORY)" : "LUNA (BLACK)"} TO MOVE${isCheck ? " · CHECK!" : ""}`,
+        remote
+          ? `${state.turn === localColor ? "YOUR TURN" : `WAITING FOR ${remote.peerName}`} (${state.turn === "w" ? "WHITE" : "BLACK"})${isCheck ? " · CHECK!" : ""}`
+          : `${state.turn === "w" ? "WHITE (GOLD)" : config.opponent === "friend" ? "BLACK (IVORY)" : "LUNA (BLACK)"} TO MOVE${isCheck ? " · CHECK!" : ""}`,
       );
     }
-  }, [gameOver, state.turn, isCheck, config.opponent, onStatusChange]);
+  }, [gameOver, state.turn, isCheck, config.opponent, remote, localColor, onStatusChange]);
 
-  const commitMove = useCallback(
+  const commitHostMove = useCallback(
     (m: ChessMove, promoChoice?: PieceKind): string => {
       const movingPiece = state.board[m.fr][m.fc]!;
       const { next, captured } = applyMove(state, m, promoChoice);
+      let nextCapW = capturedW;
+      let nextCapB = capturedB;
       if (captured) {
         sfx.capture();
         emitAsciiFx("capture");
         const glyph = GLYPHS[captured.color][captured.kind];
-        if (captured.color === "w") setCapturedW((p) => [...p, glyph]);
-        else setCapturedB((p) => [...p, glyph]);
+        if (captured.color === "w") {
+          nextCapW = [...capturedW, glyph];
+          setCapturedW(nextCapW);
+        } else {
+          nextCapB = [...capturedB, glyph];
+          setCapturedB(nextCapB);
+        }
       } else {
         sfx.click();
       }
@@ -446,56 +481,166 @@ export function ChessGame({
         : `${GLYPHS[state.turn][movingPiece.kind]} ${files[m.fc]}${8 - m.fr}→${files[m.tc]}${8 - m.tr}${
             promoChoice ? `=${promoChoice.toUpperCase()}` : ""
           }`;
-      setMoveLog((prev) => [notation, ...prev.slice(0, 15)]);
-      setLastMove({ fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc });
+      const nextLog = [notation, ...moveLog.slice(0, 15)];
+      const nextLast = { fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc };
+      setMoveLog(nextLog);
+      setLastMove(nextLast);
       setState(next);
       const nextKey = posKey(next);
       const nextRep = (posCounts[nextKey] ?? 0) + 1;
-      setPosCounts((prev) => ({ ...prev, [nextKey]: (prev[nextKey] ?? 0) + 1 }));
+      const nextCounts = { ...posCounts, [nextKey]: nextRep };
+      setPosCounts(nextCounts);
       setSelected(null);
       setPendingPromo(null);
 
+      let endMsg: string | null = null;
+      let winSide: Color | "draw" | null = null;
       const nextMoves = legalMoves(next);
       const nextInCheck = inCheck(next.board, next.turn);
       if (nextMoves.length === 0) {
         if (nextInCheck) {
-          const winnerLabel = state.turn === "w" ? "WHITE" : config.opponent === "friend" ? "BLACK" : "LUNA";
-          setGameOver(`CHECKMATE! ${winnerLabel} WINS!`);
-          const humanWon = state.turn === "w" || config.opponent === "friend";
-          if (humanWon) {
+          const winnerLabel =
+            remote
+              ? state.turn === "w"
+                ? remote.role === "host"
+                  ? "WHITE (YOU)"
+                  : `WHITE (${remote.peerName})`
+                : remote.role === "guest"
+                  ? "BLACK (YOU)"
+                  : `BLACK (${remote.peerName})`
+              : state.turn === "w"
+                ? "WHITE"
+                : config.opponent === "friend"
+                  ? "BLACK"
+                  : "LUNA";
+          endMsg = `CHECKMATE! ${winnerLabel} WINS!`;
+          winSide = state.turn;
+        } else {
+          endMsg = "STALEMATE — DRAW";
+          winSide = "draw";
+        }
+      } else if (insufficientMaterial(next.board)) {
+        endMsg = "DRAW — INSUFFICIENT MATERIAL";
+        winSide = "draw";
+      } else if (next.halfmove >= 100) {
+        endMsg = "DRAW — 50-MOVE RULE";
+        winSide = "draw";
+      } else if (nextRep >= 3) {
+        endMsg = "DRAW — THREEFOLD REPETITION";
+        winSide = "draw";
+      }
+
+      if (endMsg) {
+        setGameOver(endMsg);
+        setWinnerColor(winSide);
+        pushRef.current({
+          state: next,
+          posCounts: nextCounts,
+          lastMove: nextLast,
+          capturedW: nextCapW,
+          capturedB: nextCapB,
+          moveLog: nextLog,
+          gameOver: endMsg,
+          winnerColor: winSide,
+        });
+        if (winSide === "draw") {
+          onMatchEnd?.({ kind: "draw" });
+        } else {
+          const localWon = remote ? winSide === localColor : winSide === "w" || config.opponent === "friend";
+          if (localWon) {
             emitAsciiFx("win");
             sfx.win();
           } else {
             sfx.lose();
           }
-          onMatchEnd?.({
-            kind: state.turn === "w" || config.opponent === "friend" ? "win" : "lose",
-          });
-          return `Checkmate with ${notation}!`;
-        } else {
-          setGameOver("STALEMATE — DRAW");
-          onMatchEnd?.({ kind: "draw" });
-          return "Stalemate.";
+          onMatchEnd?.({ kind: localWon ? "win" : "lose" });
         }
+        return endMsg;
       }
-      if (insufficientMaterial(next.board)) {
-        setGameOver("DRAW — INSUFFICIENT MATERIAL");
-        onMatchEnd?.({ kind: "draw" });
-        return "Draw by insufficient material.";
-      } else if (next.halfmove >= 100) {
-        setGameOver("DRAW — 50-MOVE RULE");
-        onMatchEnd?.({ kind: "draw" });
-        return "Draw by 50-move rule.";
-      } else if (nextRep >= 3) {
-        setGameOver("DRAW — THREEFOLD REPETITION");
-        onMatchEnd?.({ kind: "draw" });
-        return "Draw by threefold repetition.";
-      }
+
+      pushRef.current({
+        state: next,
+        posCounts: nextCounts,
+        lastMove: nextLast,
+        capturedW: nextCapW,
+        capturedB: nextCapB,
+        moveLog: nextLog,
+        gameOver: null,
+        winnerColor: null,
+      });
       if (nextInCheck) return `${notation} — Check!`;
       if (captured) return `Captured with ${notation}.`;
       return `Played ${notation}.`;
     },
-    [state, posCounts, config.opponent, onMatchEnd],
+    [state, posCounts, capturedW, capturedB, moveLog, config.opponent, remote, localColor, onMatchEnd],
+  );
+
+  const { sendIntent, pushState } = useRemoteGameSync<ChessSnapshot, ChessIntent>({
+    gameId: "chess",
+    remote,
+    getSnapshot: () => ({
+      state,
+      posCounts,
+      lastMove,
+      capturedW,
+      capturedB,
+      moveLog,
+      gameOver,
+      winnerColor,
+    }),
+    applySnapshot: (snap) => {
+      setState(snap.state);
+      setPosCounts(snap.posCounts);
+      setLastMove(snap.lastMove);
+      setCapturedW(snap.capturedW);
+      setCapturedB(snap.capturedB);
+      setMoveLog(snap.moveLog);
+      setGameOver(snap.gameOver);
+      setWinnerColor(snap.winnerColor);
+      setSelected(null);
+      setPendingPromo(null);
+      sfx.click();
+      if (snap.gameOver && snap.winnerColor && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        if (snap.winnerColor === "draw") {
+          onMatchEnd?.({ kind: "draw" });
+        } else {
+          const won = snap.winnerColor === localColor;
+          if (won) {
+            emitAsciiFx("win");
+            sfx.win();
+          } else {
+            sfx.lose();
+          }
+          onMatchEnd?.({ kind: won ? "win" : "lose" });
+        }
+      }
+    },
+    onGuestIntent: (act) => {
+      if (state.turn !== "b" || gameOver) return;
+      const legal = moves.find(
+        (m) => m.fr === act.fr && m.fc === act.fc && m.tr === act.tr && m.tc === act.tc && m.promo === act.promoChoice,
+      );
+      if (legal) commitHostMove(legal, act.promoChoice);
+    },
+  });
+
+  useEffect(() => {
+    pushRef.current = pushState;
+  }, [pushState]);
+
+  const commitMove = useCallback(
+    (m: ChessMove, promoChoice?: PieceKind): string => {
+      if (!canLocalAct) return "";
+      if (remote && remote.role === "guest") {
+        sendIntent({ fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc, promoChoice });
+        setSelected(null);
+        setPendingPromo(null);
+        return "Sent move.";
+      }
+      return commitHostMove(m, promoChoice);
+    },
+    [remote, canLocalAct, sendIntent, commitHostMove],
   );
 
   useEffect(() => {
@@ -517,7 +662,7 @@ export function ChessGame({
           }
         }
       }
-      const context = commitMove(chosen, chosen.promo);
+      const context = commitHostMove(chosen, chosen.promo);
       const mood: DialogueMood = context.includes("Checkmate")
         ? "win"
         : context.includes("Check!")
@@ -528,7 +673,7 @@ export function ChessGame({
       getOpponentComment(config, "Chess", context, mood).then(onCommentary);
     }, humanThinkMs(config.difficulty, "deep"));
     return () => clearTimeout(timer);
-  }, [isAiTurn, moves, state, config, commitMove, onCommentary]);
+  }, [isAiTurn, moves, state, config, commitHostMove, onCommentary]);
 
   const selectedTargets = useMemo(() => {
     if (!selected) return [];
@@ -572,7 +717,7 @@ export function ChessGame({
                     ((lastMove.fr === r && lastMove.fc === c) || (lastMove.tr === r && lastMove.tc === c));
                   const isKingCheck = kingSquare && kingSquare[0] === r && kingSquare[1] === c;
                   const target = selectedTargets.find((m) => m.tr === r && m.tc === c);
-                  const canPick = !isAiTurn && !gameOver && !pendingPromo && sq?.color === state.turn;
+                  const canPick = canLocalAct && sq?.color === state.turn;
                   const isCaptureTarget = Boolean(target && sq);
 
                   return (
@@ -581,7 +726,7 @@ export function ChessGame({
                       type="button"
                       aria-label={`${files[c]}${8 - r}${sq ? ` ${sq.color === "w" ? "White" : "Black"} ${sq.kind}` : ""}`}
                       onClick={() => {
-                        if (isAiTurn || gameOver || pendingPromo) return;
+                        if (!canLocalAct) return;
                         if (target) {
                           if (target.promo) {
                             setPendingPromo(target);

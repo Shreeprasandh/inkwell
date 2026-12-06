@@ -1,10 +1,18 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState, type ComponentType } from "react";
-import type { GameComponentProps, GameId, MatchConfig, MatchEndOutcome } from "@/lib/ai/types";
+import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
+import {
+  isRemoteDuelSupported,
+  type GameComponentProps,
+  type GameId,
+  type MatchConfig,
+  type MatchEndOutcome,
+  type RemotePacket,
+} from "@/lib/ai/types";
 import { getGameMeta } from "@/lib/games/registry";
 import { recordRecentGame } from "@/lib/games/stats";
+import { usePeerRoom } from "@/lib/net/peerSession";
 import { Launcher } from "@/components/Launcher";
 import { GameShell } from "@/components/GameShell";
 
@@ -64,31 +72,79 @@ export default function Home() {
     ollamaModel: "llama3.2:3b",
   });
 
+  const activeGameRef = useRef<GameId | null>(null);
+  useEffect(() => {
+    activeGameRef.current = activeGame;
+  }, [activeGame]);
+
+  const handleGlobalRemotePacket = useCallback((pkt: RemotePacket) => {
+    if (pkt.kind === "LAUNCH" && isRemoteDuelSupported(pkt.gameId)) {
+      recordRecentGame(pkt.gameId);
+      setConfig((prev) => ({ ...prev, opponent: "remote" }));
+      setActiveGame(pkt.gameId);
+      setMatchKey((k) => k + 1);
+      setStatusLine("CONNECTED TO HOST — MATCH LIVE");
+      setCommentary("");
+      setExplicitOutcome(null);
+      setExplicitScore(null);
+    } else if (pkt.kind === "RESET" && activeGameRef.current) {
+      setMatchKey((k) => k + 1);
+      setStatusLine("REMATCH STARTED");
+      setCommentary("");
+      setExplicitOutcome(null);
+      setExplicitScore(null);
+    }
+  }, []);
+
+  const peerRoom = usePeerRoom(handleGlobalRemotePacket);
+
+  const launchGame = useCallback(
+    (id: GameId) => {
+      if (config.opponent === "remote" && !isRemoteDuelSupported(id)) {
+        return;
+      }
+      if (
+        config.opponent === "remote" &&
+        peerRoom.session &&
+        peerRoom.session.status === "connected" &&
+        peerRoom.session.role === "host"
+      ) {
+        peerRoom.session.sendPacket({ kind: "LAUNCH", gameId: id });
+      }
+      recordRecentGame(id);
+      setActiveGame(id);
+      setMatchKey((k) => k + 1);
+      setStatusLine("READY");
+      setCommentary("");
+      setExplicitOutcome(null);
+      setExplicitScore(null);
+    },
+    [config.opponent, peerRoom.session],
+  );
+
   if (!activeGame) {
     return (
       <Launcher
         config={config}
+        peerRoom={peerRoom}
         onChangeConfig={setConfig}
-        onLaunch={(id) => {
-          recordRecentGame(id);
-          setActiveGame(id);
-          setMatchKey((k) => k + 1);
-          setStatusLine("READY");
-          setCommentary("");
-          setExplicitOutcome(null);
-          setExplicitScore(null);
-        }}
+        onLaunch={launchGame}
       />
     );
   }
 
   const meta = getGameMeta(activeGame);
   const GameComponent = GAME_COMPONENTS[activeGame];
+  const remoteForGame =
+    config.opponent === "remote" && isRemoteDuelSupported(activeGame)
+      ? peerRoom.session ?? undefined
+      : undefined;
 
   return (
     <GameShell
       game={meta}
       config={config}
+      remote={remoteForGame}
       statusLine={statusLine}
       commentary={commentary}
       matchKey={matchKey}
@@ -102,6 +158,9 @@ export default function Home() {
         setExplicitScore(null);
       }}
       onReset={() => {
+        if (remoteForGame && remoteForGame.status === "connected") {
+          remoteForGame.sendPacket({ kind: "RESET" });
+        }
         setMatchKey((k) => k + 1);
         setStatusLine("READY");
         setCommentary("");
@@ -112,6 +171,7 @@ export default function Home() {
       <GameComponent
         key={matchKey}
         config={config}
+        remote={remoteForGame}
         onStatusChange={setStatusLine}
         onCommentary={setCommentary}
         onMatchEnd={setExplicitOutcome}

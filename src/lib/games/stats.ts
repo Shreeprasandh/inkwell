@@ -19,9 +19,21 @@ export interface GameStatEntry {
 
 export type GameStatsMap = Partial<Record<GameId, GameStatEntry>>;
 
+export type FxColorMode = "prismatic" | "theme";
+export type ReducedMotionPref = "system" | "on" | "off";
+
 export interface InkwellPrefs {
+  playerName: string;
+  playerId: string;
   sfxMuted: boolean;
+  musicMuted: boolean;
+  masterVolume: number;
+  musicVolume: number;
+  sfxVolume: number;
+  fxColorMode: FxColorMode;
   crtScanlines: boolean;
+  screenShake: boolean;
+  reducedMotion: ReducedMotionPref;
   favorites: GameId[];
   recent: GameId[];
 }
@@ -31,11 +43,67 @@ const PREFS_KEY = "inkwell.prefs.v1";
 
 const EMPTY_STATS: GameStatsMap = {};
 const DEFAULT_PREFS: InkwellPrefs = {
+  playerName: "INK-PLAYER",
+  playerId: "INK-0000",
   sfxMuted: false,
+  musicMuted: false,
+  masterVolume: 0.85,
+  musicVolume: 0.52,
+  sfxVolume: 0.85,
+  fxColorMode: "prismatic",
   crtScanlines: true,
+  screenShake: true,
+  reducedMotion: "system",
   favorites: [],
   recent: [],
 };
+
+const HANDLE_WORDS = [
+  "FOX",
+  "KOI",
+  "OWL",
+  "LYNX",
+  "HAWK",
+  "WOLF",
+  "CROW",
+  "VEX",
+  "PIX",
+  "ARC",
+  "SOL",
+  "ZEN",
+] as const;
+
+function randomChoice<T>(arr: readonly T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+export function generateDefaultPlayerName(): string {
+  const word = randomChoice(HANDLE_WORDS);
+  const num = 100 + Math.floor(Math.random() * 900);
+  return `INK-${word}-${num}`;
+}
+
+function generateDefaultPlayerId(): string {
+  const bytes = new Uint8Array(2);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    bytes[0] = Math.floor(Math.random() * 256);
+    bytes[1] = Math.floor(Math.random() * 256);
+  }
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+  return `INK-${hex}`;
+}
+
+export function sanitizePlayerName(raw: string, fallback = DEFAULT_PREFS.playerName): string {
+  const cleaned = raw.replace(/\s+/g, " ").trim().slice(0, 18);
+  return cleaned.length > 0 ? cleaned : fallback;
+}
+
+function clampUnit(n: unknown, fallback: number): number {
+  if (typeof n !== "number" || !Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(1, n));
+}
 
 const DEFAULT_STAT_ENTRY: GameStatEntry = {
   wins: 0,
@@ -87,20 +155,64 @@ function safeReadStats(): GameStatsMap {
   }
 }
 
-function safeReadPrefs(): InkwellPrefs {
-  if (typeof window === "undefined") return DEFAULT_PREFS;
+function safeReadPrefs(): { prefs: InkwellPrefs; needsSave: boolean } {
+  if (typeof window === "undefined") return { prefs: DEFAULT_PREFS, needsSave: false };
   try {
     const raw = window.localStorage.getItem(PREFS_KEY);
-    if (!raw) return DEFAULT_PREFS;
+    if (!raw) {
+      return {
+        prefs: {
+          ...DEFAULT_PREFS,
+          playerName: generateDefaultPlayerName(),
+          playerId: generateDefaultPlayerId(),
+        },
+        needsSave: true,
+      };
+    }
     const parsed = JSON.parse(raw) as Partial<InkwellPrefs>;
+    const hasName = typeof parsed.playerName === "string" && parsed.playerName.trim().length > 0;
+    const hasId = typeof parsed.playerId === "string" && parsed.playerId.trim().length > 0;
+    const fxMode: FxColorMode = parsed.fxColorMode === "theme" ? "theme" : "prismatic";
+    const reduced: ReducedMotionPref =
+      parsed.reducedMotion === "on" || parsed.reducedMotion === "off" ? parsed.reducedMotion : "system";
     return {
-      sfxMuted: Boolean(parsed.sfxMuted),
-      crtScanlines: parsed.crtScanlines !== false,
-      favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
-      recent: Array.isArray(parsed.recent) ? parsed.recent : [],
+      prefs: {
+        playerName: hasName ? sanitizePlayerName(parsed.playerName!) : generateDefaultPlayerName(),
+        playerId: hasId ? parsed.playerId!.trim().slice(0, 12) : generateDefaultPlayerId(),
+        sfxMuted: Boolean(parsed.sfxMuted),
+        musicMuted: Boolean(parsed.musicMuted),
+        masterVolume: clampUnit(parsed.masterVolume, DEFAULT_PREFS.masterVolume),
+        musicVolume: clampUnit(parsed.musicVolume, DEFAULT_PREFS.musicVolume),
+        sfxVolume: clampUnit(parsed.sfxVolume, DEFAULT_PREFS.sfxVolume),
+        fxColorMode: fxMode,
+        crtScanlines: parsed.crtScanlines !== false,
+        screenShake: parsed.screenShake !== false,
+        reducedMotion: reduced,
+        favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
+        recent: Array.isArray(parsed.recent) ? parsed.recent : [],
+      },
+      needsSave: !hasName || !hasId,
     };
   } catch {
-    return DEFAULT_PREFS;
+    return {
+      prefs: {
+        ...DEFAULT_PREFS,
+        playerName: generateDefaultPlayerName(),
+        playerId: generateDefaultPlayerId(),
+      },
+      needsSave: true,
+    };
+  }
+}
+
+function syncDocumentMotionAttr(pref: ReducedMotionPref) {
+  if (typeof document === "undefined") return;
+  if (pref === "on") {
+    document.documentElement.setAttribute("data-reduced-motion", "true");
+  } else if (pref === "off") {
+    document.documentElement.setAttribute("data-reduced-motion", "false");
+  } else {
+    document.documentElement.removeAttribute("data-reduced-motion");
   }
 }
 
@@ -108,7 +220,16 @@ function ensureInit() {
   if (initializedFromStorage || typeof window === "undefined") return;
   initializedFromStorage = true;
   cachedStats = safeReadStats();
-  cachedPrefs = safeReadPrefs();
+  const { prefs, needsSave } = safeReadPrefs();
+  cachedPrefs = prefs;
+  syncDocumentMotionAttr(prefs.reducedMotion);
+  if (needsSave) {
+    try {
+      window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    } catch {
+      // Ignore storage access errors
+    }
+  }
 }
 
 function persistStats(next: GameStatsMap) {
@@ -125,6 +246,7 @@ function persistStats(next: GameStatsMap) {
 
 function persistPrefs(next: InkwellPrefs) {
   cachedPrefs = next;
+  syncDocumentMotionAttr(next.reducedMotion);
   if (typeof window !== "undefined") {
     try {
       window.localStorage.setItem(PREFS_KEY, JSON.stringify(next));
@@ -143,7 +265,8 @@ function subscribe(listener: () => void): () => void {
       cachedStats = safeReadStats();
       notify();
     } else if (e.key === PREFS_KEY) {
-      cachedPrefs = safeReadPrefs();
+      cachedPrefs = safeReadPrefs().prefs;
+      syncDocumentMotionAttr(cachedPrefs.reducedMotion);
       notify();
     }
   };
@@ -167,13 +290,26 @@ function getServerStatsSnapshot(): GameStatsMap {
   return EMPTY_STATS;
 }
 
-function getPrefsSnapshot(): InkwellPrefs {
+export function getPrefsSnapshot(): InkwellPrefs {
   ensureInit();
   return cachedPrefs;
 }
 
+export function subscribePrefs(listener: () => void): () => void {
+  return subscribe(listener);
+}
+
 function getServerPrefsSnapshot(): InkwellPrefs {
   return DEFAULT_PREFS;
+}
+
+export function resolveReducedMotion(pref: ReducedMotionPref = getPrefsSnapshot().reducedMotion): boolean {
+  if (pref === "on") return true;
+  if (pref === "off") return false;
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  return false;
 }
 
 export function useGameStats(): GameStatsMap {
@@ -256,8 +392,74 @@ export function setSfxPref(sfxMuted: boolean): void {
   persistPrefs({ ...cachedPrefs, sfxMuted });
 }
 
+export function setMusicPref(musicMuted: boolean): void {
+  ensureInit();
+  if (cachedPrefs.musicMuted === musicMuted) return;
+  persistPrefs({ ...cachedPrefs, musicMuted });
+}
+
+export function setAudioVolumes(patch: Partial<Pick<InkwellPrefs, "masterVolume" | "musicVolume" | "sfxVolume">>): void {
+  ensureInit();
+  const next: InkwellPrefs = {
+    ...cachedPrefs,
+    masterVolume: patch.masterVolume !== undefined ? clampUnit(patch.masterVolume, cachedPrefs.masterVolume) : cachedPrefs.masterVolume,
+    musicVolume: patch.musicVolume !== undefined ? clampUnit(patch.musicVolume, cachedPrefs.musicVolume) : cachedPrefs.musicVolume,
+    sfxVolume: patch.sfxVolume !== undefined ? clampUnit(patch.sfxVolume, cachedPrefs.sfxVolume) : cachedPrefs.sfxVolume,
+  };
+  persistPrefs(next);
+}
+
+export function setPlayerName(name: string): void {
+  ensureInit();
+  const clean = sanitizePlayerName(name, cachedPrefs.playerName);
+  if (clean === cachedPrefs.playerName) return;
+  persistPrefs({ ...cachedPrefs, playerName: clean });
+}
+
+export function randomizePlayerName(): void {
+  ensureInit();
+  let next = generateDefaultPlayerName();
+  if (next === cachedPrefs.playerName) next = generateDefaultPlayerName();
+  persistPrefs({ ...cachedPrefs, playerName: next });
+}
+
+export function setFxColorMode(fxColorMode: FxColorMode): void {
+  ensureInit();
+  if (cachedPrefs.fxColorMode === fxColorMode) return;
+  persistPrefs({ ...cachedPrefs, fxColorMode });
+}
+
 export function setCrtPref(crtScanlines: boolean): void {
   ensureInit();
   if (cachedPrefs.crtScanlines === crtScanlines) return;
   persistPrefs({ ...cachedPrefs, crtScanlines });
+}
+
+export function setScreenShakePref(screenShake: boolean): void {
+  ensureInit();
+  if (cachedPrefs.screenShake === screenShake) return;
+  persistPrefs({ ...cachedPrefs, screenShake });
+}
+
+export function setReducedMotionPref(reducedMotion: ReducedMotionPref): void {
+  ensureInit();
+  if (cachedPrefs.reducedMotion === reducedMotion) return;
+  persistPrefs({ ...cachedPrefs, reducedMotion });
+}
+
+export function buildStatsExportJson(): string {
+  ensureInit();
+  return JSON.stringify(
+    {
+      exportedAt: new Date().toISOString(),
+      player: {
+        name: cachedPrefs.playerName,
+        id: cachedPrefs.playerId,
+      },
+      prefs: cachedPrefs,
+      stats: cachedStats,
+    },
+    null,
+    2,
+  );
 }

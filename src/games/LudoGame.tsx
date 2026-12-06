@@ -7,6 +7,7 @@ import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { AsciiDie, useAnimatedDieRoll } from "@/components/AsciiDie";
 import { getMatchRng } from "@/lib/games/rng";
+import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
 
 // 52-cell outer track coordinates [row, col] on 15x15 Ludo grid (clockwise from Red start (6,1))
@@ -52,8 +53,22 @@ function getGlobalTrackIdx(player: 1 | 2, prog: number): number | null {
   return ((player === 1 ? 0 : 26) + prog) % 52;
 }
 
+interface LudoSnapshot {
+  p1Tokens: number[];
+  p2Tokens: number[];
+  turn: 1 | 2;
+  die: number | null;
+  spinFace: number;
+  rolling: boolean;
+  winner: 1 | 2 | null;
+  note: string;
+}
+
+type LudoIntent = { type: "ROLL" } | { type: "MOVE"; tokenIdx: number };
+
 export function LudoGame({
   config,
+  remote,
   onStatusChange,
   onCommentary,
   onMatchEnd,
@@ -76,8 +91,11 @@ export function LudoGame({
   const { rollWithPhysics } = useAnimatedDieRoll();
   const rngRef = useRef<(() => number) | null>(null);
   const stepping = hopJob !== null;
-
-  const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner;
+  const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !winner;
+  const localSeat = remote?.localSeat ?? 1;
+  const canLocalAct = !isAiTurn && !winner && (!remote || (remote.status === "connected" && turn === localSeat));
+  const remoteEndFiredRef = useRef(false);
+  const pushRef = useRef<(s?: LudoSnapshot) => void>(() => {});
 
   const activeTokens = turn === 1 ? p1Tokens : p2Tokens;
   const movableIndices = useMemo(() => {
@@ -91,17 +109,28 @@ export function LudoGame({
   }, [activeTokens, die, winner]);
 
   useEffect(() => {
-    if (winner === 1) onStatusChange("RED (PLAYER 1) WINS LUDO!");
-    else if (winner === 2)
-      onStatusChange(config.opponent === "friend" ? "GOLD (PLAYER 2) WINS LUDO!" : "LUNA WINS LUDO!");
-    else onStatusChange(note);
-  }, [winner, note, config.opponent, onStatusChange]);
+    if (winner === 1) {
+      onStatusChange(remote ? `${remote.role === "host" ? "YOU" : remote.peerName} (RED) WIN LUDO!` : "RED (PLAYER 1) WINS LUDO!");
+    } else if (winner === 2) {
+      onStatusChange(
+        remote
+          ? `${remote.role === "guest" ? "YOU" : remote.peerName} (GOLD) WIN LUDO!`
+          : config.opponent === "friend"
+            ? "GOLD (PLAYER 2) WINS LUDO!"
+            : "LUNA WINS LUDO!",
+      );
+    } else {
+      onStatusChange(note);
+    }
+  }, [winner, note, config.opponent, remote, onStatusChange]);
 
-  const rollDie = useCallback(() => {
+  const rollHostDie = useCallback(() => {
     if (winner || rolling || stepping || die !== null) return;
     setRolling(true);
-    const who = turn === 1 ? "P1 RED" : config.opponent === "friend" ? "P2 GOLD" : "LUNA";
-    setNote(`${who} ROLLING...`);
+    const who = turn === 1 ? "P1 RED" : remote ? remote.peerName : config.opponent === "friend" ? "P2 GOLD" : "LUNA";
+    const rollMsg = `${who} ROLLING...`;
+    setNote(rollMsg);
+    pushRef.current({ p1Tokens, p2Tokens, turn, die: null, spinFace, rolling: true, winner: null, note: rollMsg });
 
     rollWithPhysics({
       onFrame: (face) => setSpinFace(face),
@@ -112,28 +141,40 @@ export function LudoGame({
 
         const curTokens = turn === 1 ? p1Tokens : p2Tokens;
         const canMove = curTokens.some((p) => (p === -1 && rolled === 6) || (p >= 0 && p + rolled <= 57));
-        if (!canMove) {
-          setNote(`${who} ROLLED ${rolled} — NO MOVES, TURN PASSES`);
-        } else {
-          setNote(`${who} ROLLED ${rolled} — PICK A HIGHLIGHTED TOKEN`);
-        }
+        const resMsg = !canMove
+          ? `${who} ROLLED ${rolled} — NO MOVES, TURN PASSES`
+          : `${who} ROLLED ${rolled} — PICK A HIGHLIGHTED TOKEN`;
+        setNote(resMsg);
+        pushRef.current({
+          p1Tokens,
+          p2Tokens,
+          turn,
+          die: rolled,
+          spinFace: rolled,
+          rolling: false,
+          winner: null,
+          note: resMsg,
+        });
       },
     });
-  }, [winner, rolling, stepping, die, turn, p1Tokens, p2Tokens, config.opponent, rollWithPhysics]);
+  }, [winner, rolling, stepping, die, turn, spinFace, p1Tokens, p2Tokens, config.opponent, remote, rollWithPhysics]);
 
-  // Auto-pass turn cleanly when rolled die has zero legal moves
+  // Auto-pass turn cleanly when rolled die has zero legal moves (Host only)
   useEffect(() => {
+    if (remote?.role === "guest") return;
     if (die === null || rolling || stepping || winner || movableIndices.length > 0) return;
     const t = setTimeout(() => {
       setDie(null);
       const next = turn === 1 ? 2 : 1;
       setTurn(next);
-      setNote(`${next === 1 ? "P1 RED" : config.opponent === "friend" ? "P2 GOLD" : "LUNA"} TURN — ROLL DIE`);
+      const nextNote = `${next === 1 ? "P1 RED" : remote ? remote.peerName : config.opponent === "friend" ? "P2 GOLD" : "LUNA"} TURN — ROLL DIE`;
+      setNote(nextNote);
+      pushRef.current({ p1Tokens, p2Tokens, turn: next, die: null, spinFace, rolling: false, winner: null, note: nextNote });
     }, 720);
     return () => clearTimeout(t);
-  }, [die, rolling, stepping, winner, movableIndices.length, turn, config.opponent]);
+  }, [remote, die, rolling, stepping, winner, movableIndices.length, turn, p1Tokens, p2Tokens, spinFace, config.opponent]);
 
-  const moveToken = useCallback(
+  const moveHostToken = useCallback(
     (tokenIdx: number) => {
       if (die === null || winner || stepping || !movableIndices.includes(tokenIdx)) return;
       const rolled = die;
@@ -145,7 +186,68 @@ export function LudoGame({
     [die, winner, stepping, movableIndices, turn, p1Tokens, p2Tokens],
   );
 
-  // Animate step-by-step token hopping along the track
+  const { sendIntent, pushState } = useRemoteGameSync<LudoSnapshot, LudoIntent>({
+    gameId: "ludo",
+    remote,
+    getSnapshot: () => ({ p1Tokens, p2Tokens, turn, die, spinFace, rolling, winner, note }),
+    applySnapshot: (snap) => {
+      setP1Tokens(snap.p1Tokens);
+      setP2Tokens(snap.p2Tokens);
+      setTurn(snap.turn);
+      setDie(snap.die);
+      setSpinFace(snap.spinFace);
+      setRolling(snap.rolling);
+      setWinner(snap.winner);
+      setNote(snap.note);
+      if (snap.rolling) sfx.dice();
+      else if (snap.die !== null) sfx.dieLand();
+      else sfx.click();
+      onScoreChange?.((localSeat === 1 ? snap.p1Tokens : snap.p2Tokens).filter((p) => p === 57).length);
+      if (snap.winner && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        const won = snap.winner === localSeat;
+        if (won) {
+          emitAsciiFx("win");
+          sfx.win();
+        } else {
+          sfx.lose();
+        }
+        onMatchEnd?.({ kind: won ? "win" : "lose" });
+      }
+    },
+    onGuestIntent: (act) => {
+      if (turn !== 2) return;
+      if (act.type === "ROLL") rollHostDie();
+      else if (act.type === "MOVE") moveHostToken(act.tokenIdx);
+    },
+  });
+
+  useEffect(() => {
+    pushRef.current = pushState;
+  }, [pushState]);
+
+  const rollDie = useCallback(() => {
+    if (!canLocalAct || rolling || stepping || die !== null) return;
+    if (remote && remote.role === "guest") {
+      sendIntent({ type: "ROLL" });
+      return;
+    }
+    rollHostDie();
+  }, [canLocalAct, rolling, stepping, die, remote, sendIntent, rollHostDie]);
+
+  const moveToken = useCallback(
+    (tokenIdx: number) => {
+      if (!canLocalAct || die === null || stepping || !movableIndices.includes(tokenIdx)) return;
+      if (remote && remote.role === "guest") {
+        sendIntent({ type: "MOVE", tokenIdx });
+        return;
+      }
+      moveHostToken(tokenIdx);
+    },
+    [canLocalAct, die, stepping, movableIndices, remote, sendIntent, moveHostToken],
+  );
+
+  // Animate step-by-step token hopping along the track (Host)
   useEffect(() => {
     if (!hopJob) return;
     const { player, tokenIdx, targetProg, rolled } = hopJob;
@@ -156,13 +258,22 @@ export function LudoGame({
       const nextStep = curProg === -1 ? 0 : curProg + 1;
       const t = setTimeout(() => {
         sfx.click();
-        const setCur = player === 1 ? setP1Tokens : setP2Tokens;
-        setCur((prev) => prev.map((v, i) => (i === tokenIdx ? nextStep : v)));
+        if (player === 1) {
+          const nextArr = p1Tokens.map((v, i) => (i === tokenIdx ? nextStep : v));
+          setP1Tokens(nextArr);
+          pushRef.current({ p1Tokens: nextArr, p2Tokens, turn, die: null, spinFace, rolling: false, winner: null, note });
+        } else {
+          const nextArr = p2Tokens.map((v, i) => (i === tokenIdx ? nextStep : v));
+          setP2Tokens(nextArr);
+          pushRef.current({ p1Tokens, p2Tokens: nextArr, turn, die: null, spinFace, rolling: false, winner: null, note });
+        }
       }, 90);
       return () => clearTimeout(t);
     }
 
     const t = setTimeout(() => {
+      let nextP1 = [...p1Tokens];
+      let nextP2 = [...p2Tokens];
       const oppTokens = [...(player === 1 ? p2Tokens : p1Tokens)];
       let captured = false;
       const landingTrack = getGlobalTrackIdx(player, targetProg);
@@ -177,8 +288,13 @@ export function LudoGame({
       }
 
       if (captured) {
-        if (player === 1) setP2Tokens(oppTokens);
-        else setP1Tokens(oppTokens);
+        if (player === 1) {
+          nextP2 = oppTokens;
+          setP2Tokens(oppTokens);
+        } else {
+          nextP1 = oppTokens;
+          setP1Tokens(oppTokens);
+        }
         sfx.explosion();
         emitAsciiFx("capture");
       } else if (targetProg === 57) {
@@ -192,41 +308,60 @@ export function LudoGame({
 
       if (curTokens.every((p) => p === 57)) {
         setWinner(player);
-        const p1Crowned = p1Tokens.filter((p) => p === 57).length;
-        onScoreChange?.(p1Crowned);
-        if (player === 1 || config.opponent === "friend") {
+        const p1Crowned = nextP1.filter((p) => p === 57).length;
+        onScoreChange?.(remote ? (localSeat === 1 ? p1Crowned : nextP2.filter((p) => p === 57).length) : p1Crowned);
+        pushRef.current({
+          p1Tokens: nextP1,
+          p2Tokens: nextP2,
+          turn: player,
+          die: null,
+          spinFace,
+          rolling: false,
+          winner: player,
+          note: `${player === 1 ? "RED" : "GOLD"} CROWNED ALL 4!`,
+        });
+        const localWon = remote ? player === localSeat : player === 1 || config.opponent === "friend";
+        if (localWon) {
           emitAsciiFx("win");
           sfx.win();
         } else {
           sfx.lose();
-          getOpponentComment(config, "Ludo", "All 4 tokens crowned!", "win").then(onCommentary);
+          if (!remote) getOpponentComment(config, "Ludo", "All 4 tokens crowned!", "win").then(onCommentary);
         }
-        onMatchEnd?.({
-          kind: player === 1 || config.opponent === "friend" ? "win" : "lose",
-          score: p1Crowned,
-        });
+        onMatchEnd?.({ kind: localWon ? "win" : "lose", score: p1Crowned });
         return;
       }
 
-      const who = player === 1 ? "P1 RED" : config.opponent === "friend" ? "P2 GOLD" : "LUNA";
+      const who = player === 1 ? "P1 RED" : remote ? remote.peerName : config.opponent === "friend" ? "P2 GOLD" : "LUNA";
       const bonus = rolled === 6 || captured || targetProg === 57;
+      let nextTurn: 1 | 2 = turn;
+      let nextNote = note;
       if (bonus) {
-        setNote(
-          captured
-            ? `${who} CAPTURED A TOKEN! BONUS ROLL!`
-            : targetProg === 57
-              ? `${who} TOKEN CROWNED! BONUS ROLL!`
-              : `${who} ROLLED 6 — BONUS ROLL!`,
-        );
+        nextNote = captured
+          ? `${who} CAPTURED A TOKEN! BONUS ROLL!`
+          : targetProg === 57
+            ? `${who} TOKEN CROWNED! BONUS ROLL!`
+            : `${who} ROLLED 6 — BONUS ROLL!`;
+        setNote(nextNote);
       } else {
-        const nextTurn: 1 | 2 = player === 1 ? 2 : 1;
+        nextTurn = player === 1 ? 2 : 1;
         setTurn(nextTurn);
-        setNote(
-          `${nextTurn === 1 ? "P1 RED" : config.opponent === "friend" ? "P2 GOLD" : "LUNA"} TURN — ROLL DIE`,
-        );
+        nextNote = `${nextTurn === 1 ? "P1 RED" : remote ? remote.peerName : config.opponent === "friend" ? "P2 GOLD" : "LUNA"} TURN — ROLL DIE`;
+        setNote(nextNote);
       }
 
-      if (player === 2) {
+      pushRef.current({
+        p1Tokens: nextP1,
+        p2Tokens: nextP2,
+        turn: nextTurn,
+        die: null,
+        spinFace,
+        rolling: false,
+        winner: null,
+        note: nextNote,
+      });
+
+      if (player === 2 && !remote) {
         const mood = captured ? "big_play" : targetProg === 57 ? "capture" : "move";
         getOpponentComment(
           config,
@@ -237,7 +372,7 @@ export function LudoGame({
       }
     }, 65);
     return () => clearTimeout(t);
-  }, [hopJob, p1Tokens, p2Tokens, config, onCommentary, onMatchEnd, onScoreChange]);
+  }, [hopJob, p1Tokens, p2Tokens, turn, spinFace, note, config, remote, localSeat, onCommentary, onMatchEnd, onScoreChange]);
 
   // AI Roll + Pick
   useEffect(() => {
@@ -245,7 +380,7 @@ export function LudoGame({
     if (!rngRef.current) rngRef.current = getMatchRng("ludo");
     const rng = rngRef.current;
     if (die === null && !rolling) {
-      const t = setTimeout(() => rollDie(), humanThinkMs(config.difficulty, "quick"));
+      const t = setTimeout(() => rollHostDie(), humanThinkMs(config.difficulty, "quick"));
       return () => clearTimeout(t);
     }
     if (die !== null && movableIndices.length > 0) {
@@ -297,23 +432,23 @@ export function LudoGame({
             }
           }
         }
-        moveToken(bestIdx);
+        moveHostToken(bestIdx);
       }, humanThinkMs(config.difficulty, "quick"));
       return () => clearTimeout(t);
     }
-  }, [isAiTurn, stepping, die, rolling, movableIndices, config.difficulty, p1Tokens, p2Tokens, rollDie, moveToken]);
+  }, [isAiTurn, stepping, die, rolling, movableIndices, config.difficulty, p1Tokens, p2Tokens, rollHostDie, moveHostToken]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"]')) return;
-      if (e.code === "Space" && !isAiTurn && die === null && !rolling && !stepping && !winner) {
+      if (e.code === "Space" && canLocalAct && die === null && !rolling && !stepping) {
         e.preventDefault();
         rollDie();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isAiTurn, die, rolling, stepping, winner, rollDie]);
+  }, [canLocalAct, die, rolling, stepping, rollDie]);
 
   // Build lookup of board cells -> tokens
   const cellTokens = new Map<string, Array<{ player: 1 | 2; idx: number }>>();
@@ -371,9 +506,9 @@ export function LudoGame({
                     : null;
 
               const interactiveToken =
-                yardToken && yardToken.player === turn && movableIndices.includes(yardToken.idx) && !isAiTurn
+                yardToken && yardToken.player === turn && movableIndices.includes(yardToken.idx) && canLocalAct
                   ? yardToken
-                  : tokensHere.find((t) => t.player === turn && movableIndices.includes(t.idx) && !isAiTurn) ?? null;
+                  : tokensHere.find((t) => t.player === turn && movableIndices.includes(t.idx) && canLocalAct) ?? null;
 
               let bg = "#0b0b10";
               let border = "#1b1d26";
@@ -460,7 +595,7 @@ export function LudoGame({
           value={die ?? spinFace}
           rolling={rolling}
           accentColor="#fbbf24"
-          disabled={isAiTurn || rolling || stepping || die !== null || Boolean(winner)}
+          disabled={!canLocalAct || rolling || stepping || die !== null}
           onClick={rollDie}
           caption={
             rolling
@@ -475,7 +610,7 @@ export function LudoGame({
 
         <button
           type="button"
-          disabled={isAiTurn || rolling || stepping || die !== null || Boolean(winner)}
+          disabled={!canLocalAct || rolling || stepping || die !== null}
           onClick={rollDie}
           className="px-5 py-2.5 text-xs font-bold border border-[#fbbf24] text-[#fbbf24] hover:bg-amber-500/15 disabled:opacity-35 cursor-pointer"
         >
@@ -488,7 +623,7 @@ export function LudoGame({
                 : "[ ROLL DIE (SPACE) ]"}
         </button>
 
-        {movableIndices.length > 0 && !isAiTurn && (
+        {movableIndices.length > 0 && canLocalAct && (
           <div className="flex flex-wrap justify-center gap-1.5">
             {movableIndices.map((idx) => (
               <button
