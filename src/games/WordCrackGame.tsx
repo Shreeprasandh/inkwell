@@ -46,8 +46,8 @@ const KEY_ROWS = [
 const TILE_COLORS: Record<TileState, { bg: string; border: string; text: string }> = {
   correct: { bg: "rgba(34, 197, 94, 0.25)", border: "#22c55e", text: "#86efac" },
   present: { bg: "rgba(234, 179, 8, 0.22)", border: "#eab308", text: "#fef08a" },
-  absent: { bg: "#11131a", border: "#232734", text: "#64748b" },
-  empty: { bg: "#08090e", border: "#252b3b", text: "#f4f1ea" },
+  absent: { bg: "#141414", border: "#242424", text: "#707070" },
+  empty: { bg: "#0a0a0a", border: "#282828", text: "#f2f2f2" },
 };
 
 export function WordCrackGame({
@@ -192,7 +192,7 @@ export function WordCrackGame({
         }}
         className="flex flex-col items-center gap-4 py-8"
       >
-        <p className="text-xs text-[#9ca3af] text-center max-w-md">
+        <p className="text-xs text-[#a3a3a3] text-center max-w-md">
           Enter any 5-letter word (A–Z) for Player 2 to crack in 6 attempts:
         </p>
         <input
@@ -202,7 +202,7 @@ export function WordCrackGame({
           autoFocus
           onChange={(e) => setSecretInput(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))}
           placeholder="5 LETTERS..."
-          className="bg-[#090b10] border border-[#22c55e] px-4 py-2 text-center text-base tracking-[0.35em] font-bold text-[#f4f1ea] uppercase outline-none"
+          className="bg-[#0c0c0c] border border-[#22c55e] px-4 py-2 text-center text-base tracking-[0.35em] font-bold text-[#f2f2f2] uppercase outline-none"
         />
         <button
           type="submit"

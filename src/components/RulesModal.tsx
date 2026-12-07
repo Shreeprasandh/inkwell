@@ -39,8 +39,8 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
       aria-label="Inkwell Rules Manual"
       className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-3 sm:p-4"
     >
-      <div className="w-full max-w-3xl border border-[#2b3040] bg-[#080a0f] text-[#e6e4dd] flex flex-col max-h-[88vh]">
-        <div className="px-4 py-3 border-b border-[#232734] flex items-center justify-between">
+      <div className="w-full max-w-3xl border border-[#2e2e2e] bg-[#0a0a0a] text-[#ededed] flex flex-col max-h-[88vh]">
+        <div className="px-4 py-3 border-b border-[#242424] flex items-center justify-between">
           <span className="text-xs font-bold tracking-widest text-[#f5c451]">
             INKWELL — RULES MANUAL
           </span>
@@ -50,14 +50,14 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
               sfx.click();
               onClose();
             }}
-            className="px-2.5 py-1 text-xs border border-[#2b3040] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
+            className="px-2.5 py-1 text-xs border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer"
           >
             [ ESC / CLOSE ]
           </button>
         </div>
 
         <div className="flex flex-col sm:flex-row flex-1 overflow-hidden">
-          <aside className="sm:w-52 shrink-0 border-b sm:border-b-0 sm:border-r border-[#232734] overflow-x-auto sm:overflow-y-auto p-2 flex sm:flex-col gap-1">
+          <aside className="sm:w-52 shrink-0 border-b sm:border-b-0 sm:border-r border-[#242424] overflow-x-auto sm:overflow-y-auto p-2 flex sm:flex-col gap-1">
             {GAMES.map((g) => {
               const active = g.id === selectedId;
               return (
@@ -72,7 +72,7 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
                   className={`text-left px-2.5 py-1.5 text-xs border whitespace-nowrap transition-colors cursor-pointer ${
                     active
                       ? "bg-white/5 font-bold"
-                      : "border-transparent text-[#8b92a8] hover:text-[#e6e4dd]"
+                      : "border-transparent text-[#858585] hover:text-[#ededed]"
                   }`}
                   style={{
                     borderColor: active ? g.palette.primary : undefined,
@@ -90,17 +90,17 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
               <div className="text-base font-bold" style={{ color: meta.palette.primary }}>
                 {meta.glyph} {meta.title} — #{meta.code}
               </div>
-              <div className="text-[#8b92a8] mt-1">{meta.subtitle}</div>
+              <div className="text-[#858585] mt-1">{meta.subtitle}</div>
             </div>
 
-            <div className="border border-[#1f2430] bg-[#0b0d14] p-3">
-              <div className="text-[10px] tracking-widest text-[#7c8296] mb-1">OBJECTIVE</div>
-              <p className="text-[#f4f1ea]">{book.objective}</p>
+            <div className="border border-[#1f1f1f] bg-[#0d0d0d] p-3">
+              <div className="text-[10px] tracking-widest text-[#858585] mb-1">OBJECTIVE</div>
+              <p className="text-[#f2f2f2]">{book.objective}</p>
             </div>
 
             <div>
-              <div className="text-[10px] tracking-widest text-[#7c8296] mb-2">OFFICIAL RULES</div>
-              <ul className="space-y-2 text-[#cbd5e1]">
+              <div className="text-[10px] tracking-widest text-[#858585] mb-2">OFFICIAL RULES</div>
+              <ul className="space-y-2 text-[#d4d4d4]">
                 {book.rules.map((r, i) => (
                   <li key={i} className="flex gap-2">
                     <span style={{ color: meta.palette.primary }}>0{i + 1}.</span>
@@ -111,8 +111,8 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
             </div>
 
             <div>
-              <div className="text-[10px] tracking-widest text-[#7c8296] mb-2">CONTROLS</div>
-              <ul className="space-y-1.5 text-[#9ca3af]">
+              <div className="text-[10px] tracking-widest text-[#858585] mb-2">CONTROLS</div>
+              <ul className="space-y-1.5 text-[#a3a3a3]">
                 {book.controls.map((c, i) => (
                   <li key={i}>&gt; {c}</li>
                 ))}

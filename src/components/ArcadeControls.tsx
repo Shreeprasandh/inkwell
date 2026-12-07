@@ -21,7 +21,7 @@ function HoldButton({ label, accentColor, onHoldStart, onHoldEnd, className = ""
       onPointerUp={onHoldEnd}
       onPointerCancel={onHoldEnd}
       onPointerLeave={onHoldEnd}
-      className={`touch-none select-none px-3.5 sm:px-4 py-2 text-xs font-bold border bg-[#07080c] active:scale-[0.97] transition-transform cursor-pointer ${className}`}
+      className={`touch-none select-none px-3.5 sm:px-4 py-2 text-xs font-bold border bg-[#070707] active:scale-[0.97] transition-transform cursor-pointer ${className}`}
       style={{ borderColor: accentColor, color: accentColor }}
     >
       {label}
@@ -96,7 +96,7 @@ export function DPadControls({ accentColor, onDirection }: DPadProps) {
           e.preventDefault();
           onDirection(0, -1);
         }}
-        className="touch-none select-none px-5 py-1.5 text-xs font-bold border bg-[#07080c] active:scale-[0.97] transition-transform cursor-pointer"
+        className="touch-none select-none px-5 py-1.5 text-xs font-bold border bg-[#070707] active:scale-[0.97] transition-transform cursor-pointer"
         style={{ borderColor: accentColor, color: accentColor }}
       >
         [ ▲ UP ]
@@ -108,7 +108,7 @@ export function DPadControls({ accentColor, onDirection }: DPadProps) {
             e.preventDefault();
             onDirection(-1, 0);
           }}
-          className="touch-none select-none px-4 sm:px-5 py-1.5 text-xs font-bold border bg-[#07080c] active:scale-[0.97] transition-transform cursor-pointer"
+          className="touch-none select-none px-4 sm:px-5 py-1.5 text-xs font-bold border bg-[#070707] active:scale-[0.97] transition-transform cursor-pointer"
           style={{ borderColor: accentColor, color: accentColor }}
         >
           [ ◀ LEFT ]
@@ -119,7 +119,7 @@ export function DPadControls({ accentColor, onDirection }: DPadProps) {
             e.preventDefault();
             onDirection(0, 1);
           }}
-          className="touch-none select-none px-4 sm:px-5 py-1.5 text-xs font-bold border bg-[#07080c] active:scale-[0.97] transition-transform cursor-pointer"
+          className="touch-none select-none px-4 sm:px-5 py-1.5 text-xs font-bold border bg-[#070707] active:scale-[0.97] transition-transform cursor-pointer"
           style={{ borderColor: accentColor, color: accentColor }}
         >
           [ ▼ DOWN ]
@@ -130,7 +130,7 @@ export function DPadControls({ accentColor, onDirection }: DPadProps) {
             e.preventDefault();
             onDirection(1, 0);
           }}
-          className="touch-none select-none px-4 sm:px-5 py-1.5 text-xs font-bold border bg-[#07080c] active:scale-[0.97] transition-transform cursor-pointer"
+          className="touch-none select-none px-4 sm:px-5 py-1.5 text-xs font-bold border bg-[#070707] active:scale-[0.97] transition-transform cursor-pointer"
           style={{ borderColor: accentColor, color: accentColor }}
         >
           [ RIGHT ▶ ]

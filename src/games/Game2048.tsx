@@ -59,8 +59,8 @@ function hasAnyMoves(g: Grid): boolean {
 }
 
 const TILE_STYLE: Record<number, { bg: string; border: string; text: string }> = {
-  0: { bg: "#090b10", border: "#1b1f2c", text: "#262c3b" },
-  2: { bg: "#171c28", border: "#323b54", text: "#f4f1ea" },
+  0: { bg: "#0c0c0c", border: "#1f1f1f", text: "#2e2e2e" },
+  2: { bg: "#171c28", border: "#323b54", text: "#f2f2f2" },
   4: { bg: "#1c2420", border: "#345944", text: "#bbf7d0" },
   8: { bg: "#291b10", border: "#9a3412", text: "#fdba74" },
   16: { bg: "#331710", border: "#c2410c", text: "#fb923c" },
@@ -294,7 +294,7 @@ export function Game2048({
       </div>
 
       <DPadControls accentColor="#f59e0b" onDirection={move} />
-      <p className="text-[11px] text-[#8e95aa] text-center">
+      <p className="text-[11px] text-[#858585] text-center">
         Swipe or use Arrows / WASD to slide &amp; merge matching numbers. Push infinitely past 2048!
       </p>
     </div>

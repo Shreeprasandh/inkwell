@@ -362,7 +362,7 @@ export function Connect4Game({ config, remote, onStatusChange, onCommentary, onM
 
   return (
     <div className="flex flex-col items-center gap-5">
-      <div className="flex items-center gap-6 text-xs text-[#9ca3af]">
+      <div className="flex items-center gap-6 text-xs text-[#a3a3a3]">
         <span className="text-[#fb923c] font-bold">◉ P1 {remote?.role === "host" ? "YOU" : remote?.role === "guest" ? remote.peerName : "AMBER"}</span>
         <span>vs</span>
         <span className="text-[#60a5fa] font-bold">
@@ -398,7 +398,7 @@ export function Connect4Game({ config, remote, onStatusChange, onCommentary, onM
       </div>
 
       {/* ASCII Chute Grid */}
-      <div className="border-2 border-[#2b3040] bg-[#06070b] p-1.5 sm:p-3">
+      <div className="border-2 border-[#2e2e2e] bg-[#070707] p-1.5 sm:p-3">
         <div className="grid grid-cols-7 gap-1 sm:gap-2">
           {board.map((row, r) =>
             row.map((cell, c) => {
@@ -421,20 +421,20 @@ export function Connect4Game({ config, remote, onStatusChange, onCommentary, onM
                     borderColor: won
                       ? "#fef08a"
                       : hoverCol === c && canDrop
-                        ? "#3b4254"
-                        : "#1b1f2a",
+                        ? "#3c3c3c"
+                        : "#1c1c1c",
                     backgroundColor:
                       activeVal === 1
                         ? "rgba(251, 146, 60, 0.14)"
                         : activeVal === 2
                           ? "rgba(96, 165, 250, 0.14)"
-                          : "#090b10",
+                          : "#0c0c0c",
                     color:
                       activeVal === 1
                         ? "#fb923c"
                         : activeVal === 2
                           ? "#60a5fa"
-                          : "#232734",
+                          : "#242424",
                   }}
                 >
                   {activeVal === 0 ? "·" : "◉"}

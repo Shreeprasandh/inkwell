@@ -80,8 +80,8 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
       aria-label="Inkwell Settings"
       className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-3 sm:p-4"
     >
-      <div className="w-full max-w-xl border border-[#2b3040] bg-[#080a0f] text-[#e6e4dd] flex flex-col max-h-[90vh] animate-banner-wipe">
-        <div className="px-4 py-3 border-b border-[#232734] flex items-center justify-between gap-2">
+      <div className="w-full max-w-xl border border-[#2e2e2e] bg-[#0a0a0a] text-[#ededed] flex flex-col max-h-[90vh] animate-banner-wipe">
+        <div className="px-4 py-3 border-b border-[#242424] flex items-center justify-between gap-2">
           <span className="text-xs font-bold tracking-widest text-[#f5c451]">
             ⚙ INKWELL — SETTINGS &amp; PROFILE
           </span>
@@ -91,7 +91,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
               sfx.click();
               onClose();
             }}
-            className="px-2.5 py-1 text-xs border border-[#2b3040] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
+            className="px-2.5 py-1 text-xs border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer"
           >
             [ ESC / CLOSE ]
           </button>
@@ -99,12 +99,12 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
 
         <div className="p-4 sm:p-5 overflow-y-auto space-y-5 text-xs">
           {/* 1. Player Identity */}
-          <section className="border border-[#1d2230] bg-[#0b0d14] p-3.5 space-y-2.5">
+          <section className="border border-[#1f1f1f] bg-[#0d0d0d] p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] tracking-[0.18em] text-[#8e95aa] font-bold">
+              <span className="text-[10px] tracking-[0.18em] text-[#858585] font-bold">
                 PLAYER IDENTITY
               </span>
-              <span className="text-[10px] text-[#67e8f9] tabular-nums">
+              <span className="text-[10px] text-[#a3a3a3] tabular-nums">
                 ID: {prefs.playerId}
               </span>
             </div>
@@ -126,7 +126,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                   setDraftName(null);
                 }}
                 placeholder="INK-FOX-482"
-                className="flex-1 min-w-[160px] px-2.5 py-1.5 bg-[#07080c] border border-[#2b3040] text-xs font-bold text-[#f4f1ea] focus:outline-none focus:border-[#f5c451]"
+                className="flex-1 min-w-[160px] px-2.5 py-1.5 bg-[#070707] border border-[#2e2e2e] text-xs font-bold text-[#f2f2f2] focus:outline-none focus:border-[#f5c451]"
               />
               <button
                 type="button"
@@ -135,27 +135,27 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                   setDraftName(null);
                   randomizePlayerName();
                 }}
-                className="px-2.5 py-1.5 border border-[#2b3040] text-[#9ca3af] hover:text-[#f5c451] hover:border-[#f5c451] cursor-pointer"
+                className="px-2.5 py-1.5 border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#f5c451] hover:border-[#f5c451] cursor-pointer"
               >
                 [ ↻ RANDOM ]
               </button>
               <button
                 type="button"
                 onClick={handleCopyId}
-                className="px-2.5 py-1.5 border border-[#2b3040] text-[#67e8f9] hover:border-[#67e8f9] cursor-pointer"
+                className="px-2.5 py-1.5 border border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer"
               >
                 {copiedId ? "[ ✓ COPIED ]" : "[ COPY TAG ]"}
               </button>
             </div>
-            <p className="text-[11px] text-[#8e95aa]">
+            <p className="text-[11px] text-[#858585]">
               Shown on scoreboards, victory banners, and remote 2-player lobbies.
             </p>
           </section>
 
           {/* 2. Adaptive Audio & Music */}
-          <section className="border border-[#1d2230] bg-[#0b0d14] p-3.5 space-y-3">
+          <section className="border border-[#1f1f1f] bg-[#0d0d0d] p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] tracking-[0.18em] text-[#8e95aa] font-bold">
+              <span className="text-[10px] tracking-[0.18em] text-[#858585] font-bold">
                 ADAPTIVE MUSIC &amp; SFX SYNTH
               </span>
               <button
@@ -164,7 +164,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                   audioBus.unlock();
                   sfx.coin();
                 }}
-                className="px-2 py-0.5 text-[10px] border border-[#2b3040] text-[#f5c451] hover:border-[#f5c451] cursor-pointer"
+                className="px-2 py-0.5 text-[10px] border border-[#2e2e2e] text-[#f5c451] hover:border-[#f5c451] cursor-pointer"
               >
                 [ TEST CHIME ]
               </button>
@@ -173,7 +173,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
             <div className="space-y-2.5">
               {/* Master */}
               <div className="flex items-center gap-3">
-                <span className="w-28 shrink-0 text-[#cbd5e1]">MASTER GAIN</span>
+                <span className="w-28 shrink-0 text-[#d4d4d4]">MASTER GAIN</span>
                 <input
                   type="range"
                   aria-label="Master Volume"
@@ -186,7 +186,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                   }}
                   className="flex-1 accent-[#f5c451] cursor-pointer"
                 />
-                <span className="w-10 text-right tabular-nums text-[#8e95aa]">
+                <span className="w-10 text-right tabular-nums text-[#858585]">
                   {pct(prefs.masterVolume)}
                 </span>
               </div>
@@ -204,7 +204,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                   className={`w-28 shrink-0 text-left px-2 py-1 border text-[11px] cursor-pointer ${
                     !prefs.musicMuted
                       ? "border-[#4ade80] text-[#4ade80]"
-                      : "border-[#2b3040] text-[#8e95aa]"
+                      : "border-[#2e2e2e] text-[#858585]"
                   }`}
                 >
                   {prefs.musicMuted ? "MUSIC: OFF" : "MUSIC: ON"}
@@ -221,7 +221,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                   }}
                   className="flex-1 accent-[#4ade80] cursor-pointer"
                 />
-                <span className="w-10 text-right tabular-nums text-[#8e95aa]">
+                <span className="w-10 text-right tabular-nums text-[#858585]">
                   {pct(prefs.musicVolume)}
                 </span>
               </div>
@@ -239,8 +239,8 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                   }}
                   className={`w-28 shrink-0 text-left px-2 py-1 border text-[11px] cursor-pointer ${
                     !prefs.sfxMuted
-                      ? "border-[#38bdf8] text-[#38bdf8]"
-                      : "border-[#2b3040] text-[#8e95aa]"
+                      ? "border-[#ededed] text-[#ededed]"
+                      : "border-[#2e2e2e] text-[#858585]"
                   }`}
                 >
                   {prefs.sfxMuted ? "SFX: OFF" : "SFX: ON"}
@@ -255,22 +255,22 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                     audioBus.unlock();
                     setAudioVolumes({ sfxVolume: Number(e.target.value) / 100 });
                   }}
-                  className="flex-1 accent-[#38bdf8] cursor-pointer"
+                  className="flex-1 accent-[#f5c451] cursor-pointer"
                 />
-                <span className="w-10 text-right tabular-nums text-[#8e95aa]">
+                <span className="w-10 text-right tabular-nums text-[#858585]">
                   {pct(prefs.sfxVolume)}
                 </span>
               </div>
             </div>
 
-            <p className="text-[11px] text-[#8e95aa]">
+            <p className="text-[11px] text-[#858585]">
               Procedural Markov synth adapts tempo, scale, and instrument layers to match live game intensity.
             </p>
           </section>
 
           {/* 3. Visual FX & Comfort */}
-          <section className="border border-[#1d2230] bg-[#0b0d14] p-3.5 space-y-3">
-            <span className="block text-[10px] tracking-[0.18em] text-[#8e95aa] font-bold">
+          <section className="border border-[#1f1f1f] bg-[#0d0d0d] p-3.5 space-y-3">
+            <span className="block text-[10px] tracking-[0.18em] text-[#858585] font-bold">
               VISUAL FX &amp; MOTION
             </span>
 
@@ -281,10 +281,10 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                   sfx.click();
                   setFxColorMode(prefs.fxColorMode === "prismatic" ? "theme" : "prismatic");
                 }}
-                className="px-3 py-2 border border-[#2b3040] text-left flex items-center justify-between hover:border-[#c084fc] cursor-pointer"
+                className="px-3 py-2 border border-[#2e2e2e] text-left flex items-center justify-between hover:border-[#f5c451] cursor-pointer"
               >
-                <span className="text-[#cbd5e1]">PARTICLE FX</span>
-                <span className="font-bold text-[#c084fc]">
+                <span className="text-[#d4d4d4]">PARTICLE FX</span>
+                <span className="font-bold text-[#f5c451]">
                   {prefs.fxColorMode === "prismatic" ? "PRISMATIC" : "GAME THEME"}
                 </span>
               </button>
@@ -295,10 +295,10 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                   sfx.click();
                   setCrtPref(!prefs.crtScanlines);
                 }}
-                className="px-3 py-2 border border-[#2b3040] text-left flex items-center justify-between hover:border-[#f5c451] cursor-pointer"
+                className="px-3 py-2 border border-[#2e2e2e] text-left flex items-center justify-between hover:border-[#f5c451] cursor-pointer"
               >
-                <span className="text-[#cbd5e1]">CRT SCANLINES</span>
-                <span className={prefs.crtScanlines ? "font-bold text-[#4ade80]" : "text-[#8e95aa]"}>
+                <span className="text-[#d4d4d4]">CRT SCANLINES</span>
+                <span className={prefs.crtScanlines ? "font-bold text-[#4ade80]" : "text-[#858585]"}>
                   {prefs.crtScanlines ? "ON" : "OFF"}
                 </span>
               </button>
@@ -309,16 +309,16 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                   sfx.click();
                   setScreenShakePref(!prefs.screenShake);
                 }}
-                className="px-3 py-2 border border-[#2b3040] text-left flex items-center justify-between hover:border-[#f5c451] cursor-pointer"
+                className="px-3 py-2 border border-[#2e2e2e] text-left flex items-center justify-between hover:border-[#f5c451] cursor-pointer"
               >
-                <span className="text-[#cbd5e1]">SCREEN SHAKE</span>
-                <span className={prefs.screenShake ? "font-bold text-[#4ade80]" : "text-[#8e95aa]"}>
+                <span className="text-[#d4d4d4]">SCREEN SHAKE</span>
+                <span className={prefs.screenShake ? "font-bold text-[#4ade80]" : "text-[#858585]"}>
                   {prefs.screenShake ? "ON" : "OFF"}
                 </span>
               </button>
 
-              <div className="px-3 py-2 border border-[#2b3040] flex items-center justify-between gap-2">
-                <span className="text-[#cbd5e1]">REDUCED MOTION</span>
+              <div className="px-3 py-2 border border-[#2e2e2e] flex items-center justify-between gap-2">
+                <span className="text-[#d4d4d4]">REDUCED MOTION</span>
                 <div className="flex items-center gap-1">
                   {(["system", "on", "off"] as readonly ReducedMotionPref[]).map((opt) => (
                     <button
@@ -330,8 +330,8 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                       }}
                       className={`px-1.5 py-0.5 text-[10px] border cursor-pointer ${
                         prefs.reducedMotion === opt
-                          ? "border-[#67e8f9] text-[#67e8f9] font-bold"
-                          : "border-[#232734] text-[#8e95aa]"
+                          ? "border-[#f5c451] text-[#f5c451] font-bold"
+                          : "border-[#242424] text-[#858585]"
                       }`}
                     >
                       {opt.toUpperCase()}
@@ -343,18 +343,18 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
           </section>
 
           {/* 4. Stats Archive */}
-          <section className="border border-[#1d2230] bg-[#0b0d14] p-3.5 flex flex-wrap items-center justify-between gap-2">
+          <section className="border border-[#1f1f1f] bg-[#0d0d0d] p-3.5 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="text-[10px] tracking-[0.18em] text-[#8e95aa] font-bold">
+              <div className="text-[10px] tracking-[0.18em] text-[#858585] font-bold">
                 ARCADE LEDGER DATA
               </div>
-              <p className="text-[11px] text-[#8e95aa]">Saved strictly in local browser storage.</p>
+              <p className="text-[11px] text-[#858585]">Saved strictly in local browser storage.</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleDownloadStats}
-                className="px-2.5 py-1.5 border border-[#2b3040] text-[#cbd5e1] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer"
+                className="px-2.5 py-1.5 border border-[#2e2e2e] text-[#d4d4d4] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer"
               >
                 [ ↓ EXPORT .JSON ]
               </button>
@@ -388,7 +388,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                       sfx.click();
                       setConfirmReset(false);
                     }}
-                    className="px-2 py-1.5 border border-[#2b3040] text-[#9ca3af] cursor-pointer"
+                    className="px-2 py-1.5 border border-[#2e2e2e] text-[#a3a3a3] cursor-pointer"
                   >
                     [ CANCEL ]
                   </button>

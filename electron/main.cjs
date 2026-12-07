@@ -1,5 +1,4 @@
-const { app, BrowserWindow, nativeTheme, shell } = require("electron");
-const { spawn } = require("node:child_process");
+const { app, BrowserWindow, nativeTheme, shell, utilityProcess } = require("electron");
 const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
@@ -43,23 +42,30 @@ function waitForServer(url, timeoutMs = 15000) {
 }
 
 async function startStandaloneServer() {
+  stopServer();
   const port = await findFreePort();
   const basePath = app.isPackaged
     ? path.join(process.resourcesPath, "standalone")
     : path.join(__dirname, "..", ".next", "standalone");
   const serverScript = path.join(basePath, "server.js");
 
-  serverProc = spawn(process.execPath, [serverScript], {
+  // Run Next.js in Electron's utility process (backed by Inkwell Helper.app with LSUIElement=1)
+  // so macOS never spawns a duplicate "exec" Dock icon for Contents/MacOS/Inkwell.
+  const proc = utilityProcess.fork(serverScript, [], {
     cwd: basePath,
+    serviceName: "Inkwell Server",
     env: {
       ...process.env,
-      ELECTRON_RUN_AS_NODE: "1",
       PORT: String(port),
       HOSTNAME: "127.0.0.1",
       NODE_ENV: "production",
     },
     stdio: "ignore",
   });
+  proc.on("exit", () => {
+    if (serverProc === proc) serverProc = null;
+  });
+  serverProc = proc;
 
   const url = `http://127.0.0.1:${port}`;
   await waitForServer(url);
@@ -76,7 +82,7 @@ async function createWindow() {
     minWidth: 900,
     minHeight: 680,
     title: "INKWELL — ASCII Arcade",
-    backgroundColor: "#07080c",
+    backgroundColor: "#070707",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -99,8 +105,8 @@ async function createWindow() {
 }
 
 function stopServer() {
-  if (serverProc && !serverProc.killed) {
-    serverProc.kill("SIGTERM");
+  if (serverProc) {
+    serverProc.kill();
     serverProc = null;
   }
 }

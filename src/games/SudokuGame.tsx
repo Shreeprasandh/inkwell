@@ -322,13 +322,13 @@ export function SudokuGame({
                           : sameGroup
                             ? "#100e1c"
                             : "#08070d",
-                    color: wrong ? "#fb7185" : isFixed ? "#f4f1ea" : "#c084fc",
+                    color: wrong ? "#fb7185" : isFixed ? "#f2f2f2" : "#c084fc",
                   }}
                 >
                   {val !== 0 ? (
                     <span className="text-xs sm:text-base">{val}</span>
                   ) : cellNotes.size > 0 ? (
-                    <span className="grid grid-cols-3 text-[7px] sm:text-[8px] leading-none text-[#8e95aa]">
+                    <span className="grid grid-cols-3 text-[7px] sm:text-[8px] leading-none text-[#858585]">
                       {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
                         <span key={n}>{cellNotes.has(n) ? n : " "}</span>
                       ))}
@@ -360,7 +360,7 @@ export function SudokuGame({
           type="button"
           disabled={outcome !== "playing"}
           onClick={() => inputDigit(0)}
-          className="px-2.5 h-8 sm:h-9 border border-[#31264f] bg-[#0b0912] text-[11px] font-bold text-[#94a3b8] hover:text-[#f4f1ea] cursor-pointer"
+          className="px-2.5 h-8 sm:h-9 border border-[#31264f] bg-[#0b0912] text-[11px] font-bold text-[#999999] hover:text-[#f2f2f2] cursor-pointer"
         >
           [ CLR ]
         </button>
@@ -374,7 +374,7 @@ export function SudokuGame({
           className="px-2.5 h-8 sm:h-9 border text-[11px] font-bold cursor-pointer"
           style={{
             borderColor: notesMode ? "#c084fc" : "#31264f",
-            color: notesMode ? "#c084fc" : "#94a3b8",
+            color: notesMode ? "#c084fc" : "#999999",
             backgroundColor: notesMode ? "rgba(192,132,252,0.12)" : "#0b0912",
           }}
         >

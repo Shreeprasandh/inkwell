@@ -194,7 +194,7 @@ export function SosGame({
     <div className="flex flex-col items-center gap-5">
       <div className="flex items-center gap-6 text-xs">
         <span className="text-[#c084fc] font-bold">P1 VIOLET: {scores.p1}</span>
-        <span className="text-[#7c8296]">|</span>
+        <span className="text-[#7a7a7a]">|</span>
         <span className="text-[#34d399] font-bold">
           {config.opponent === "friend" ? "P2 MINT" : "LUNA"}: {scores.p2}
         </span>
@@ -202,7 +202,7 @@ export function SosGame({
 
       {!winner && !isAiTurn && (
         <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
-          <span className="text-[#8e95aa]">SELECT LETTER:</span>
+          <span className="text-[#858585]">SELECT LETTER:</span>
           {(["S", "O"] as const).map((ch) => {
             const turnCol = turn === 1 ? "#c084fc" : "#34d399";
             return (
@@ -217,7 +217,7 @@ export function SosGame({
                 style={{
                   borderColor: letter === ch ? turnCol : "#27272a",
                   backgroundColor: letter === ch ? `${turnCol}22` : "transparent",
-                  color: letter === ch ? turnCol : "#9ca3af",
+                  color: letter === ch ? turnCol : "#a3a3a3",
                 }}
               >
                 [ {ch} ]

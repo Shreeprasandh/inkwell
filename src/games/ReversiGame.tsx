@@ -343,8 +343,8 @@ export function ReversiGame({
     <div className="flex flex-col items-center gap-4">
       <div className="flex items-center gap-6 text-xs">
         <span className="text-[#4ade80] font-bold">[●] JADE: {counts.p1}</span>
-        <span className="text-[#7c8296]">|</span>
-        <span className="text-[#f8fafc] font-bold">[○] IVORY: {counts.p2}</span>
+        <span className="text-[#7a7a7a]">|</span>
+        <span className="text-[#f5f5f5] font-bold">[○] IVORY: {counts.p2}</span>
       </div>
 
       <div className="border border-[#1c3826] bg-[#050b07]/90 p-1.5 sm:p-3">
@@ -372,7 +372,7 @@ export function ReversiGame({
                       cell === 1
                         ? "#4ade80"
                         : cell === 2
-                          ? "#f8fafc"
+                          ? "#f5f5f5"
                           : legal
                             ? "rgba(74,222,128,0.75)"
                             : "#1c2e22",

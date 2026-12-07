@@ -338,7 +338,9 @@ export function GameShell({
     : remote
       ? `${prefs.playerName} (P${remote.localSeat}) vs ${remote.peerName} · ROOM ${remote.roomCode} (${remote.status.toUpperCase()})`
       : config.opponent === "friend"
-        ? `${prefs.playerName} (P1) vs GUEST (P2)`
+        ? game.players.includes("4P")
+          ? `${prefs.playerName} · PASS & PLAY (2P–4P)`
+          : `${prefs.playerName} (P1) vs GUEST (P2)`
         : config.opponent === "ollama" && game.capabilities.usesOllama
           ? `${prefs.playerName} vs ${(config.ollamaModel || "OLLAMA").toUpperCase()} · ${config.difficulty.toUpperCase()}`
           : game.capabilities.usesDifficulty
@@ -357,7 +359,7 @@ export function GameShell({
       />
       {prefs.crtScanlines && <div className="fixed inset-0 z-30 crt-scanlines" />}
 
-      <header className="relative z-10 border-b border-[#232734] bg-[#07080c]">
+      <header className="relative z-10 border-b border-[#242424] bg-[#070707]">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-3">
             <button
@@ -366,7 +368,7 @@ export function GameShell({
                 sfx.click();
                 onBack();
               }}
-              className="px-2.5 sm:px-3 py-1.5 text-xs border border-[#2c3142] hover:border-[#e6e4dd] text-[#a6adc8] hover:text-[#e6e4dd] transition-colors cursor-pointer active:scale-[0.98]"
+              className="px-2.5 sm:px-3 py-1.5 text-xs border border-[#2e2e2e] hover:border-[#ededed] text-[#a3a3a3] hover:text-[#ededed] transition-colors cursor-pointer active:scale-[0.98]"
             >
               [ ← INKWELL ]
             </button>
@@ -375,18 +377,18 @@ export function GameShell({
                 <span style={{ color: game.palette.primary }} className="text-sm sm:text-base font-bold">
                   {game.glyph} {game.title}
                 </span>
-                <span className="text-[11px] px-1.5 py-0.5 border border-[#232734] text-[#8e95aa] tabular-nums">
+                <span className="text-[11px] px-1.5 py-0.5 border border-[#242424] text-[#858585] tabular-nums">
                   #{game.code}
                 </span>
                 {currentStat && currentStat.played > 0 && (
-                  <span className="hidden sm:inline-block text-[10px] px-1.5 py-0.5 border border-[#1f2430] text-[#94a3b8] tabular-nums">
+                  <span className="hidden sm:inline-block text-[10px] px-1.5 py-0.5 border border-[#1f1f1f] text-[#a3a3a3] tabular-nums">
                     {currentStat.bestScore !== null
                       ? `BEST ${currentStat.bestScore}`
                       : `${currentStat.wins}W · ${currentStat.losses}L`}
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-[#8e95aa]">{opponentLabel}</p>
+              <p className="text-[11px] text-[#858585]">{opponentLabel}</p>
             </div>
           </div>
 
@@ -398,7 +400,7 @@ export function GameShell({
                   sfx.click();
                   setShowKeys((v) => !v);
                 }}
-                className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#232734] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
+                className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer"
               >
                 {showKeys ? "[ × KEYS ]" : "[ ⌨ KEYS ]"}
               </button>
@@ -409,7 +411,7 @@ export function GameShell({
                 sfx.click();
                 setShowRules(true);
               }}
-              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#232734] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
+              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer"
             >
               [ ? RULES ]
             </button>
@@ -419,7 +421,7 @@ export function GameShell({
                 sfx.click();
                 setShowSettings(true);
               }}
-              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#232734] text-[#9ca3af] hover:text-[#67e8f9] hover:border-[#67e8f9] cursor-pointer"
+              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed] cursor-pointer"
             >
               [ ⚙ SETTINGS ]
             </button>
@@ -442,8 +444,8 @@ export function GameShell({
       <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-2.5 sm:px-4 py-3 sm:py-4 flex flex-col gap-3">
         {/* Status & Live Dialogue / Control Strip */}
         <div
-          className={`border bg-[#0a0c12] px-3 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-colors ${
-            hudFx.urgent ? "border-[#f43f5e] animate-urgency-pulse" : "border-[#232734]"
+          className={`border bg-[#0d0d0d] px-3 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-colors ${
+            hudFx.urgent ? "border-[#f43f5e] animate-urgency-pulse" : "border-[#242424]"
           }`}
         >
           <div className="flex items-center gap-2 text-xs min-w-0 flex-wrap">
@@ -451,7 +453,7 @@ export function GameShell({
               className="inline-block w-2 h-2 shrink-0"
               style={{ backgroundColor: hudFx.urgent ? "#f43f5e" : game.palette.primary }}
             />
-            <span className="font-bold tracking-wide text-[#f4f1ea] break-words tabular-nums">
+            <span className="font-bold tracking-wide text-[#f2f2f2] break-words tabular-nums">
               {statusLine}
             </span>
             {hudFx.combo > 1 && (
@@ -465,11 +467,11 @@ export function GameShell({
           </div>
 
           {showDialogueBox && (
-            <div className="flex items-center gap-2 text-xs border border-[#1d2230] bg-[#07080c] px-3 py-1.5 w-full sm:w-auto sm:max-w-xl min-w-0">
+            <div className="flex items-center gap-2 text-xs border border-[#1f1f1f] bg-[#070707] px-3 py-1.5 w-full sm:w-auto sm:max-w-xl min-w-0">
               <span className="font-bold shrink-0" style={{ color: game.palette.secondary }}>
                 {speakerLabel}:
               </span>
-              <span className="text-[#cbd5e1] break-words">
+              <span className="text-[#d4d4d4] break-words">
                 {isThinking
                   ? `typing${thinkingDots}`
                   : typedText ||
@@ -486,14 +488,14 @@ export function GameShell({
         </div>
 
         {showKeys && game.controlsHint && (
-          <div className="border border-[#2b3040] bg-[#0b0d14] px-3.5 py-2 text-xs text-[#cbd5e1] flex items-center justify-between gap-2">
+          <div className="border border-[#2e2e2e] bg-[#0d0d0d] px-3.5 py-2 text-xs text-[#d4d4d4] flex items-center justify-between gap-2">
             <span>
               <strong style={{ color: game.palette.primary }}>CONTROLS:</strong> {game.controlsHint}
             </span>
             <button
               type="button"
               onClick={() => setShowKeys(false)}
-              className="text-[11px] text-[#8e95aa] hover:text-[#e6e4dd] cursor-pointer"
+              className="text-[11px] text-[#858585] hover:text-[#ededed] cursor-pointer"
             >
               [×]
             </button>
@@ -527,7 +529,7 @@ export function GameShell({
             <div
               key={fxPulse.seq}
               aria-hidden="true"
-              className="pointer-events-none absolute top-7 right-4 z-30 px-2.5 py-0.5 text-[10px] font-bold tracking-[0.16em] border bg-[#07080c]/95 animate-callout-rise"
+              className="pointer-events-none absolute top-7 right-4 z-30 px-2.5 py-0.5 text-[10px] font-bold tracking-[0.16em] border bg-[#070707]/95 animate-callout-rise"
               style={{
                 borderColor:
                   fxPulse.kind === "damage" || fxPulse.kind === "explosion" || fxPulse.kind === "bust"
@@ -564,7 +566,7 @@ export function GameShell({
             <span className="flex items-center gap-1.5 shrink-0">
               <span style={{ color: game.palette.primary }}>●</span>
               <span style={{ color: game.palette.accent }}>●</span>
-              <span className="text-[#8e95aa]">#{game.code}</span>
+              <span className="text-[#858585]">#{game.code}</span>
             </span>
           </div>
 

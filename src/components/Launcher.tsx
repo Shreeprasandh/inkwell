@@ -153,7 +153,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
   };
 
   return (
-    <div className="relative min-h-screen bg-[#07080c] text-[#e6e4dd] flex flex-col">
+    <div className="relative min-h-screen bg-[#070707] text-[#ededed] flex flex-col">
       <LauncherBackground
         hoverColors={
           hoveredGame ? [hoveredGame.palette.rgbPrimary, hoveredGame.palette.rgbSecondary] : null
@@ -162,7 +162,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
       />
       {prefs.crtScanlines && <div className="fixed inset-0 z-30 crt-scanlines" />}
 
-      <header className="relative z-10 border-b border-[#232734] bg-[#0a0c12]/84">
+      <header className="relative z-10 border-b border-[#242424] bg-[#0d0d0d]/88">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
             <AsciiControllerLogo />
@@ -171,10 +171,10 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                 <h1 className="text-xl sm:text-2xl font-bold tracking-[0.18em] text-[#f5c451]">
                   INKWELL
                 </h1>
-                <span className="text-[10px] px-2 py-0.5 border border-[#2b3040] text-[#9ca3af] tracking-widest">
+                <span className="text-[10px] px-2 py-0.5 border border-[#2e2e2e] text-[#a3a3a3] tracking-widest">
                   ASCII ARCADE v2.0
                 </span>
-                <span className="hidden sm:inline-block text-[10px] px-2 py-0.5 border border-[#263147] text-[#67e8f9] tracking-wider">
+                <span className="hidden sm:inline-block text-[10px] px-2 py-0.5 border border-[#242424] text-[#858585] tracking-wider">
                   LIVE SCATTER ENGINE
                 </span>
                 {aggregateStats.played > 0 && (
@@ -183,10 +183,10 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                   </span>
                 )}
               </div>
-              <p className="text-xs text-[#9aa1b7] mt-1 max-w-md">
-                {GAMES.length} playable ASCII classics. Challenge <span className="text-[#e6e4dd]">Luna</span>,
-                local <span className="text-[#e6e4dd]">Ollama</span>, or a{" "}
-                <span className="text-[#e6e4dd]">Friend</span> on one screen.
+              <p className="text-xs text-[#a3a3a3] mt-1 max-w-md">
+                {GAMES.length} playable ASCII classics. Challenge <span className="text-[#ededed]">Luna</span>,
+                local <span className="text-[#ededed]">Ollama</span>, or a{" "}
+                <span className="text-[#ededed]">Friend</span> on one screen.
               </p>
             </div>
           </div>
@@ -199,7 +199,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                 setShowSettings(true);
               }}
               title="Player identity & settings"
-              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#263147] text-[#67e8f9] hover:border-[#67e8f9] cursor-pointer tabular-nums"
+              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer tabular-nums"
             >
               @{prefs.playerName}
             </button>
@@ -209,7 +209,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                 sfx.click();
                 setShowSettings(true);
               }}
-              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#232734] text-[#9aa1b7] hover:text-[#e6e4dd] hover:border-[#e6e4dd] cursor-pointer"
+              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed] cursor-pointer"
             >
               [ ⚙ SETTINGS ]
             </button>
@@ -219,7 +219,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                 sfx.click();
                 setShowRules(true);
               }}
-              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#232734] text-[#f5c451] hover:border-[#f5c451] cursor-pointer"
+              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#242424] text-[#f5c451] hover:border-[#f5c451] cursor-pointer"
             >
               [ ? RULES ]
             </button>
@@ -227,10 +227,10 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
         </div>
       </header>
 
-      <section className="relative z-10 border-b border-[#232734] bg-[#090b10]/94">
+      <section className="relative z-10 border-b border-[#242424] bg-[#0a0a0a]/94">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <span className="text-[11px] text-[#8e95aa] mr-1 tracking-wider">OPPONENT:</span>
+            <span className="text-[11px] text-[#858585] mr-1 tracking-wider">OPPONENT:</span>
             {(
               [
                 { id: "luna", label: "LUNA ENGINE" },
@@ -248,9 +248,9 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                   className={`px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs border transition-colors cursor-pointer ${
                     active
                       ? opt.id === "remote"
-                        ? "border-[#38bdf8] bg-[#38bdf8]/12 text-[#38bdf8] font-bold"
+                        ? "border-[#ededed] bg-[#ededed]/10 text-[#ededed] font-bold"
                         : "border-[#f5c451] bg-[#f5c451]/10 text-[#f5c451] font-bold"
-                      : "border-[#232734] text-[#9aa1b7] hover:border-[#3b4254] hover:text-[#e6e4dd]"
+                      : "border-[#242424] text-[#a3a3a3] hover:border-[#404040] hover:text-[#ededed]"
                   }`}
                 >
                   {active ? `> ${opt.label}` : opt.label}
@@ -273,7 +273,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                   aria-label="Ollama model"
                   value={config.ollamaModel}
                   onChange={(e) => onChangeConfig({ ...config, ollamaModel: e.target.value })}
-                  className="bg-[#07080c] border border-[#2b3040] text-xs px-2.5 py-1 text-[#e6e4dd] outline-none max-w-[200px]"
+                  className="bg-[#070707] border border-[#2e2e2e] text-xs px-2.5 py-1 text-[#ededed] outline-none max-w-[200px]"
                 >
                   {(ollama.models.length > 0
                     ? ollama.models
@@ -291,7 +291,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                     checkOllama();
                   }}
                   title="Refresh local Ollama models"
-                  className="px-2 py-1 text-[10px] border border-[#232734] text-[#9aa1b7] hover:text-[#e6e4dd] cursor-pointer"
+                  className="px-2 py-1 text-[10px] border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer"
                 >
                   {refreshingOllama ? "..." : "↻"}
                 </button>
@@ -301,7 +301,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
 
           {(config.opponent === "luna" || config.opponent === "ollama") && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-[#8e95aa] mr-1 tracking-wider">DIFFICULTY:</span>
+              <span className="text-[11px] text-[#858585] mr-1 tracking-wider">DIFFICULTY:</span>
               {(["casual", "tactical", "ruthless"] as const).map((d) => {
                 const active = config.difficulty === d;
                 return (
@@ -311,8 +311,8 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                     onClick={() => setDifficulty(d)}
                     className={`px-2.5 py-1 text-[11px] uppercase border transition-colors cursor-pointer ${
                       active
-                        ? "border-[#38bdf8] bg-[#38bdf8]/10 text-[#38bdf8] font-bold"
-                        : "border-[#232734] text-[#9aa1b7] hover:text-[#e6e4dd]"
+                        ? "border-[#ededed] bg-[#ededed]/10 text-[#ededed] font-bold"
+                        : "border-[#242424] text-[#a3a3a3] hover:text-[#ededed]"
                     }`}
                   >
                     {d}
@@ -333,8 +333,8 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
       <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-5 sm:py-6">
         {/* Recent strip */}
         {prefs.recent.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 mb-4 pb-3 border-b border-[#191d27]">
-            <span className="text-[10px] tracking-widest text-[#8e95aa]">RECENT:</span>
+          <div className="flex flex-wrap items-center gap-2 mb-4 pb-3 border-b border-[#1a1a1a]">
+            <span className="text-[10px] tracking-widest text-[#858585]">RECENT:</span>
             {prefs.recent.map((id) => {
               const g = getGameMeta(id);
               return (
@@ -345,7 +345,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                     sfx.click();
                     onLaunch(id);
                   }}
-                  className="px-2 py-1 text-[11px] border border-[#232734] bg-[#0a0c12] hover:border-[#e6e4dd] cursor-pointer transition-colors"
+                  className="px-2 py-1 text-[11px] border border-[#242424] bg-[#0d0d0d] hover:border-[#ededed] cursor-pointer transition-colors"
                   style={{ color: g.palette.primary }}
                 >
                   {g.glyph} {g.title}
@@ -372,8 +372,8 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                   }}
                   className={`px-2.5 py-1 text-[11px] border transition-colors cursor-pointer tabular-nums ${
                     active
-                      ? "border-[#e6e4dd] text-[#e6e4dd] bg-white/5 font-bold"
-                      : "border-[#232734] text-[#8e95aa] hover:text-[#e6e4dd]"
+                      ? "border-[#ededed] text-[#ededed] bg-white/5 font-bold"
+                      : "border-[#242424] text-[#858585] hover:text-[#ededed]"
                   }`}
                 >
                   {cat === "FAVORITES" ? `★ SAVED (${count})` : `${cat} (${count})`}
@@ -391,19 +391,19 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search games... ( / )"
-                className="w-full bg-[#090b10] border border-[#232734] focus:border-[#f5c451] px-2.5 py-1 text-xs text-[#e6e4dd] placeholder:text-[#70778c] outline-none"
+                className="w-full bg-[#0a0a0a] border border-[#242424] focus:border-[#f5c451] px-2.5 py-1 text-xs text-[#ededed] placeholder:text-[#707070] outline-none"
               />
             </div>
-            <span className="text-[11px] text-[#8e95aa] tabular-nums shrink-0">
+            <span className="text-[11px] text-[#858585] tabular-nums shrink-0">
               {filtered.length}/{GAMES.length}
             </span>
           </div>
         </div>
 
         {filtered.length === 0 ? (
-          <div className="border border-[#232734] bg-[#0a0c12] p-8 text-center space-y-2">
-            <p className="text-sm text-[#e6e4dd] font-bold">NO MATCHING CARTRIDGES</p>
-            <p className="text-xs text-[#8e95aa]">
+          <div className="border border-[#242424] bg-[#0d0d0d] p-8 text-center space-y-2">
+            <p className="text-sm text-[#ededed] font-bold">NO MATCHING CARTRIDGES</p>
+            <p className="text-xs text-[#858585]">
               Clear your search filter or switch categories to inspect all {GAMES.length} cabinets.
             </p>
             <button
@@ -429,7 +429,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                   key={game.id}
                   onMouseEnter={() => setActiveId(game.id)}
                   onMouseLeave={() => setActiveId(null)}
-                  className="group relative border border-[#232734] bg-[#0a0c12]/84 hover:bg-[#0e1119]/92 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col"
+                  className="group relative border border-[#242424] bg-[#0d0d0d]/88 hover:bg-[#141414]/94 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col"
                   style={{
                     borderColor: isActive ? game.palette.primary : undefined,
                     boxShadow: isActive ? `0 10px 28px -12px ${game.palette.primary}66` : undefined,
@@ -437,7 +437,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                 >
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 text-[9px] tracking-[0.14em] border bg-[#07080c]/90 select-none"
+                    className="pointer-events-none absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 text-[9px] tracking-[0.14em] border bg-[#070707]/90 select-none"
                     style={{
                       borderColor: `${game.palette.primary}44`,
                       color: game.palette.primary,
@@ -453,10 +453,10 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                       sfx.click();
                       toggleFavoriteGame(game.id);
                     }}
-                    className="absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 text-xs border bg-[#07080c]/90 cursor-pointer transition-colors"
+                    className="absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 text-xs border bg-[#070707]/90 cursor-pointer transition-colors"
                     style={{
-                      borderColor: isFav ? "#facc15" : "#252b3b",
-                      color: isFav ? "#facc15" : "#8e95aa",
+                      borderColor: isFav ? "#facc15" : "#2e2e2e",
+                      color: isFav ? "#facc15" : "#858585",
                     }}
                   >
                     {isFav ? "★" : "☆"}
@@ -489,14 +489,14 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                           >
                             {game.glyph} {game.title}
                           </span>
-                          <span className="text-[10px] text-[#8e95aa] border border-[#232734] px-1.5 py-0.5 tabular-nums">
+                          <span className="text-[10px] text-[#858585] border border-[#242424] px-1.5 py-0.5 tabular-nums">
                             {isRemoteDuelSupported(game.id) && config.opponent === "remote" ? "P2P" : `#${game.code}`}
                           </span>
                         </div>
-                        <p className="text-xs text-[#a1a8bd] mt-1">{game.subtitle}</p>
+                        <p className="text-xs text-[#a3a3a3] mt-1">{game.subtitle}</p>
                       </div>
 
-                      <div className="flex items-center justify-between pt-2 border-t border-[#1b1f2a] text-[10px] text-[#8e95aa] tabular-nums">
+                      <div className="flex items-center justify-between pt-2 border-t border-[#1c1c1c] text-[10px] text-[#858585] tabular-nums">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span>{game.category}</span>
                           <span>·</span>
@@ -504,7 +504,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                           {stat && stat.played > 0 && (
                             <>
                               <span>·</span>
-                              <span className="text-[#cbd5e1]">
+                              <span className="text-[#d4d4d4]">
                                 {stat.bestScore !== null ? `BEST ${stat.bestScore}` : `${stat.wins}W·${stat.losses}L`}
                               </span>
                             </>
@@ -515,7 +515,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                           style={{
                             color:
                               config.opponent === "remote" && !isRemoteDuelSupported(game.id)
-                                ? "#64748b"
+                                ? "#707070"
                                 : game.palette.primary,
                           }}
                         >
@@ -537,8 +537,8 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
         )}
       </main>
 
-      <footer className="relative z-10 border-t border-[#232734] bg-[#090b10]/94 py-4 mt-6">
-        <div className="max-w-6xl mx-auto px-3 sm:px-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#8e95aa]">
+      <footer className="relative z-10 border-t border-[#242424] bg-[#0a0a0a]/94 py-4 mt-6">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#858585]">
           <span>&copy; 2026 SHREEPRASANDH K · INKWELL ASCII ARCADE. ALL RIGHTS RESERVED.</span>
           <div className="flex flex-wrap items-center gap-4">
             <button
@@ -547,7 +547,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                 sfx.click();
                 setShowRules(true);
               }}
-              className="hover:text-[#e6e4dd] cursor-pointer"
+              className="hover:text-[#ededed] cursor-pointer"
             >
               [ RULES MANUAL ]
             </button>
@@ -557,7 +557,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                 sfx.click();
                 setLegalTab("privacy");
               }}
-              className="hover:text-[#e6e4dd] cursor-pointer"
+              className="hover:text-[#ededed] cursor-pointer"
             >
               [ PRIVACY POLICY ]
             </button>
@@ -567,7 +567,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                 sfx.click();
                 setLegalTab("terms");
               }}
-              className="hover:text-[#e6e4dd] cursor-pointer"
+              className="hover:text-[#ededed] cursor-pointer"
             >
               [ TERMS &amp; CONDITIONS ]
             </button>

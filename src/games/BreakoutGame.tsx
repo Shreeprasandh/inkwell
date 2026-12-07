@@ -392,7 +392,7 @@ function stepAndRenderBreakout(
   ctx.restore();
 
   for (const b of s.balls) {
-    ctx.fillStyle = "#f4f1ea";
+    ctx.fillStyle = "#f2f2f2";
     ctx.fillText("●", b.x, b.y);
   }
 

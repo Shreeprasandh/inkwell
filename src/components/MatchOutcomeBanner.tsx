@@ -52,7 +52,7 @@ export function MatchOutcomeBanner({
   onDismiss,
   onBack,
 }: MatchOutcomeBannerProps) {
-  const color = kind === "win" ? accentColor : kind === "lose" ? "#f43f5e" : "#94a3b8";
+  const color = kind === "win" ? accentColor : kind === "lose" ? "#f43f5e" : "#a3a3a3";
   const art = kind === "win" ? WIN_ART : kind === "lose" ? LOSE_ART : DRAW_ART;
   const isNewBest =
     typeof score === "number" && stat?.bestScore !== null && stat?.bestScore !== undefined && score > 0 && score >= stat.bestScore;
@@ -60,7 +60,7 @@ export function MatchOutcomeBanner({
   return (
     <div className="fixed inset-0 z-40 bg-black/72 flex items-center justify-center p-3 sm:p-4 pointer-events-auto animate-banner-wipe">
       <div
-        className={`w-full max-w-md border-2 bg-[#07080c] p-4 sm:p-6 text-center flex flex-col items-center gap-3.5 ${
+        className={`w-full max-w-md border-2 bg-[#070707] p-4 sm:p-6 text-center flex flex-col items-center gap-3.5 ${
           kind === "lose" && screenShake ? "animate-ascii-shake" : "animate-card-slam"
         }`}
         style={{ borderColor: color }}
@@ -69,13 +69,13 @@ export function MatchOutcomeBanner({
           {art.join("\n")}
         </pre>
 
-        <p className="text-sm sm:text-base font-bold text-[#f8fafc] tracking-wide break-words max-w-full">
+        <p className="text-sm sm:text-base font-bold text-[#f2f2f2] tracking-wide break-words max-w-full">
           {headline}
         </p>
 
         {playerName && (
-          <div className="text-[10px] tracking-[0.18em] text-[#8e95aa] tabular-nums">
-            PLAYER: <span className="text-[#e6e4dd] font-bold">{playerName}</span>
+          <div className="text-[10px] tracking-[0.18em] text-[#858585] tabular-nums">
+            PLAYER: <span className="text-[#ededed] font-bold">{playerName}</span>
             {playerId ? ` · ${playerId}` : ""}
           </div>
         )}
@@ -87,17 +87,17 @@ export function MatchOutcomeBanner({
         )}
 
         {stat && stat.played > 0 && (
-          <div className="animate-tile-pop flex flex-wrap items-center justify-center gap-3 text-[11px] text-[#94a3b8] border border-[#1d2230] bg-[#0b0d14] px-3 py-1.5 tabular-nums w-full">
+          <div className="animate-tile-pop flex flex-wrap items-center justify-center gap-3 text-[11px] text-[#a3a3a3] border border-[#1f1f1f] bg-[#0d0d0d] px-3 py-1.5 tabular-nums w-full">
             <span>W {stat.wins}</span>
             <span>L {stat.losses}</span>
             <span>D {stat.draws}</span>
             {stat.currentStreak > 1 && <span className="text-[#facc15]">STREAK {stat.currentStreak}</span>}
-            {stat.bestScore !== null && <span className="text-[#e6e4dd]">BEST {stat.bestScore}</span>}
+            {stat.bestScore !== null && <span className="text-[#ededed]">BEST {stat.bestScore}</span>}
           </div>
         )}
 
         {commentary && (
-          <p className="text-xs text-[#cbd5e1] italic border border-[#232734] bg-[#0b0d14] px-3 py-2 w-full break-words">
+          <p className="text-xs text-[#d4d4d4] italic border border-[#242424] bg-[#0d0d0d] px-3 py-2 w-full break-words">
             &ldquo;{commentary}&rdquo;
           </p>
         )}
@@ -120,7 +120,7 @@ export function MatchOutcomeBanner({
               sfx.click();
               onDismiss();
             }}
-            className="px-4 py-2 text-xs border border-[#2c3142] text-[#a6adc8] hover:text-[#f8fafc] transition-colors cursor-pointer active:scale-[0.98]"
+            className="px-4 py-2 text-xs border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#f2f2f2] transition-colors cursor-pointer active:scale-[0.98]"
           >
             [ VIEW BOARD ]
           </button>
@@ -130,7 +130,7 @@ export function MatchOutcomeBanner({
               sfx.click();
               onBack();
             }}
-            className="px-4 py-2 text-xs border border-[#2c3142] text-[#a6adc8] hover:text-[#f8fafc] transition-colors cursor-pointer active:scale-[0.98]"
+            className="px-4 py-2 text-xs border border-[#2c2c2c] text-[#a3a3a3] hover:text-[#f5f5f5] transition-colors cursor-pointer active:scale-[0.98]"
           >
             [ ← ARCADE ]
           </button>

@@ -684,7 +684,7 @@ export function ChessGame({
 
   return (
     <div className="flex flex-col lg:flex-row items-center justify-center gap-6 w-full">
-      <div className="relative border border-[#3a3220] bg-[#07080c]/90 p-1.5 sm:p-3">
+      <div className="relative border border-[#3a3220] bg-[#070707]/90 p-1.5 sm:p-3">
         {/* ASCII Box-Drawn Board Header */}
         <div className="flex items-center justify-between text-[10px] text-[#f5c451]/80 pb-1.5 border-b border-[#252218] mb-2">
           <span>╔══ CHESS BOARD · 8×8 ══╗</span>
@@ -756,7 +756,7 @@ export function ChessGame({
                                   ? "rgba(245,196,81,0.07)"
                                   : dark
                                     ? "#101218"
-                                    : "#07080c",
+                                    : "#070707",
                         borderColor: isKingCheck
                           ? "#ef4444"
                           : isSel
@@ -824,7 +824,7 @@ export function ChessGame({
             <button
               type="button"
               onClick={() => setPendingPromo(null)}
-              className="text-[11px] text-[#9ca3af] hover:text-[#e6e4dd] border border-[#2b3040] px-3 py-1 cursor-pointer"
+              className="text-[11px] text-[#a3a3a3] hover:text-[#ededed] border border-[#2e2e2e] px-3 py-1 cursor-pointer"
             >
               [ CANCEL ]
             </button>
@@ -833,8 +833,8 @@ export function ChessGame({
       </div>
 
       {/* Tactical Side Console */}
-      <div className="w-full max-w-xs border border-[#232734] bg-[#07080c]/90 p-4 text-xs space-y-4">
-        <div className="text-[10px] text-[#7c8296] tracking-widest border-b border-[#1c202c] pb-2">
+      <div className="w-full max-w-xs border border-[#242424] bg-[#070707]/90 p-4 text-xs space-y-4">
+        <div className="text-[10px] text-[#7a7a7a] tracking-widest border-b border-[#1c202c] pb-2">
           ┌── MATCH SUMMARY ──┐
         </div>
         <div className="flex items-center justify-between text-[11px]">
@@ -842,14 +842,14 @@ export function ChessGame({
           <span className="text-[#7dd3fc] font-bold">BLACK · CYAN</span>
         </div>
         <div>
-          <div className="text-[10px] text-[#7c8296] mb-1">CAPTURED PIECES</div>
+          <div className="text-[10px] text-[#7a7a7a] mb-1">CAPTURED PIECES</div>
           <div className="text-sm text-[#7dd3fc] min-h-5">{capturedB.join(" ") || "—"}</div>
           <div className="text-sm text-[#f5c451] min-h-5">{capturedW.join(" ") || "—"}</div>
         </div>
-        <div className="text-[11px] text-[#f5c451] font-bold border-b border-[#232734] pb-1.5">
+        <div className="text-[11px] text-[#f5c451] font-bold border-b border-[#242424] pb-1.5">
           MOVE LOG
         </div>
-        <div className="space-y-1 max-h-60 overflow-y-auto text-[#9ca3af]">
+        <div className="space-y-1 max-h-60 overflow-y-auto text-[#a3a3a3]">
           {moveLog.length === 0 ? (
             <div className="opacity-50">Waiting for 1. White...</div>
           ) : (

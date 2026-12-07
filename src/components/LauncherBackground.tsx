@@ -183,9 +183,9 @@ export function LauncherBackground({
       const pc = field.pointerX / field.cellW;
       const pr = field.pointerY / field.cellH;
 
-      field.render(ctx, "#07080c", "rgba(255,255,255,0.03)", t, (putCell, cols, rows) => {
-        const waveCol = hc?.[0] ?? [56, 189, 248];
-        const secCol = hc?.[1] ?? [245, 196, 81];
+      field.render(ctx, "#070707", "rgba(255,255,255,0.024)", t, (putCell, cols, rows) => {
+        const waveCol = hc?.[0] ?? [120, 120, 120];
+        const secCol = hc?.[1] ?? [168, 168, 168];
 
         // Layer 1: Topographic harmonic contour waves + Codegrid cursor scatter
         for (let r = 1; r < rows; r += 2) {
@@ -194,14 +194,14 @@ export function LauncherBackground({
             if (wave > 0.32) {
               let drawC = c;
               let drawR = r;
-              let alpha = 0.08 + (wave - 0.32) * 0.22;
+              let alpha = 0.035 + (wave - 0.32) * 0.095;
               if (field.pointerActive) {
                 const d = Math.hypot(c - pc, r - pr);
                 if (d < 10 && d > 0.1) {
                   const push = (1 - d / 10) ** 2 * 2.8;
                   drawC += ((c - pc) / d) * push;
                   drawR += ((r - pr) / d) * push * 0.7;
-                  alpha = Math.min(0.45, alpha + 0.16);
+                  alpha = Math.min(0.24, alpha + 0.1);
                 }
               }
               const idx = Math.min(CONTOUR_RAMP.length - 1, Math.floor((wave - 0.3) * 7));
@@ -287,7 +287,7 @@ export function LauncherBackground({
         hc?.[0] ??
         (getPrefsSnapshot().fxColorMode === "prismatic"
           ? palette[Math.floor((now / 900) % palette.length)]
-          : [200, 220, 255]);
+          : [212, 212, 212]);
       field.step(dt, trailTint);
 
       const t = now / 1000;

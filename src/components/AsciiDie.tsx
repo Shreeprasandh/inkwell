@@ -123,7 +123,7 @@ export function AsciiDie({
           boxShadow: isSixLanded ? "0 0 18px -4px rgba(250, 204, 21, 0.55)" : undefined,
         }}
       >
-        <div className="text-[9px] tracking-[0.2em] text-[#8e95aa] mb-1 text-center">
+        <div className="text-[9px] tracking-[0.2em] text-[#858585] mb-1 text-center">
           {rolling ? "TUMBLING" : isSixLanded ? "★ CRITICAL SIX ★" : "DICE TRAY"}
         </div>
         <pre

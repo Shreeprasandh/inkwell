@@ -39,7 +39,7 @@ export function ArcadeStage({
         <p className="text-sm font-bold tabular-nums" style={{ color: accentColor }}>
           PLAYER 1 SCORE: {p1Score} PTS
         </p>
-        <p className="text-xs text-[#94a3b8]">Pass controls to Player 2 to beat the target.</p>
+        <p className="text-xs text-[#a3a3a3]">Pass controls to Player 2 to beat the target.</p>
         <button
           type="button"
           onClick={() => {
@@ -73,18 +73,18 @@ export function ArcadeStage({
           )}
           {hud.buff && hud.buff.remainingSec > 0 && (
             <div
-              className={`flex items-center gap-2 px-2 py-0.5 border border-[#2b3040] bg-[#07080c] ${
+              className={`flex items-center gap-2 px-2 py-0.5 border border-[#2e2e2e] bg-[#070707] ${
                 hud.buff.urgent ? "animate-urgency-pulse border-[#f59e0b]" : ""
               }`}
             >
               <span className="font-bold text-[#fde047]">{hud.buff.label}</span>
-              <span className="w-12 h-1.5 bg-[#1a1f2e] overflow-hidden">
+              <span className="w-12 h-1.5 bg-[#1f1f1f] overflow-hidden">
                 <span
                   className="block h-full bg-[#facc15] transition-[width] duration-150"
                   style={{ width: `${buffPct}%` }}
                 />
               </span>
-              <span className="text-[#cbd5e1]">{Math.ceil(hud.buff.remainingSec)}s</span>
+              <span className="text-[#d4d4d4]">{Math.ceil(hud.buff.remainingSec)}s</span>
             </div>
           )}
           {hud.urgent && (
@@ -100,7 +100,7 @@ export function ArcadeStage({
             sfx.click();
             onTogglePause();
           }}
-          className="px-2.5 py-1 text-[11px] border border-[#2b3040] bg-[#07080c] text-[#94a3b8] hover:text-[#f4f1ea] cursor-pointer"
+          className="px-2.5 py-1 text-[11px] border border-[#2e2e2e] bg-[#070707] text-[#a3a3a3] hover:text-[#f2f2f2] cursor-pointer"
         >
           {paused ? "[ ▶ RESUME (P) ]" : "[ ❚❚ PAUSE (P) ]"}
         </button>
@@ -109,7 +109,7 @@ export function ArcadeStage({
       <div className="relative w-full flex justify-center">
         {children}
         {paused && phase === "playing" && (
-          <div className="animate-banner-wipe absolute inset-0 bg-[#07080c]/85 flex flex-col items-center justify-center gap-3 z-20 border border-[#2b3040]">
+          <div className="animate-banner-wipe absolute inset-0 bg-[#070707]/88 flex flex-col items-center justify-center gap-3 z-20 border border-[#2e2e2e]">
             <div className="text-sm font-bold tracking-[0.2em]" style={{ color: accentColor }}>
               [ PAUSED ]
             </div>
@@ -129,7 +129,7 @@ export function ArcadeStage({
       </div>
 
       {controls}
-      {hint && <p className="text-[11px] text-[#8e95aa] text-center max-w-xl px-2">{hint}</p>}
+      {hint && <p className="text-[11px] text-[#858585] text-center max-w-xl px-2">{hint}</p>}
     </div>
   );
 }

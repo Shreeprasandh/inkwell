@@ -237,7 +237,7 @@ function stepAndRenderTetris(
     ghostY++;
   }
 
-  ctx.fillStyle = "#06080d";
+  ctx.fillStyle = "#080808";
   ctx.fillRect(0, 0, W, H);
 
   ctx.fillStyle = "rgba(148,163,184,0.1)";
@@ -293,7 +293,7 @@ function stepAndRenderTetris(
   ctx.fillRect(COLS * CELL, 0, 2, H);
 
   const drawMiniPiece = (id: PieceId | null, title: string, baseX: number, baseY: number) => {
-    ctx.fillStyle = "#8e95aa";
+    ctx.fillStyle = "#858585";
     ctx.font = "bold 11px ui-monospace, Menlo, monospace";
     ctx.fillText(title, baseX + 54, baseY);
     ctx.strokeStyle = "#1f2636";
@@ -315,7 +315,7 @@ function stepAndRenderTetris(
   drawMiniPiece(s.nextId, "NEXT PIECE", sx, 22);
   drawMiniPiece(s.holdId, "HOLD [C]", sx, 126);
 
-  ctx.fillStyle = "#94a3b8";
+  ctx.fillStyle = "#999999";
   ctx.font = "bold 11px ui-monospace, Menlo, monospace";
   ctx.fillText(`LVL ${s.level}`, sx + 54, 240);
   ctx.fillText(`LINES ${s.lines}`, sx + 54, 260);
@@ -571,35 +571,35 @@ export function TetrisGame({
       <button
         type="button"
         onClick={() => tryMove(-1, 0)}
-        className="px-3.5 py-2 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#07080c] cursor-pointer active:scale-95"
+        className="px-3.5 py-2 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#070707] cursor-pointer active:scale-95"
       >
         [ ◀ LEFT ]
       </button>
       <button
         type="button"
         onClick={() => tryRotate(false)}
-        className="px-3.5 py-2 text-xs font-bold border border-[#c084fc] text-[#c084fc] bg-[#07080c] cursor-pointer active:scale-95"
+        className="px-3.5 py-2 text-xs font-bold border border-[#c084fc] text-[#c084fc] bg-[#070707] cursor-pointer active:scale-95"
       >
         [ ↻ ROTATE ]
       </button>
       <button
         type="button"
         onClick={hardDrop}
-        className="px-3.5 py-2 text-xs font-bold border border-[#facc15] text-[#facc15] bg-[#07080c] cursor-pointer active:scale-95"
+        className="px-3.5 py-2 text-xs font-bold border border-[#facc15] text-[#facc15] bg-[#070707] cursor-pointer active:scale-95"
       >
         [ ⤓ DROP ]
       </button>
       <button
         type="button"
         onClick={() => tryMove(1, 0)}
-        className="px-3.5 py-2 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#07080c] cursor-pointer active:scale-95"
+        className="px-3.5 py-2 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#070707] cursor-pointer active:scale-95"
       >
         [ RIGHT ▶ ]
       </button>
       <button
         type="button"
         onClick={holdPiece}
-        className="px-3 py-2 text-xs font-bold border border-[#fb923c] text-[#fb923c] bg-[#07080c] cursor-pointer active:scale-95"
+        className="px-3 py-2 text-xs font-bold border border-[#fb923c] text-[#fb923c] bg-[#070707] cursor-pointer active:scale-95"
       >
         [ HOLD (C) ]
       </button>
@@ -624,7 +624,7 @@ export function TetrisGame({
     >
       <canvas
         ref={canvasRef}
-        className="w-full max-w-[360px] aspect-[348/400] border-2 border-[#1b2e3a] bg-[#06080d]"
+        className="w-full max-w-[360px] aspect-[348/400] border-2 border-[#1b2e3a] bg-[#080808]"
       />
     </ArcadeStage>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MatchConfig } from "@/lib/ai/types";
+import type { GameComponentProps } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { getMatchRng, rollDieFace } from "@/lib/games/rng";
@@ -11,37 +11,41 @@ import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { sfx } from "@/lib/sound/sfx";
 
 const FACES = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
+const SEAT_COLORS = ["#fbbf24", "#f43f5e", "#4ade80", "#38bdf8"] as const;
+const BOT_NAMES = ["LUNA", "NOVA", "KAI"] as const;
 
 function rollDice(n: number): number[] {
   const rng = getMatchRng("liars-dice");
   return Array.from({ length: n }, () => rollDieFace(rng));
 }
 
+function dealCups(seatCount: number): number[][] {
+  return Array.from({ length: seatCount }, () => rollDice(5));
+}
+
 export function LiarsDiceGame({
   config,
   onStatusChange,
   onCommentary,
-}: {
-  config: MatchConfig;
-  onStatusChange: (s: string) => void;
-  onCommentary: (t: string) => void;
-}) {
-  const [p1Dice, setP1Dice] = useState<number[]>(() => rollDice(5));
-  const [p2Dice, setP2Dice] = useState<number[]>(() => rollDice(5));
-  const [turn, setTurn] = useState<1 | 2>(1);
+  onMatchEnd,
+}: GameComponentProps) {
+  const defaultSeats: 2 | 3 | 4 = config.opponent === "friend" ? 2 : 4;
+  const [seatCount, setSeatCount] = useState<2 | 3 | 4>(defaultSeats);
+  const [cups, setCups] = useState<number[][]>(() => dealCups(defaultSeats));
+  const [turnSeat, setTurnSeat] = useState(0);
   const [curtainOpen, setCurtainOpen] = useState(config.opponent !== "friend");
   const [bidQty, setBidQty] = useState(1);
   const [bidFace, setBidFace] = useState(2);
-  const [currentBid, setCurrentBid] = useState<{ qty: number; face: number; by: 1 | 2 } | null>(null);
+  const [currentBid, setCurrentBid] = useState<{ qty: number; face: number; by: number } | null>(null);
   const [revealState, setRevealState] = useState<{
     message: string;
-    nextP1: number;
-    nextP2: number;
-    starter: 1 | 2;
+    counts: number[];
+    starter: number;
   } | null>(null);
-  const [winner, setWinner] = useState<1 | 2 | null>(null);
+  const [winnerSeat, setWinnerSeat] = useState<number | null>(null);
   const [rolling, setRolling] = useState(false);
   const [landTick, setLandTick] = useState(0);
+  const [roundStarted, setRoundStarted] = useState(false);
   const tumbleTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -50,21 +54,35 @@ export function LiarsDiceGame({
     };
   }, []);
 
-  const totalDice = p1Dice.length + p2Dice.length;
-  const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner && !revealState && !rolling;
+  const getSeatName = useCallback(
+    (s: number) => {
+      if (config.opponent === "friend") return `P${s + 1}`;
+      if (s === 0) return "YOU (P1)";
+      return BOT_NAMES[(s - 1) % BOT_NAMES.length];
+    },
+    [config.opponent],
+  );
+
+  const nextAliveSeat = useCallback((from: number, curCups: number[][]) => {
+    for (let step = 1; step <= curCups.length; step++) {
+      const cand = (from + step) % curCups.length;
+      if (curCups[cand].length > 0) return cand;
+    }
+    return from;
+  }, []);
+
+  const totalDice = cups.reduce((sum, cup) => sum + cup.length, 0);
+  const isAiTurn =
+    config.opponent !== "friend" &&
+    turnSeat > 0 &&
+    winnerSeat === null &&
+    !revealState &&
+    !rolling;
 
   useEffect(() => {
-    if (winner) {
+    if (winnerSeat !== null) {
       const prefix = revealState ? `${revealState.message} · ` : "";
-      onStatusChange(
-        `${prefix}${
-          winner === 1
-            ? "PLAYER 1 WINS LIAR'S DICE!"
-            : config.opponent === "friend"
-              ? "PLAYER 2 WINS!"
-              : "LUNA WINS!"
-        }`,
-      );
+      onStatusChange(`${prefix}${getSeatName(winnerSeat)} WINS LIAR'S DICE!`);
     } else if (rolling) {
       onStatusChange("SHAKING VELVET DICE CUPS...");
     } else if (revealState) {
@@ -72,41 +90,53 @@ export function LiarsDiceGame({
     } else {
       onStatusChange(
         currentBid
-          ? `CURRENT BID: ${currentBid.qty}× ${FACES[currentBid.face]} (BY P${currentBid.by}) · P${turn} TO ACT`
-          : `OPENING ROUND · P${turn} PLACE FIRST BID`,
+          ? `BID: ${currentBid.qty}× ${FACES[currentBid.face]} (${getSeatName(currentBid.by)}) · ${getSeatName(turnSeat)} ACT`
+          : `${seatCount}P OPENING · ${getSeatName(turnSeat)} PLACE FIRST BID`,
       );
     }
-  }, [winner, rolling, revealState, currentBid, turn, config.opponent, onStatusChange]);
+  }, [winnerSeat, rolling, revealState, currentBid, turnSeat, seatCount, getSeatName, onStatusChange]);
+
+  const changeSeatCount = useCallback((n: 2 | 3 | 4) => {
+    if (roundStarted || currentBid || revealState) return;
+    if (tumbleTimerRef.current) clearInterval(tumbleTimerRef.current);
+    setSeatCount(n);
+    setCups(dealCups(n));
+    setTurnSeat(0);
+    setCurrentBid(null);
+    setBidQty(1);
+    setBidFace(2);
+    setWinnerSeat(null);
+    setRevealState(null);
+    sfx.click();
+  }, [roundStarted, currentBid, revealState]);
 
   const startNextRound = useCallback(
-    (p1Count: number, p2Count: number, starter: 1 | 2) => {
+    (counts: number[], starter: number) => {
       if (tumbleTimerRef.current) clearInterval(tumbleTimerRef.current);
       if (config.opponent === "friend") setCurtainOpen(false);
+      const safeStarter = counts[starter] > 0 ? starter : counts.findIndex((c) => c > 0);
       setRolling(true);
       setRevealState(null);
       setCurrentBid(null);
       setBidQty(1);
       setBidFace(2);
-      setTurn(starter);
+      setTurnSeat(Math.max(0, safeStarter));
       sfx.dice();
 
-      const finalP1 = rollDice(p1Count);
-      const finalP2 = rollDice(p2Count);
+      const finals = counts.map((cnt) => rollDice(cnt));
       let step = 0;
 
       tumbleTimerRef.current = setInterval(() => {
         step++;
         sfx.dieTick(step);
-        setP1Dice(Array.from({ length: p1Count }, () => 1 + Math.floor(Math.random() * 6)));
-        setP2Dice(Array.from({ length: p2Count }, () => 1 + Math.floor(Math.random() * 6)));
+        setCups(counts.map((cnt) => Array.from({ length: cnt }, () => 1 + Math.floor(Math.random() * 6))));
         if (step >= 7) {
           if (tumbleTimerRef.current) {
             clearInterval(tumbleTimerRef.current);
             tumbleTimerRef.current = null;
           }
           sfx.dieLand();
-          setP1Dice(finalP1);
-          setP2Dice(finalP2);
+          setCups(finals);
           setLandTick((s) => s + 1);
           setRolling(false);
         }
@@ -116,36 +146,39 @@ export function LiarsDiceGame({
   );
 
   const callLiar = useCallback(
-    (caller: 1 | 2) => {
-      if (!currentBid || winner || rolling) return;
-      const all = [...p1Dice, ...p2Dice];
+    (caller: number) => {
+      if (!currentBid || winnerSeat !== null || rolling) return;
+      const all = cups.flat();
       const actual = all.filter((d) => d === currentBid.face || d === 1).length;
       const bidderWon = actual >= currentBid.qty;
-      const loser: 1 | 2 = bidderWon ? caller : currentBid.by;
+      const loser = bidderWon ? caller : currentBid.by;
+      const loserName = getSeatName(loser);
 
       sfx.explosion();
       emitAsciiFx("explosion");
-      const msg = `REVEAL: ${actual}× ${FACES[currentBid.face]} (1s wild) vs bid ${currentBid.qty}×! P${loser} LOSES 1 DIE.`;
+      const msg = `REVEAL: ${actual}× ${FACES[currentBid.face]} (1s wild) vs bid ${currentBid.qty}×! ${loserName} LOSES 1 DIE.`;
 
-      const nextP1 = loser === 1 ? p1Dice.length - 1 : p1Dice.length;
-      const nextP2 = loser === 2 ? p2Dice.length - 1 : p2Dice.length;
-      setRevealState({ message: msg, nextP1, nextP2, starter: loser });
+      const nextCounts = cups.map((c, idx) => (idx === loser ? Math.max(0, c.length - 1) : c.length));
+      const starter = nextCounts[loser] > 0 ? loser : nextAliveSeat(loser, nextCounts.map((c) => Array(c).fill(1)));
+      setRevealState({ message: msg, counts: nextCounts, starter });
 
-      if (nextP1 <= 0) {
-        setWinner(2);
-        if (config.opponent === "friend") {
+      const aliveSeats = nextCounts
+        .map((cnt, idx) => ({ cnt, idx }))
+        .filter((x) => x.cnt > 0);
+      if (aliveSeats.length === 1) {
+        const winIdx = aliveSeats[0].idx;
+        setWinnerSeat(winIdx);
+        const localWon = winIdx === 0 || config.opponent === "friend";
+        if (localWon) {
           emitAsciiFx("win");
           sfx.win();
         } else {
           sfx.lose();
         }
-      } else if (nextP2 <= 0) {
-        setWinner(1);
-        emitAsciiFx("win");
-        sfx.win();
+        onMatchEnd?.({ kind: localWon ? "win" : "lose" });
       }
     },
-    [currentBid, winner, rolling, p1Dice, p2Dice, config.opponent],
+    [currentBid, winnerSeat, rolling, cups, getSeatName, nextAliveSeat, config.opponent, onMatchEnd],
   );
 
   const isValidRaise = (q: number, f: number) => {
@@ -155,7 +188,7 @@ export function LiarsDiceGame({
   };
 
   const placeBid = useCallback(
-    (qty: number, face: number, by: 1 | 2) => {
+    (qty: number, face: number, by: number) => {
       if (rolling || qty > totalDice) return;
       if (
         !currentBid
@@ -165,93 +198,138 @@ export function LiarsDiceGame({
         return;
       }
       sfx.click();
+      setRoundStarted(true);
       setCurrentBid({ qty, face, by });
       setBidQty(Math.min(totalDice, face < 6 ? qty : qty + 1));
       setBidFace(face < 6 ? face + 1 : 2);
-      setTurn(by === 1 ? 2 : 1);
-      if (config.opponent === "friend") setCurtainOpen(false);
+      const next = nextAliveSeat(by, cups);
+      setTurnSeat(next);
+      if (config.opponent === "friend" && next !== by) setCurtainOpen(false);
     },
-    [rolling, currentBid, totalDice, config.opponent],
+    [rolling, totalDice, currentBid, nextAliveSeat, cups, config.opponent],
   );
 
   useEffect(() => {
     if (!isAiTurn) return;
+    const myCup = cups[turnSeat] ?? [];
     const timer = setTimeout(() => {
       if (currentBid) {
-        const myMatch = p2Dice.filter((d) => d === currentBid.face || d === 1).length;
-        const expectedOther = p1Dice.length / 3;
+        const myMatch = myCup.filter((d) => d === currentBid.face || d === 1).length;
+        const otherDice = totalDice - myCup.length;
+        const expectedOther = otherDice / 3;
         const threshold =
-          config.difficulty === "casual" ? 1.4 : config.difficulty === "tactical" ? 0.9 : 0.4;
+          config.difficulty === "casual" ? 1.5 : config.difficulty === "tactical" ? 0.9 : 0.45;
         if (currentBid.qty > myMatch + expectedOther + threshold || currentBid.qty >= totalDice) {
-          callLiar(2);
+          callLiar(turnSeat);
           getOpponentComment(config, "Liar's Dice", "Calling your bluff!", "big_play").then(onCommentary);
           return;
         }
       }
       const nextQ = currentBid ? (currentBid.face < 6 ? currentBid.qty : Math.min(totalDice, currentBid.qty + 1)) : 1;
       const nextF = currentBid ? (currentBid.face < 6 ? currentBid.face + 1 : 2) : 3;
-      placeBid(nextQ, nextF, 2);
+      placeBid(nextQ, nextF, turnSeat);
       getOpponentComment(config, "Liar's Dice", `I bid ${nextQ}× ${FACES[nextF]}.`, "move").then(onCommentary);
-    }, humanThinkMs(config.difficulty, "normal"));
+    }, humanThinkMs(config.difficulty, seatCount > 2 ? "quick" : "normal"));
     return () => clearTimeout(timer);
-  }, [isAiTurn, p1Dice.length, p2Dice, currentBid, totalDice, config, callLiar, placeBid, onCommentary]);
+  }, [isAiTurn, cups, turnSeat, currentBid, totalDice, config, seatCount, callLiar, placeBid, onCommentary]);
 
-  if (config.opponent === "friend" && !curtainOpen && !winner && !revealState) {
+  if (config.opponent === "friend" && !curtainOpen && winnerSeat === null && !revealState) {
     return (
       <PrivacyCurtain
-        nextPlayerLabel={`PLAYER ${turn}`}
+        nextPlayerLabel={`PLAYER ${turnSeat + 1}`}
         accentColor="#f43f5e"
         onReveal={() => setCurtainOpen(true)}
       />
     );
   }
 
-  const activeDice = turn === 1 || config.opponent !== "friend" ? p1Dice : p2Dice;
+  const viewedSeat = config.opponent === "friend" ? turnSeat : 0;
+  const activeDice = cups[viewedSeat] ?? [];
 
   return (
-    <div className="flex flex-col items-center gap-5 w-full">
-      <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-8 text-xs tabular-nums">
-        <span className="text-[#fbbf24] font-bold">P1 DICE: {p1Dice.length}</span>
-        <span className="text-[#f43f5e] font-bold">
-          {config.opponent === "friend" ? "P2" : "LUNA"} DICE: {p2Dice.length}
-        </span>
-      </div>
-
-      <div className="border-2 border-[#3f1622] bg-[#0d0609] p-3 sm:p-5 flex flex-col items-center gap-4 w-full max-w-[440px]">
-        <div className="text-[9px] sm:text-[10px] text-[#f43f5e] tracking-widest text-center">
-          ╔══ VELVET DICE TRAY · 1s ARE WILD ══╗
-        </div>
-        <span className="text-[11px] text-[#9ca3af]">
-          {revealState
-            ? "PLAYER 1 DICE"
-            : config.opponent === "friend"
-              ? `PLAYER ${turn} PRIVATE CUP`
-              : "YOUR CUP"}
-        </span>
-        <div className="flex flex-wrap justify-center items-center gap-2 sm:gap-3">
-          {(revealState ? p1Dice : activeDice).map((d, i) => (
-            <pre
-              key={rolling ? `spin-${i}` : `land-${landTick}-${i}`}
-              className={`text-[10px] sm:text-xs leading-[1.12] font-bold transition-transform ${
-                rolling ? "animate-dice-tumble" : landTick > 0 ? "animate-dice-land" : "hover:scale-105"
+    <div className="flex flex-col items-center gap-4 w-full">
+      {!roundStarted && !revealState && (
+        <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px]">
+          <span className="text-[#858585] tracking-wider mr-1">PLAYERS:</span>
+          {([2, 3, 4] as const).map((n) => (
+            <button
+              key={n}
+              type="button"
+              onClick={() => changeSeatCount(n)}
+              className={`px-2 py-0.5 border cursor-pointer ${
+                seatCount === n
+                  ? "border-[#f43f5e] text-[#f43f5e] font-bold bg-[#f43f5e]/10"
+                  : "border-[#2e2e2e] text-[#858585] hover:text-[#ededed]"
               }`}
-              style={{ color: rolling ? "#fde68a" : "#fbbf24" }}
             >
-              {(DIE_FACES[d] ?? DIE_FACES[1]).join("\n")}
-            </pre>
+              {config.opponent === "friend" ? `${n}P` : `${n}P (${n - 1} ${n - 1 === 1 ? "BOT" : "BOTS"})`}
+            </button>
           ))}
         </div>
-        {revealState && (
+      )}
+
+      <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-4 text-xs tabular-nums">
+        {cups.map((cup, idx) => {
+          const isTurn = turnSeat === idx && winnerSeat === null && !revealState;
+          return (
+            <span
+              key={idx}
+              className={`px-2 py-0.5 border font-bold ${cup.length === 0 ? "opacity-40 line-through" : ""}`}
+              style={{
+                borderColor: isTurn ? SEAT_COLORS[idx % 4] : "#242424",
+                color: SEAT_COLORS[idx % 4],
+              }}
+            >
+              {getSeatName(idx)}: {cup.length > 0 ? `${cup.length} DICE` : "OUT"}
+            </span>
+          );
+        })}
+      </div>
+
+      <div className="border-2 border-[#3f1622] bg-[#0d0609] p-3 sm:p-5 flex flex-col items-center gap-4 w-full max-w-[540px]">
+        <div className="text-[9px] sm:text-[10px] text-[#f43f5e] tracking-widest text-center">
+          ╔══ {seatCount}P VELVET DICE TRAY · 1s ARE WILD ══╗
+        </div>
+
+        {revealState ? (
+          <div className="w-full space-y-3">
+            {cups.map((cup, sIdx) => (
+              <div
+                key={sIdx}
+                className="flex flex-col items-center gap-1.5 pt-2 first:pt-0 border-t first:border-t-0 border-[#2a1219]"
+              >
+                <span className="text-[10px] font-bold" style={{ color: SEAT_COLORS[sIdx % 4] }}>
+                  {getSeatName(sIdx)} ({cup.length === 0 ? "OUT" : `${cup.length} DICE`})
+                </span>
+                {cup.length > 0 && (
+                  <div className="flex flex-wrap justify-center items-center gap-1.5 sm:gap-2">
+                    {cup.map((d, i) => (
+                      <pre
+                        key={`rev-${sIdx}-${i}`}
+                        className="text-[9px] sm:text-[11px] leading-[1.08] font-bold animate-card-slam"
+                        style={{ color: SEAT_COLORS[sIdx % 4], animationDelay: `${(sIdx * 3 + i) * 45}ms` }}
+                      >
+                        {(DIE_FACES[d] ?? DIE_FACES[1]).join("\n")}
+                      </pre>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
           <>
-            <span className="text-[11px] text-[#9ca3af] pt-3 border-t border-[#2a1219] w-full text-center">
-              {config.opponent === "friend" ? "PLAYER 2 DICE" : "LUNA DICE"}
+            <span className="text-[11px] text-[#a3a3a3]">
+              {config.opponent === "friend" ? `PLAYER ${turnSeat + 1} PRIVATE CUP` : "YOUR CUP"}
             </span>
             <div className="flex flex-wrap justify-center items-center gap-2 sm:gap-3">
-              {p2Dice.map((d, i) => (
+              {activeDice.map((d, i) => (
                 <pre
-                  key={`rev-${i}`}
-                  className="text-[10px] sm:text-xs leading-[1.12] font-bold animate-card-slam"
-                  style={{ color: "#f43f5e", animationDelay: `${i * 55}ms` }}
+                  key={rolling ? `spin-${i}` : `land-${landTick}-${i}`}
+                  className={`text-[10px] sm:text-xs leading-[1.12] font-bold transition-transform ${
+                    rolling ? "animate-dice-tumble" : landTick > 0 ? "animate-dice-land" : "hover:scale-105"
+                  }`}
+                  style={{ color: rolling ? "#fde68a" : SEAT_COLORS[viewedSeat % 4] }}
                 >
                   {(DIE_FACES[d] ?? DIE_FACES[1]).join("\n")}
                 </pre>
@@ -261,24 +339,24 @@ export function LiarsDiceGame({
         )}
       </div>
 
-      {revealState && !winner && (
+      {revealState && winnerSeat === null && (
         <button
           type="button"
-          onClick={() => startNextRound(revealState.nextP1, revealState.nextP2, revealState.starter)}
+          onClick={() => startNextRound(revealState.counts, revealState.starter)}
           className="px-5 py-2.5 text-xs font-bold border border-[#fbbf24] bg-[#fbbf24]/15 text-[#fbbf24] cursor-pointer"
         >
           [ NEXT ROUND → ]
         </button>
       )}
 
-      {!winner && !revealState && !isAiTurn && !rolling && (
+      {winnerSeat === null && !revealState && !isAiTurn && !rolling && (
         <div className="flex flex-wrap items-center justify-center gap-2.5">
-          <div className="flex items-center gap-1 border border-[#2b3040] px-2 py-1">
-            <span className="text-[11px] text-[#8e95aa] mr-1">QTY:</span>
+          <div className="flex items-center gap-1 border border-[#2e2e2e] px-2 py-1">
+            <span className="text-[11px] text-[#858585] mr-1">QTY:</span>
             <button
               type="button"
               onClick={() => setBidQty((q) => Math.max(1, q - 1))}
-              className="px-2 py-0.5 border border-[#232734] text-xs cursor-pointer"
+              className="px-2 py-0.5 border border-[#242424] text-xs cursor-pointer"
             >
               -
             </button>
@@ -286,20 +364,20 @@ export function LiarsDiceGame({
             <button
               type="button"
               onClick={() => setBidQty((q) => Math.min(totalDice, q + 1))}
-              className="px-2 py-0.5 border border-[#232734] text-xs cursor-pointer"
+              className="px-2 py-0.5 border border-[#242424] text-xs cursor-pointer"
             >
               +
             </button>
           </div>
 
-          <div className="flex items-center gap-1 border border-[#2b3040] px-1.5 py-1">
+          <div className="flex items-center gap-1 border border-[#2e2e2e] px-1.5 py-1">
             {[2, 3, 4, 5, 6].map((f) => (
               <button
                 key={f}
                 type="button"
                 onClick={() => setBidFace(f)}
                 className={`px-1.5 sm:px-2 py-0.5 text-base sm:text-lg cursor-pointer border ${
-                  bidFace === f ? "border-[#fbbf24] text-[#fbbf24]" : "border-transparent text-[#8e95aa]"
+                  bidFace === f ? "border-[#fbbf24] text-[#fbbf24]" : "border-transparent text-[#858585]"
                 }`}
               >
                 {FACES[f]}
@@ -310,7 +388,7 @@ export function LiarsDiceGame({
           <button
             type="button"
             disabled={!isValidRaise(bidQty, bidFace)}
-            onClick={() => placeBid(bidQty, bidFace, turn)}
+            onClick={() => placeBid(bidQty, bidFace, turnSeat)}
             className="px-4 py-2 text-xs font-bold border border-[#fbbf24] text-[#fbbf24] disabled:opacity-30 cursor-pointer"
           >
             [ PLACE BID ]
@@ -319,7 +397,7 @@ export function LiarsDiceGame({
           {currentBid && (
             <button
               type="button"
-              onClick={() => callLiar(turn)}
+              onClick={() => callLiar(turnSeat)}
               className="px-4 py-2 text-xs font-bold border border-[#f43f5e] bg-[#f43f5e]/15 text-[#f43f5e] cursor-pointer"
             >
               [ ! CALL LIAR ]

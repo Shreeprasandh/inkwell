@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameComponentProps } from "@/lib/ai/types";
 import { emitAsciiFx } from "@/lib/ascii/fx";
-import { createStandardDeck, formatAsciiCard, isRedSuit, type PlayingCard } from "@/lib/games/cards";
+import { createStandardDeck, type PlayingCard } from "@/lib/games/cards";
 import { getMatchRng, nextCalloutId } from "@/lib/games/rng";
+import { PlayingCardView } from "@/components/AsciiCard";
 import { CardTableDesk } from "@/components/CardTableDesk";
 import { sfx } from "@/lib/sound/sfx";
 
@@ -63,10 +64,22 @@ export function BlackjackGame({
   const [hands, setHands] = useState<HandState[]>([]);
   const [activeHand, setActiveHand] = useState(0);
   const [dealer, setDealer] = useState<PlayingCard[]>([]);
-  const [phase, setPhase] = useState<"betting" | "player" | "settled" | "over">("betting");
+  const [phase, setPhase] = useState<"betting" | "player" | "resolving" | "settled" | "over">("betting");
   const [resultNote, setResultNote] = useState("CHOOSE WAGER AND DEAL HAND");
   const [callout, setCallout] = useState<{ id: number; text: string; color: string } | null>(null);
+  const [actionLog, setActionLog] = useState<string[]>([]);
   const [playerSeat, setPlayerSeat] = useState<1 | 2>(1);
+  const dealerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (dealerTimerRef.current) clearTimeout(dealerTimerRef.current);
+    };
+  }, []);
+
+  const pushLog = useCallback((line: string) => {
+    setActionLog((prev) => [line, ...prev].slice(0, 4));
+  }, []);
 
   const activeChips = playerSeat === 1 ? chips : p2Chips;
 
@@ -96,25 +109,11 @@ export function BlackjackGame({
     }
   }, [phase, chips, p2Chips, playerSeat, activeChips, resultNote, config.opponent, onStatusChange]);
 
-  const finishDealerAndSettle = useCallback(
-    (resolvedHands: HandState[], curDealer: PlayingCard[], curShoe: PlayingCard[]) => {
-      let dCards = [...curDealer];
-      let nextShoe = ensureShoe(curShoe, 10);
-
+  const settleTable = useCallback(
+    (resolvedHands: HandState[], dCards: PlayingCard[], nextShoe: PlayingCard[]) => {
       const allBusted = resolvedHands.every((h) => handTotal(h.cards).busted);
       const onlyNatural =
         resolvedHands.length === 1 && handTotal(resolvedHands[0].cards).blackjack && !handTotal(dCards).blackjack;
-
-      if (!allBusted && !onlyNatural) {
-        let evalD = handTotal(dCards);
-        while (evalD.total < 17 || (config.difficulty === "ruthless" && evalD.total === 17 && evalD.soft)) {
-          const drawn = nextShoe.pop()!;
-          dCards = [...dCards, drawn];
-          nextShoe = ensureShoe(nextShoe, 4);
-          evalD = handTotal(dCards);
-        }
-      }
-
       const dEval = handTotal(dCards);
       let netPayout = 0;
       let totalWagered = 0;
@@ -168,6 +167,7 @@ export function BlackjackGame({
       const msg = summaryParts.join(" · ");
       setResultNote(msg);
       setCallout({ id: nextCalloutId(), text: msg, color: netPayout >= totalWagered ? "#4ade80" : "#fb7185" });
+      pushLog(`SETTLED: ${msg}`);
 
       if (nextBank <= 0) {
         setPhase("over");
@@ -176,7 +176,62 @@ export function BlackjackGame({
         setPhase("settled");
       }
     },
-    [activeChips, chips, config.difficulty, config.opponent, ensureShoe, onCommentary, onMatchEnd, onScoreChange, playerSeat],
+    [activeChips, chips, config.opponent, onCommentary, onMatchEnd, onScoreChange, playerSeat, pushLog],
+  );
+
+  const finishDealerAndSettle = useCallback(
+    (resolvedHands: HandState[], curDealer: PlayingCard[], curShoe: PlayingCard[]) => {
+      if (dealerTimerRef.current) {
+        clearTimeout(dealerTimerRef.current);
+        dealerTimerRef.current = null;
+      }
+
+      const allBusted = resolvedHands.every((h) => handTotal(h.cards).busted);
+      const onlyNatural =
+        resolvedHands.length === 1 && handTotal(resolvedHands[0].cards).blackjack && !handTotal(curDealer).blackjack;
+
+      if (allBusted || onlyNatural) {
+        settleTable(resolvedHands, curDealer, ensureShoe(curShoe, 10));
+        return;
+      }
+
+      // Reveal hole card with a 3D flip beat before dealer draws step-by-step
+      setPhase("resolving");
+      setHands(resolvedHands);
+      setResultNote("DEALER REVEALS HOLE CARD...");
+      sfx.cardFlip();
+      pushLog(`DEALER FLIPS ${curDealer[1]?.rank ?? ""}${curDealer[1]?.suit ?? ""} (TOTAL ${handTotal(curDealer).total})`);
+
+      const runDealerStep = (curD: PlayingCard[], curS: PlayingCard[]) => {
+        const evalD = handTotal(curD);
+        const mustHit =
+          evalD.total < 17 || (config.difficulty === "ruthless" && evalD.total === 17 && evalD.soft);
+
+        if (!mustHit) {
+          settleTable(resolvedHands, curD, curS);
+          return;
+        }
+
+        const nextS = ensureShoe(curS, 6);
+        const drawn = nextS.pop()!;
+        const updatedD = [...curD, drawn];
+        setDealer(updatedD);
+        setShoe(nextS);
+        sfx.cardSlap();
+        const nextTotal = handTotal(updatedD);
+        setResultNote(`DEALER DRAWS ${drawn.rank}${drawn.suit} → ${nextTotal.busted ? "BUST!" : nextTotal.total}`);
+        pushLog(`DEALER HIT ${drawn.rank}${drawn.suit} (${nextTotal.total})`);
+
+        dealerTimerRef.current = setTimeout(() => {
+          runDealerStep(updatedD, nextS);
+        }, 520);
+      };
+
+      dealerTimerRef.current = setTimeout(() => {
+        runDealerStep(curDealer, ensureShoe(curShoe, 10));
+      }, 480);
+    },
+    [config.difficulty, ensureShoe, pushLog, settleTable],
   );
 
   const dealHand = () => {
@@ -200,6 +255,7 @@ export function BlackjackGame({
     setActiveHand(0);
     setDealer(initialDealer);
     setCallout(null);
+    pushLog(`DEALT $${wager} · SHOWING ${cardValue(d1)}`);
     sfx.cardFlip();
 
     const pEval = handTotal([p1, p2]);
@@ -326,8 +382,15 @@ export function BlackjackGame({
       accentColor="#eab308"
       opponentLabel={config.opponent === "friend" ? "HOUSE DEALER" : "DEALER LUNA"}
       opponentCount={dealer.length}
-      opponentTurn={false}
-      opponentAction={dealer.length ? `SHOWING ${visibleDealerTotal}` : "READY"}
+      opponentTurn={phase === "resolving"}
+      opponentAction={
+        phase === "resolving"
+          ? `DRAWING (${visibleDealerTotal})`
+          : dealer.length
+            ? `SHOWING ${visibleDealerTotal}`
+            : "READY"
+      }
+      actionLog={actionLog}
       playerLabel={`${playerSeat === 1 ? "PLAYER 1" : "PLAYER 2"} · $${activeChips}`}
       playerCount={curHand?.cards.length ?? 0}
       playerTurn={phase === "player" || phase === "betting"}
@@ -345,33 +408,32 @@ export function BlackjackGame({
       centerContent={
         <div className="flex flex-col items-center gap-3 w-full">
           {dealer.length > 0 ? (
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="text-[11px] text-[#94a3b8] tabular-nums">
+            <div className="flex flex-col items-center gap-2">
+              <div className="text-[11px] text-[#999999] tabular-nums">
                 DEALER ({hideHole ? `${visibleDealerTotal}+?` : visibleDealerTotal})
               </div>
-              <div className="flex flex-wrap justify-center gap-1.5">
-                {dealer.map((card, idx) =>
-                  hideHole && idx === 1 ? (
-                    <pre
-                      key={`hole-${card.id}`}
-                      className="text-xs leading-[1.08] font-bold text-[#64748b] border border-[#232734] bg-[#080a0f] px-1.5 py-1"
-                    >
-                      {"┌───┐\n│░░░│\n│ ? │\n└───┘"}
-                    </pre>
-                  ) : (
-                    <pre
-                      key={`open-${card.id}`}
-                      className="text-xs leading-[1.08] font-bold border border-[#2b3040] bg-[#0c0e14] px-1.5 py-1 animate-card-flip"
-                      style={{ color: isRedSuit(card.suit) ? "#fb7185" : "#e2e8f0" }}
-                    >
-                      {formatAsciiCard(card.rank, card.suit)}
-                    </pre>
-                  ),
-                )}
+              <div className="flex flex-wrap justify-center gap-2">
+                {dealer.map((card, idx) => (
+                  <PlayingCardView
+                    key={idx === 1 && !hideHole ? `rev-${card.id}` : card.id}
+                    rank={card.rank}
+                    suit={card.suit}
+                    faceDown={hideHole && idx === 1}
+                    size="md"
+                    animClass={
+                      idx === 1 && !hideHole
+                        ? "animate-card-flip-3d"
+                        : idx >= 2
+                          ? "animate-card-play-down"
+                          : "animate-card-deal"
+                    }
+                    animDelayMs={idx < 2 ? idx * 80 : 0}
+                  />
+                ))}
               </div>
             </div>
           ) : (
-            <div className="py-5 text-xs text-[#8e95aa] tracking-widest">
+            <div className="py-5 text-xs text-[#858585] tracking-widest">
               SELECT CHIP WAGER BELOW TO DEAL
             </div>
           )}
@@ -392,8 +454,8 @@ export function BlackjackGame({
                   }}
                   className="px-2.5 py-1.5 text-xs font-bold border disabled:opacity-30 cursor-pointer"
                   style={{
-                    borderColor: bet === amt ? "#facc15" : "#2b3040",
-                    color: bet === amt ? "#facc15" : "#cbd5e1",
+                    borderColor: bet === amt ? "#facc15" : "#2e2e2e",
+                    color: bet === amt ? "#facc15" : "#d4d4d4",
                   }}
                 >
                   ${amt}
@@ -504,7 +566,7 @@ export function BlackjackGame({
                   ev.busted ? "animate-stage-shake border-[#f43f5e]" : ev.blackjack ? "animate-tile-pop" : ""
                 }`}
                 style={{
-                  borderColor: ev.busted ? "#f43f5e" : active ? "#facc15" : "#232734",
+                  borderColor: ev.busted ? "#f43f5e" : active ? "#facc15" : "#242424",
                   backgroundColor: ev.busted
                     ? "rgba(244,63,94,0.08)"
                     : active
@@ -512,20 +574,21 @@ export function BlackjackGame({
                       : "transparent",
                 }}
               >
-                <div className="text-[11px] font-bold text-[#e2e8f0] tabular-nums">
+                <div className="text-[11px] font-bold text-[#e5e5e5] tabular-nums">
                   {hands.length > 1 ? `HAND ${idx + 1} · ` : ""}
                   TOTAL {ev.total}
                   {ev.soft && !ev.busted ? " SOFT" : ""} · BET ${h.bet}
                 </div>
-                <div className="flex flex-wrap justify-center gap-1.5">
-                  {h.cards.map((card) => (
-                    <pre
+                <div className="flex flex-wrap justify-center gap-2">
+                  {h.cards.map((card, cIdx) => (
+                    <PlayingCardView
                       key={card.id}
-                      className="text-xs leading-[1.08] font-bold border border-[#2b3040] bg-[#0c0e14] px-1.5 py-1 animate-card-slap"
-                      style={{ color: isRedSuit(card.suit) ? "#fb7185" : "#f4f1ea" }}
-                    >
-                      {formatAsciiCard(card.rank, card.suit)}
-                    </pre>
+                      rank={card.rank}
+                      suit={card.suit}
+                      size="md"
+                      animClass={cIdx >= 2 ? "animate-card-draw-arc" : "animate-card-deal"}
+                      animDelayMs={cIdx < 2 ? 40 + cIdx * 75 : 0}
+                    />
                   ))}
                 </div>
               </div>

@@ -10,7 +10,7 @@ interface PrivacyCurtainProps {
 
 export function PrivacyCurtain({ nextPlayerLabel, accentColor, onReveal }: PrivacyCurtainProps) {
   return (
-    <div className="border border-[#2b3040] bg-[#07080c] p-4 sm:p-8 text-center flex flex-col items-center justify-center min-h-[260px] sm:min-h-[340px] max-w-full overflow-hidden gap-4">
+    <div className="border border-[#2e2e2e] bg-[#070707] p-4 sm:p-8 text-center flex flex-col items-center justify-center min-h-[260px] sm:min-h-[340px] max-w-full overflow-hidden gap-4">
       <pre
         className="text-[9px] sm:text-xs leading-tight opacity-75 max-w-full overflow-hidden select-none"
         style={{ color: accentColor }}
@@ -19,8 +19,8 @@ export function PrivacyCurtain({ nextPlayerLabel, accentColor, onReveal }: Priva
 ║    ▓▓▓▓  PRIVACY CURTAIN  ▓▓▓▓     ║
 ╚════════════════════════════════════╝`}
       </pre>
-      <p className="text-xs sm:text-sm text-[#a6adc8] max-w-md px-1">
-        Pass the device to <span className="font-bold text-[#f4f1ea]">{nextPlayerLabel}</span>.
+      <p className="text-xs sm:text-sm text-[#a3a3a3] max-w-md px-1">
+        Pass the device to <span className="font-bold text-[#f2f2f2]">{nextPlayerLabel}</span>.
         Hidden board &amp; hand are masked so nobody peeks.
       </p>
       <button

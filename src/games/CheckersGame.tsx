@@ -364,7 +364,7 @@ export function CheckersGame({
     <div className="flex flex-col items-center gap-4">
       <div className="flex items-center gap-6 text-xs">
         <span className="text-[#ef4444] font-bold">(●) P1 CRIMSON: {counts.p1}</span>
-        <span className="text-[#7c8296]">|</span>
+        <span className="text-[#7a7a7a]">|</span>
         <span className="text-[#fde68a] font-bold">
           (○) {config.opponent === "friend" ? "P2" : "LUNA"} GOLD: {counts.p2}
         </span>

@@ -1,13 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MatchConfig } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import {
   createStandardDeck,
-  formatAsciiCard,
-  isRedSuit,
   refillStockFromDiscard,
   SUITS,
   type PlayingCard,
@@ -15,6 +13,7 @@ import {
 } from "@/lib/games/cards";
 import { getMatchRng, nextCalloutId } from "@/lib/games/rng";
 import { emitAsciiFx } from "@/lib/ascii/fx";
+import { PlayingCardView } from "@/components/AsciiCard";
 import { CardTableDesk } from "@/components/CardTableDesk";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { sfx } from "@/lib/sound/sfx";
@@ -188,8 +187,23 @@ export function RummyGame({
   const [curtainOpen, setCurtainOpen] = useState(config.opponent !== "friend");
   const [winner, setWinner] = useState<1 | 2 | null>(null);
   const [discardSeq, setDiscardSeq] = useState(0);
+  const [discardBy, setDiscardBy] = useState<1 | 2>(1);
+  const [lastDrawnId, setLastDrawnId] = useState<number | null>(null);
+  const [aiPausedBeat, setAiPausedBeat] = useState(false);
   const [oppAction, setOppAction] = useState("");
+  const [actionLog, setActionLog] = useState<string[]>([]);
   const [callout, setCallout] = useState<{ id: number; text: string; color: string } | null>(null);
+  const aiBeatTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (aiBeatTimerRef.current) clearTimeout(aiBeatTimerRef.current);
+    };
+  }, []);
+
+  const pushLog = useCallback((line: string) => {
+    setActionLog((prev) => [line, ...prev].slice(0, 4));
+  }, []);
 
   const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner;
   const activeHand = turn === 1 || config.opponent !== "friend" ? p1Hand : p2Hand;
@@ -232,18 +246,37 @@ export function RummyGame({
       if (!drawn) return;
       sfx.cardFlip();
       setCallout(null);
+      setLastDrawnId(drawn.id);
+      const actor = turn === 1 ? "P1" : config.opponent === "friend" ? "P2" : "LUNA";
+      if (source === "discard") {
+        setCallout({
+          id: nextCalloutId(),
+          text: `${actor} PICKED ${drawn.rank}${drawn.suit} FROM DISCARD`,
+          color: "#facc15",
+        });
+      }
+      pushLog(
+        source === "discard"
+          ? `${actor} PICKED ${drawn.rank}${drawn.suit} FROM DISCARD`
+          : `${actor} DREW FROM STOCK`,
+      );
       if (turn === 2) {
         setOppAction(
           source === "discard"
             ? `${config.opponent === "friend" ? "P2" : "LUNA"} TOOK ${drawn.rank}${drawn.suit}`
             : `${config.opponent === "friend" ? "P2" : "LUNA"} DREW STOCK`,
         );
+        if (source === "discard" && config.opponent !== "friend") {
+          setAiPausedBeat(true);
+          if (aiBeatTimerRef.current) clearTimeout(aiBeatTimerRef.current);
+          aiBeatTimerRef.current = setTimeout(() => setAiPausedBeat(false), 750);
+        }
       }
       if (turn === 1) setP1Hand((h) => [...h, drawn]);
       else setP2Hand((h) => [...h, drawn]);
       setPhase("discard");
     },
-    [winner, phase, discard, deck, turn, config.opponent],
+    [winner, phase, discard, deck, turn, config.opponent, pushLog],
   );
 
   const discardCard = useCallback(
@@ -257,12 +290,16 @@ export function RummyGame({
       else setP2Hand(nextHand);
 
       setDiscard((d) => [...d, card]);
+      setDiscardBy(turn);
       setDiscardSeq((n) => n + 1);
       setSelectedId(null);
+      setLastDrawnId(null);
       setCallout(null);
       setPhase("draw");
       sfx.cardSlap();
 
+      const actor = turn === 1 ? "P1" : config.opponent === "friend" ? "P2" : "LUNA";
+      pushLog(`${actor} DISCARDED ${card.rank}${card.suit}`);
       if (turn === 2) {
         setOppAction(`${config.opponent === "friend" ? "P2" : "LUNA"} DISCARDED ${card.rank}${card.suit}`);
       }
@@ -270,7 +307,7 @@ export function RummyGame({
       setTurn(turn === 1 ? 2 : 1);
       if (config.opponent === "friend") setCurtainOpen(false);
     },
-    [winner, phase, turn, p1Hand, p2Hand, config.opponent],
+    [winner, phase, turn, p1Hand, p2Hand, config.opponent, pushLog],
   );
 
   const declareShow = useCallback(() => {
@@ -301,7 +338,7 @@ export function RummyGame({
   }, [winner, phase, selectedId, activeHand, init.wildRank, turn, config.opponent, onCommentary]);
 
   useEffect(() => {
-    if (!isAiTurn) return;
+    if (!isAiTurn || aiPausedBeat) return;
     if (phase === "draw") {
       const t = setTimeout(() => {
         const top = discard[discard.length - 1];
@@ -319,8 +356,10 @@ export function RummyGame({
           if (isValidRummyHand(rem, init.wildRank).validShow) {
             setP2Hand(rem);
             setDiscard((d) => [...d, cand]);
+            setDiscardBy(2);
             setDiscardSeq((n) => n + 1);
             setOppAction(`LUNA SHOWED (-${cand.rank}${cand.suit})`);
+            pushLog(`LUNA DECLARED VALID SHOW (-${cand.rank}${cand.suit})`);
             setCallout({ id: nextCalloutId(), text: "LUNA DECLARED SHOW!", color: "#f43f5e" });
             setWinner(2);
             sfx.lose();
@@ -336,7 +375,7 @@ export function RummyGame({
       }, humanThinkMs(config.difficulty, "normal"));
       return () => clearTimeout(t);
     }
-  }, [isAiTurn, phase, discard, p2Hand, init.wildRank, config, drawCard, discardCard, onCommentary]);
+  }, [isAiTurn, aiPausedBeat, phase, discard, p2Hand, init.wildRank, config, drawCard, discardCard, pushLog, onCommentary]);
 
   if (config.opponent === "friend" && !curtainOpen && !winner) {
     return (
@@ -349,6 +388,7 @@ export function RummyGame({
   }
 
   const topDiscard = discard[discard.length - 1];
+  const recentDiscards = discard.slice(Math.max(0, discard.length - 4), Math.max(0, discard.length - 1));
   const isP2View = config.opponent === "friend" && turn === 2;
   const oppCount = isP2View ? p1Hand.length : p2Hand.length;
   const oppSeatLabel = config.opponent === "friend" ? (isP2View ? "PLAYER 1" : "PLAYER 2") : "LUNA SEAT";
@@ -360,6 +400,7 @@ export function RummyGame({
       opponentCount={oppCount}
       opponentTurn={turn === 2 && !winner}
       opponentAction={oppAction}
+      actionLog={actionLog}
       playerLabel={isP2View ? "PLAYER 2 HAND" : "YOUR HAND (P1)"}
       playerCount={activeHand.length}
       playerTurn={turn === 1 && !winner}
@@ -367,40 +408,83 @@ export function RummyGame({
       callout={callout}
       centerContent={
         <div className="flex flex-col items-center gap-3 py-1">
-          <div className="flex items-center gap-6 sm:gap-8">
+          <div className="flex flex-wrap items-center justify-center gap-5 sm:gap-8">
             <button
               type="button"
               disabled={isAiTurn || phase !== "draw" || Boolean(winner)}
               onClick={() => drawCard("deck")}
-              className={`border px-4 py-2 text-xs font-bold transition-[border-color,transform] duration-150 cursor-pointer disabled:opacity-35 ${
+              className={`group flex flex-col items-center gap-1.5 transition-transform duration-150 ${
                 !isAiTurn && phase === "draw"
-                  ? "border-[#34d399] text-[#34d399] hover:bg-emerald-500/15 hover:-translate-y-0.5"
-                  : "border-[#273831] text-[#34d399]"
+                  ? "cursor-pointer hover:-translate-y-1 active:scale-[0.97]"
+                  : "cursor-not-allowed opacity-45"
               }`}
             >
-              <pre className="leading-tight">{"┌─────┐\n│DECK │\n│DRAW │\n└─────┘"}</pre>
-              <div className="text-[9px] text-[#8e95aa] mt-1 tabular-nums">{deck.length} LEFT</div>
+              <PlayingCardView
+                rank="?"
+                suit="♠"
+                faceDown
+                size="lg"
+                accentColor={!isAiTurn && phase === "draw" ? "#34d399" : undefined}
+              />
+              <span className="text-[10px] font-bold text-[#a3a3a3] tabular-nums">
+                STOCK ({deck.length})
+              </span>
             </button>
 
-            <button
-              type="button"
-              disabled={isAiTurn || phase !== "draw" || !topDiscard || Boolean(winner)}
-              onClick={() => drawCard("discard")}
-              className={`border px-4 py-2 text-xs font-bold transition-[border-color,transform] duration-150 cursor-pointer disabled:opacity-35 ${
-                !isAiTurn && phase === "draw" && topDiscard
-                  ? "border-[#facc15] text-[#facc15] hover:bg-yellow-500/15 hover:-translate-y-0.5"
-                  : "border-[#3f3820] text-[#facc15]"
-              }`}
-            >
-              <pre key={discardSeq} className="leading-tight animate-card-slam">
-                {topDiscard ? formatAsciiCard(topDiscard.rank, topDiscard.suit) : "EMPTY"}
-              </pre>
-              <div className="text-[9px] text-[#8e95aa] mt-1 tabular-nums">
-                OPEN DISCARD ({discard.length})
-              </div>
-            </button>
+            <div className="flex items-center gap-2">
+              {recentDiscards.length > 0 && (
+                <div className="hidden sm:flex items-center -space-x-7 opacity-45 scale-90">
+                  {recentDiscards.map((dc) => (
+                    <PlayingCardView
+                      key={dc.id}
+                      rank={dc.rank}
+                      suit={dc.suit}
+                      wild={dc.rank === init.wildRank}
+                      size="md"
+                    />
+                  ))}
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={isAiTurn || phase !== "draw" || !topDiscard || Boolean(winner)}
+                onClick={() => drawCard("discard")}
+                className={`flex flex-col items-center gap-1.5 transition-transform duration-150 ${
+                  !isAiTurn && phase === "draw" && topDiscard
+                    ? "cursor-pointer hover:-translate-y-1 active:scale-[0.97]"
+                    : "cursor-not-allowed opacity-65"
+                }`}
+              >
+                {topDiscard ? (
+                  <PlayingCardView
+                    key={`${discardSeq}-${topDiscard.id}`}
+                    rank={topDiscard.rank}
+                    suit={topDiscard.suit}
+                    wild={topDiscard.rank === init.wildRank}
+                    highlighted={!isAiTurn && phase === "draw"}
+                    accentColor="#facc15"
+                    size="lg"
+                    animClass={
+                      discardSeq > 0
+                        ? discardBy === 1
+                          ? "animate-card-play-up"
+                          : "animate-card-play-down"
+                        : ""
+                    }
+                  />
+                ) : (
+                  <div className="w-[66px] h-[94px] border border-dashed border-[#2e2e2e] flex items-center justify-center text-[10px] text-[#707070]">
+                    EMPTY
+                  </div>
+                )}
+                <span className="text-[10px] font-bold text-[#facc15] tabular-nums">
+                  DISCARD ({discard.length})
+                </span>
+              </button>
+            </div>
           </div>
-          <div className="text-[11px] text-[#9ca3af] text-center">
+          <div className="text-[11px] text-[#a3a3a3] text-center">
             {isAiTurn
               ? "LUNA ARRANGING HER HAND..."
               : phase === "draw"
@@ -420,7 +504,7 @@ export function RummyGame({
               if (turn === 1) setP1Hand((h) => [...h].sort(sortFn));
               else setP2Hand((h) => [...h].sort(sortFn));
             }}
-            className="px-3 py-1.5 text-xs border border-[#2b3040] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
+            className="px-3 py-1.5 text-xs border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer"
           >
             [ SORT SUIT ]
           </button>
@@ -432,7 +516,7 @@ export function RummyGame({
               if (turn === 1) setP1Hand((h) => [...h].sort(sortFn));
               else setP2Hand((h) => [...h].sort(sortFn));
             }}
-            className="px-3 py-1.5 text-xs border border-[#2b3040] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
+            className="px-3 py-1.5 text-xs border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer"
           >
             [ SORT RANK ]
           </button>
@@ -457,31 +541,38 @@ export function RummyGame({
         </>
       }
       handContent={
-        <div className="flex flex-wrap justify-center gap-1.5 max-w-4xl">
-          {activeHand.map((c) => {
+        <div className="flex flex-wrap justify-center gap-1 sm:gap-1.5 max-w-4xl">
+          {activeHand.map((c, idx) => {
             const sel = selectedId === c.id;
             const isWild = c.rank === init.wildRank;
+            const blocked = isAiTurn || Boolean(winner);
             return (
               <button
                 key={c.id}
                 type="button"
-                disabled={isAiTurn || Boolean(winner)}
+                disabled={blocked}
                 onClick={() => {
                   sfx.click();
                   setSelectedId(sel ? null : c.id);
                 }}
-                className={`p-1 border transition-[border-color,transform] duration-150 cursor-pointer ${
-                  sel
-                    ? "-translate-y-2 border-[#34d399] bg-[#34d399]/15"
-                    : isWild
-                      ? "border-[#facc15]/60 bg-[#0b100d] hover:-translate-y-1"
-                      : "border-[#27272a] bg-[#080d0a] hover:-translate-y-1"
+                className={`transition-transform duration-150 ${
+                  blocked
+                    ? "cursor-not-allowed opacity-45"
+                    : sel
+                      ? "-translate-y-2.5 cursor-pointer"
+                      : "hover:-translate-y-1.5 cursor-pointer active:scale-[0.97]"
                 }`}
-                style={{ color: isRedSuit(c.suit) ? "#fb7185" : "#e2e8f0" }}
               >
-                <pre className="text-[11px] leading-tight font-bold">
-                  {formatAsciiCard(c.rank, c.suit, isWild ? "*" : " ")}
-                </pre>
+                <PlayingCardView
+                  rank={c.rank}
+                  suit={c.suit}
+                  wild={isWild}
+                  selected={sel}
+                  accentColor="#34d399"
+                  size="md"
+                  animClass={c.id === lastDrawnId ? "animate-card-draw-arc" : discardSeq === 0 ? "animate-card-deal" : ""}
+                  animDelayMs={discardSeq === 0 ? idx * 35 : 0}
+                />
               </button>
             );
           })}

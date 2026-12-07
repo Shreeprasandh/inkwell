@@ -490,7 +490,7 @@ export class AsciiCanvasField {
     }
   }
 
-  step(dt: number, pointerRgb: RGB = [200, 220, 255]) {
+  step(dt: number, pointerRgb: RGB = [212, 212, 212]) {
     const decay = Math.pow(0.18, dt);
     for (let i = 0; i < this.trail.length; i++) {
       this.trail[i] *= decay;

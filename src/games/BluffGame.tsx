@@ -1,37 +1,42 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import type { MatchConfig } from "@/lib/ai/types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { GameComponentProps } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
-import { createStandardDeck, formatAsciiCard, isRedSuit, RANKS_ACE_LOW, type PlayingCard } from "@/lib/games/cards";
+import { createStandardDeck, RANKS_ACE_LOW, type PlayingCard } from "@/lib/games/cards";
 import { getMatchRng, nextCalloutId } from "@/lib/games/rng";
 import { emitAsciiFx } from "@/lib/ascii/fx";
-import { CardTableDesk } from "@/components/CardTableDesk";
+import { PlayingCardView } from "@/components/AsciiCard";
+import { CardTableDesk, type TableOpponentSeat } from "@/components/CardTableDesk";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { sfx } from "@/lib/sound/sfx";
 
 const RANKS = RANKS_ACE_LOW;
+const SEAT_ACCENTS = ["#a78bfa", "#38bdf8", "#4ade80", "#facc15"] as const;
+const BOT_NAMES = ["LUNA", "NOVA", "KAI"] as const;
+
+function dealBluffHands(seatCount: number) {
+  const deck = createStandardDeck({ decks: 1, aceHigh: false, rng: getMatchRng("bluff") });
+  const hands: PlayingCard[][] = Array.from({ length: seatCount }, () => []);
+  deck.forEach((c, i) => {
+    hands[i % seatCount].push(c);
+  });
+  return hands;
+}
 
 export function BluffGame({
   config,
   onStatusChange,
   onCommentary,
-}: {
-  config: MatchConfig;
-  onStatusChange: (s: string) => void;
-  onCommentary: (t: string) => void;
-}) {
-  const [deal] = useState(() => {
-    const deck = createStandardDeck({ decks: 1, aceHigh: false, rng: getMatchRng("bluff") });
-    return { p1: deck.slice(0, 26), p2: deck.slice(26, 52) };
-  });
-
-  const [p1Hand, setP1Hand] = useState<PlayingCard[]>(deal.p1);
-  const [p2Hand, setP2Hand] = useState<PlayingCard[]>(deal.p2);
+  onMatchEnd,
+}: GameComponentProps) {
+  const defaultSeats: 2 | 3 | 4 = config.opponent === "friend" ? 2 : 4;
+  const [seatCount, setSeatCount] = useState<2 | 3 | 4>(defaultSeats);
+  const [hands, setHands] = useState<PlayingCard[][]>(() => dealBluffHands(defaultSeats));
   const [pile, setPile] = useState<PlayingCard[]>([]);
   const [lastPlay, setLastPlay] = useState<{
-    by: 1 | 2;
+    by: number;
     rank: (typeof RANKS)[number];
     cards: PlayingCard[];
     claimedWin?: boolean;
@@ -39,56 +44,108 @@ export function BluffGame({
   const [consecutivePasses, setConsecutivePasses] = useState(0);
   const [activeRank, setActiveRank] = useState<(typeof RANKS)[number]>("A");
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
-  const [turn, setTurn] = useState<1 | 2>(1);
+  const [turnSeat, setTurnSeat] = useState(0);
   const [curtainOpen, setCurtainOpen] = useState(config.opponent !== "friend");
   const [revealMsg, setRevealMsg] = useState<string | null>(null);
   const [revealedCards, setRevealedCards] = useState<PlayingCard[]>([]);
+  const [revealPauseBusy, setRevealPauseBusy] = useState(false);
   const [pileSeq, setPileSeq] = useState(0);
+  const [lastPlayBy, setLastPlayBy] = useState(0);
   const [oppAction, setOppAction] = useState("");
+  const [seatActions, setSeatActions] = useState<Record<number, string>>({});
+  const [actionLog, setActionLog] = useState<string[]>([]);
   const [callout, setCallout] = useState<{ id: number; text: string; color: string } | null>(null);
-  const [winner, setWinner] = useState<1 | 2 | null>(null);
+  const [winnerSeat, setWinnerSeat] = useState<number | null>(null);
 
-  const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner;
+  const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (winner === 1) onStatusChange("PLAYER 1 WINS BLUFF!");
-    else if (winner === 2)
-      onStatusChange(config.opponent === "friend" ? "PLAYER 2 WINS BLUFF!" : "LUNA WINS BLUFF!");
-    else if (lastPlay?.claimedWin)
+    return () => {
+      if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
+    };
+  }, []);
+
+  const getSeatName = useCallback(
+    (s: number) => {
+      if (config.opponent === "friend") return `P${s + 1}`;
+      if (s === 0) return "YOU (P1)";
+      return BOT_NAMES[(s - 1) % BOT_NAMES.length];
+    },
+    [config.opponent],
+  );
+
+  const isAiTurn =
+    config.opponent !== "friend" && turnSeat > 0 && winnerSeat === null && !revealPauseBusy;
+
+  useEffect(() => {
+    if (winnerSeat !== null) {
+      onStatusChange(`${getSeatName(winnerSeat)} WINS BLUFF!`);
+    } else if (lastPlay?.claimedWin) {
       onStatusChange(
-        `P${lastPlay.by} PLAYED FINAL ${lastPlay.cards.length}× [${lastPlay.rank}] — CALL BLUFF OR CONCEDE`,
+        `${getSeatName(lastPlay.by)} PLAYED FINAL ${lastPlay.cards.length}× [${lastPlay.rank}] — CALL BLUFF OR PASS`,
       );
-    else if (revealMsg) onStatusChange(revealMsg);
-    else if (lastPlay)
+    } else if (revealMsg) {
+      onStatusChange(revealMsg);
+    } else if (lastPlay) {
       onStatusChange(
-        `P${lastPlay.by} CLAIMED ${lastPlay.cards.length}× [${lastPlay.rank}] · P${turn} PLAY, PASS OR CALL BLUFF!`,
+        `${getSeatName(lastPlay.by)} CLAIMED ${lastPlay.cards.length}× [${lastPlay.rank}] · ${getSeatName(turnSeat)} ACT!`,
       );
-    else onStatusChange(`FRESH PILE · P${turn} PICK RANK & PLAY FACE-DOWN`);
-  }, [winner, revealMsg, lastPlay, turn, config.opponent, onStatusChange]);
+    } else {
+      onStatusChange(`FRESH PILE · ${getSeatName(turnSeat)} PICK RANK & PLAY FACE-DOWN`);
+    }
+  }, [winnerSeat, revealMsg, lastPlay, turnSeat, getSeatName, onStatusChange]);
+
+  const changeSeatCount = useCallback((n: 2 | 3 | 4) => {
+    if (pileSeq > 0) return;
+    if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
+    setSeatCount(n);
+    setHands(dealBluffHands(n));
+    setPile([]);
+    setLastPlay(null);
+    setConsecutivePasses(0);
+    setSelectedIds([]);
+    setTurnSeat(0);
+    setRevealMsg(null);
+    setRevealedCards([]);
+    setRevealPauseBusy(false);
+    setSeatActions({});
+    setActionLog([]);
+    setCallout(null);
+    setWinnerSeat(null);
+    sfx.click();
+  }, [pileSeq]);
 
   const declareWinner = useCallback(
-    (w: 1 | 2) => {
-      setWinner(w);
-      if (w === 1 || config.opponent === "friend") {
+    (w: number) => {
+      setWinnerSeat(w);
+      const localWon = w === 0 || config.opponent === "friend";
+      if (localWon) {
         emitAsciiFx("win");
         sfx.win();
       } else {
         sfx.lose();
       }
+      onMatchEnd?.({ kind: localWon ? "win" : "lose" });
     },
-    [config.opponent],
+    [config.opponent, onMatchEnd],
+  );
+
+  const nextSeatClockwise = useCallback(
+    (from: number) => (from + 1) % seatCount,
+    [seatCount],
   );
 
   const playCards = useCallback(
-    (cards: PlayingCard[], claimedRank: (typeof RANKS)[number], by: 1 | 2) => {
-      if (winner || cards.length === 0 || cards.length > 4) return;
-      const curHand = by === 1 ? p1Hand : p2Hand;
-      const setCur = by === 1 ? setP1Hand : setP2Hand;
+    (cards: PlayingCard[], claimedRank: (typeof RANKS)[number], by: number) => {
+      if (winnerSeat !== null || cards.length === 0 || cards.length > 4) return;
+      const curHand = hands[by] ?? [];
       const nextHand = curHand.filter((c) => !cards.some((x) => x.id === c.id));
+      const nextHands = hands.map((h, i) => (i === by ? nextHand : h));
 
-      setCur(nextHand);
+      setHands(nextHands);
       setPile((prev) => [...prev, ...cards]);
       setPileSeq((n) => n + 1);
+      setLastPlayBy(by);
       setLastPlay({ by, rank: claimedRank, cards, claimedWin: nextHand.length === 0 });
       setConsecutivePasses(0);
       setActiveRank(claimedRank);
@@ -98,117 +155,133 @@ export function BluffGame({
       setCallout(null);
       sfx.cardSlap();
 
-      if (by === 2) {
-        setOppAction(
-          `${config.opponent === "friend" ? "P2" : "LUNA"} CLAIMED ${cards.length}× [${claimedRank}]`,
-        );
-      }
+      const actor = getSeatName(by);
+      const tag = `CLAIMED ${cards.length}× [${claimedRank}]`;
+      setSeatActions((prev) => ({ ...prev, [by]: tag }));
+      if (by > 0) setOppAction(`${actor} ${tag}`);
+      setActionLog((prev) => [`${actor} LAID ${cards.length}× AS [${claimedRank}]`, ...prev].slice(0, 4));
 
-      setTurn(by === 1 ? 2 : 1);
-      if (config.opponent === "friend") setCurtainOpen(false);
+      const nextSeat = nextSeatClockwise(by);
+      setTurnSeat(nextSeat);
+      if (config.opponent === "friend" && nextSeat !== by) setCurtainOpen(false);
     },
-    [winner, p1Hand, p2Hand, config.opponent],
+    [winnerSeat, hands, getSeatName, nextSeatClockwise, config.opponent],
   );
 
   const passTurn = useCallback(
-    (by: 1 | 2) => {
-      if (winner || !lastPlay) return;
+    (by: number) => {
+      if (winnerSeat !== null || !lastPlay) return;
       sfx.click();
-      // Passing against someone who just played their final card concedes the match!
-      if (lastPlay.claimedWin) {
-        declareWinner(lastPlay.by);
-        return;
-      }
-
+      const actor = getSeatName(by);
       const nextPasses = consecutivePasses + 1;
-      if (nextPasses >= 2) {
-        // Both passed -> clear center pile and last passer leads fresh!
+      setSeatActions((prev) => ({ ...prev, [by]: "PASSED" }));
+      if (by > 0) setOppAction(`${actor} PASSED`);
+
+      if (nextPasses >= seatCount - 1) {
+        if (lastPlay.claimedWin) {
+          declareWinner(lastPlay.by);
+          return;
+        }
         setPile([]);
         setLastPlay(null);
         setConsecutivePasses(0);
-        setRevealMsg(`BOTH PASSED — PILE CLEARED (${pile.length} CARDS DISCARDED)`);
-        setCallout({ id: nextCalloutId(), text: "PILE DISCARDED · FRESH LEAD", color: "#a78bfa" });
-      } else {
-        setConsecutivePasses(nextPasses);
-        setRevealMsg(`P${by} PASSED ON [${lastPlay.rank}]`);
+        setRevealMsg(`ALL PASSED — ${pile.length} CARDS BURNED · ${getSeatName(lastPlay.by)} LEADS FRESH`);
+        setCallout({ id: nextCalloutId(), text: "PILE CLEARED · FRESH LEAD", color: "#a78bfa" });
+        setActionLog((prev) => [`ALL PASSED · PILE BURNED (${pile.length})`, ...prev].slice(0, 4));
+        setTurnSeat(lastPlay.by);
+        if (config.opponent === "friend" && lastPlay.by !== by) setCurtainOpen(false);
+        return;
       }
 
-      if (by === 2) {
-        setOppAction(`${config.opponent === "friend" ? "P2" : "LUNA"} PASSED`);
-      }
-      setTurn(by === 1 ? 2 : 1);
-      if (config.opponent === "friend") setCurtainOpen(false);
+      setConsecutivePasses(nextPasses);
+      setRevealMsg(`${actor} PASSED ON [${lastPlay.rank}]`);
+      setActionLog((prev) => [`${actor} PASSED`, ...prev].slice(0, 4));
+      const nextSeat = nextSeatClockwise(by);
+      setTurnSeat(nextSeat);
+      if (config.opponent === "friend" && nextSeat !== by) setCurtainOpen(false);
     },
-    [winner, lastPlay, consecutivePasses, pile.length, config.opponent, declareWinner],
+    [winnerSeat, lastPlay, getSeatName, consecutivePasses, seatCount, pile.length, nextSeatClockwise, config.opponent, declareWinner],
   );
 
   const callBluff = useCallback(
-    (caller: 1 | 2) => {
-      if (!lastPlay || winner) return;
+    (caller: number) => {
+      if (!lastPlay || winnerSeat !== null) return;
       const wasTruth = lastPlay.cards.every((c) => c.rank === lastPlay.rank);
-      const penaltyTarget: 1 | 2 = wasTruth ? caller : lastPlay.by;
+      const penaltyTarget = wasTruth ? caller : lastPlay.by;
+      const winnerOfChallenge = wasTruth ? lastPlay.by : caller;
       const revealedText = lastPlay.cards.map((c) => `${c.rank}${c.suit}`).join(" ");
+      const callerName = getSeatName(caller);
+      const victimName = getSeatName(penaltyTarget);
 
       sfx.explosion();
-      emitAsciiFx("explosion");
+      emitAsciiFx("explosion", { label: wasTruth ? "TRUTH!" : "CAUGHT BLUFFING!" });
       setRevealedCards(lastPlay.cards);
       setConsecutivePasses(0);
       setCallout({
         id: nextCalloutId(),
         text: wasTruth
-          ? `TRUTH CONFIRMED! P${penaltyTarget} TAKES PILE`
-          : `CAUGHT BLUFFING! P${penaltyTarget} TAKES PILE`,
+          ? `TRUTH CONFIRMED (${revealedText}) · ${victimName} TAKES ${pile.length}!`
+          : `CAUGHT BLUFFING (${revealedText}) · ${victimName} TAKES ${pile.length}!`,
         color: wasTruth ? "#4ade80" : "#f43f5e",
       });
-      if (caller === 2) {
-        setOppAction(`${config.opponent === "friend" ? "P2" : "LUNA"} CALLED BLUFF!`);
-      }
+      setSeatActions((prev) => ({ ...prev, [caller]: "CALLED BLUFF!" }));
+      if (caller > 0) setOppAction(`${callerName} CALLED BLUFF!`);
+      setActionLog((prev) =>
+        [
+          `${callerName} CHALLENGED → ${wasTruth ? "TRUTH!" : "BLUFF!"} (${revealedText})`,
+          ...prev,
+        ].slice(0, 4),
+      );
 
-      if (penaltyTarget === 1) {
-        setP1Hand((h) => [...h, ...pile]);
-      } else {
-        setP2Hand((h) => [...h, ...pile]);
-      }
-
+      const updatedHands = hands.map((h, i) => (i === penaltyTarget ? [...h, ...pile] : h));
+      setHands(updatedHands);
       setRevealMsg(
-        `${wasTruth ? "TRUTH!" : "CAUGHT BLUFFING!"} (${revealedText}) — P${penaltyTarget} PICKS UP ${pile.length} CARDS`,
+        `${wasTruth ? "TRUTH!" : "CAUGHT BLUFFING!"} (${revealedText}) — ${victimName} PICKS UP ${pile.length} CARDS`,
       );
       setPile([]);
       setLastPlay(null);
 
-      // If final play was truthful and P_last has 0 cards, lastPlay.by wins cleanly!
       if (lastPlay.claimedWin && wasTruth) {
         declareWinner(lastPlay.by);
         return;
       }
 
-      setTurn(penaltyTarget === 1 ? 2 : 1);
-      if (config.opponent === "friend") setCurtainOpen(false);
+      // Hold the revealed cards on screen so human sees the bluff before AI plays next
+      if (config.opponent !== "friend" && winnerOfChallenge > 0) {
+        setRevealPauseBusy(true);
+        if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
+        revealTimerRef.current = setTimeout(() => setRevealPauseBusy(false), 1400);
+      }
+
+      setTurnSeat(winnerOfChallenge);
+      if (config.opponent === "friend" && winnerOfChallenge !== caller) setCurtainOpen(false);
     },
-    [lastPlay, winner, pile, config.opponent, declareWinner],
+    [lastPlay, winnerSeat, getSeatName, pile, hands, config.opponent, declareWinner],
   );
 
   useEffect(() => {
     if (!isAiTurn) return;
+    const aiHand = hands[turnSeat] ?? [];
+    if (aiHand.length === 0) return;
     const t = setTimeout(() => {
       const rng = getMatchRng("bluff");
-      if (lastPlay && lastPlay.by === 1) {
-        const myMatching = p2Hand.filter((c) => c.rank === lastPlay.rank).length;
+      if (lastPlay && lastPlay.by !== turnSeat) {
+        const myMatching = aiHand.filter((c) => c.rank === lastPlay.rank).length;
         const mustChallengeFinal = Boolean(lastPlay.claimedWin);
         const callChance = mustChallengeFinal
-          ? 0.92
+          ? 0.9
           : myMatching + lastPlay.cards.length > 4
             ? 0.95
             : config.difficulty === "ruthless"
               ? 0.34
               : 0.22;
         if (rng() < callChance) {
-          callBluff(2);
+          callBluff(turnSeat);
           getOpponentComment(config, "Bluff", "I don't buy it — show the cards!", "big_play").then(onCommentary);
           return;
         }
         if (mustChallengeFinal) {
-          passTurn(2);
+          passTurn(turnSeat);
           return;
         }
       }
@@ -216,62 +289,102 @@ export function BluffGame({
       const targetRank = lastPlay
         ? lastPlay.rank
         : RANKS[Math.floor(rng() * RANKS.length)];
-      const matching = p2Hand.filter((c) => c.rank === targetRank);
+      const matching = aiHand.filter((c) => c.rank === targetRank);
       let chosen: PlayingCard[];
       if (matching.length > 0) {
         chosen = matching.slice(0, Math.min(3, matching.length));
-      } else if (lastPlay && rng() < 0.32) {
-        passTurn(2);
+      } else if (lastPlay && rng() < 0.36) {
+        passTurn(turnSeat);
         getOpponentComment(config, "Bluff", "Passing on this claim.", "move").then(onCommentary);
         return;
       } else {
-        chosen = p2Hand.slice(0, Math.min(config.difficulty === "casual" ? 1 : 2, p2Hand.length));
+        chosen = aiHand.slice(0, Math.min(config.difficulty === "casual" ? 1 : 2, aiHand.length));
       }
-      playCards(chosen, targetRank, 2);
+      playCards(chosen, targetRank, turnSeat);
       getOpponentComment(
         config,
         "Bluff",
         `Placed ${chosen.length}× ${targetRank} face down.`,
         "move",
       ).then(onCommentary);
-    }, humanThinkMs(config.difficulty, "normal"));
+    }, humanThinkMs(config.difficulty, seatCount > 2 ? "quick" : "normal"));
     return () => clearTimeout(t);
-  }, [isAiTurn, lastPlay, p2Hand, config, callBluff, passTurn, playCards, onCommentary]);
+  }, [isAiTurn, hands, turnSeat, lastPlay, config, seatCount, callBluff, passTurn, playCards, onCommentary]);
 
-  if (config.opponent === "friend" && !curtainOpen && !winner) {
+  const opponentsList: TableOpponentSeat[] | undefined = useMemo(() => {
+    if (seatCount <= 2) return undefined;
+    const viewedSeat = config.opponent === "friend" ? turnSeat : 0;
+    const list: TableOpponentSeat[] = [];
+    for (let offset = 1; offset < seatCount; offset++) {
+      const idx = (viewedSeat + offset) % seatCount;
+      list.push({
+        id: `bluff-${idx}`,
+        label: getSeatName(idx),
+        count: (hands[idx] ?? []).length,
+        isTurn: turnSeat === idx && winnerSeat === null,
+        action: seatActions[idx],
+        accentColor: SEAT_ACCENTS[idx % 4],
+      });
+    }
+    return list;
+  }, [seatCount, config.opponent, turnSeat, winnerSeat, hands, seatActions, getSeatName]);
+
+  if (config.opponent === "friend" && !curtainOpen && winnerSeat === null) {
     return (
       <PrivacyCurtain
-        nextPlayerLabel={`PLAYER ${turn}`}
+        nextPlayerLabel={`PLAYER ${turnSeat + 1}`}
         accentColor="#a78bfa"
         onReveal={() => setCurtainOpen(true)}
       />
     );
   }
 
-  const activeHand = turn === 1 || config.opponent !== "friend" ? p1Hand : p2Hand;
+  const viewedSeat = config.opponent === "friend" ? turnSeat : 0;
+  const activeHand = hands[viewedSeat] ?? [];
   const rankLocked = Boolean(lastPlay);
-  const isP2View = config.opponent === "friend" && turn === 2;
-  const oppCount = isP2View ? p1Hand.length : p2Hand.length;
-  const oppSeatLabel = config.opponent === "friend" ? (isP2View ? "PLAYER 1" : "PLAYER 2") : "LUNA SEAT";
+  const opp2P = viewedSeat === 0 ? 1 : 0;
+  const stackShown = Math.min(5, pile.length);
 
   return (
     <CardTableDesk
       accentColor="#a78bfa"
-      opponentLabel={oppSeatLabel}
-      opponentCount={oppCount}
-      opponentTurn={turn === 2 && !winner}
+      opponents={opponentsList}
+      actionLog={actionLog}
+      opponentLabel={getSeatName(opp2P)}
+      opponentCount={(hands[opp2P] ?? []).length}
+      opponentTurn={turnSeat === opp2P && winnerSeat === null}
       opponentAction={oppAction}
-      playerLabel={isP2View ? "PLAYER 2 HAND" : "YOUR HAND (P1)"}
+      playerLabel={config.opponent === "friend" ? `PLAYER ${viewedSeat + 1} HAND` : "YOUR HAND (P1)"}
       playerCount={activeHand.length}
-      playerTurn={turn === 1 && !winner}
+      playerTurn={turnSeat === viewedSeat && winnerSeat === null}
       tableTag={
         lastPlay
-          ? `ACTIVE CLAIM: ${lastPlay.cards.length}× [${lastPlay.rank}]`
-          : `CENTER PILE: ${pile.length} CARDS`
+          ? `${seatCount}P BLUFF · ACTIVE CLAIM: ${lastPlay.cards.length}× [${lastPlay.rank}]`
+          : `${seatCount}P BLUFF · CENTER PILE: ${pile.length}`
       }
       callout={callout}
       centerContent={
-        <div className="flex flex-col items-center gap-3 py-1">
+        <div className="flex flex-col items-center gap-2.5 py-1 w-full">
+          {pileSeq === 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px]">
+              <span className="text-[#858585] tracking-wider mr-1">PLAYERS:</span>
+              {([2, 3, 4] as const).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => changeSeatCount(n)}
+                  className={`px-2 py-0.5 border cursor-pointer ${
+                    seatCount === n
+                      ? "border-[#a78bfa] text-[#a78bfa] font-bold bg-[#a78bfa]/10"
+                      : "border-[#2e2e2e] text-[#858585] hover:text-[#ededed]"
+                  }`}
+                >
+                  {config.opponent === "friend" ? `${n}P` : `${n}P (${n - 1} ${n - 1 === 1 ? "BOT" : "BOTS"})`}
+                </button>
+              ))}
+            </div>
+          )}
+
           {revealedCards.length > 0 ? (
             <div className="flex flex-col items-center gap-2">
               <div className="text-[10px] tracking-widest text-[#fbbf24] font-bold">
@@ -279,37 +392,55 @@ export function BluffGame({
               </div>
               <div className="flex flex-wrap justify-center gap-2">
                 {revealedCards.map((c, idx) => (
-                  <pre
+                  <PlayingCardView
                     key={c.id}
-                    className="text-xs leading-tight font-bold px-1.5 py-1 border border-[#fbbf24] bg-[#0d0a16] animate-card-slam"
-                    style={{
-                      color: isRedSuit(c.suit) ? "#fb7185" : "#e2e8f0",
-                      animationDelay: `${idx * 65}ms`,
-                    }}
-                  >
-                    {formatAsciiCard(c.rank, c.suit)}
-                  </pre>
+                    rank={c.rank}
+                    suit={c.suit}
+                    highlighted
+                    accentColor="#fbbf24"
+                    size="md"
+                    animClass="animate-card-flip-3d"
+                    animDelayMs={idx * 75}
+                  />
                 ))}
               </div>
             </div>
           ) : (
             <div className="flex flex-col items-center gap-2">
-              <div className="flex items-center justify-center min-h-[76px]">
+              <div className="flex items-center justify-center min-h-[82px]">
                 {pile.length === 0 ? (
-                  <span className="text-xs text-[#8e95aa] border border-dashed border-[#2b2240] px-6 py-4">
+                  <span className="text-xs text-[#858585] border border-dashed border-[#2b2240] px-6 py-4">
                     [ EMPTY CENTER · PICK ANY RANK ]
                   </span>
                 ) : (
-                  <div key={pileSeq} className="flex items-center animate-card-slam">
-                    {Array.from({ length: Math.min(5, pile.length) }).map((_, i) => (
-                      <pre
-                        key={i}
-                        className="text-xs leading-tight font-bold -ml-3 first:ml-0 border border-[#a78bfa]/70 bg-[#0d0a16] px-1.5 py-1 text-[#a78bfa]"
-                      >
-                        {"┌───┐\n│░░░│\n│░░░│\n└───┘"}
-                      </pre>
-                    ))}
-                    <span className="ml-3 text-sm font-bold text-[#fbbf24] tabular-nums">
+                  <div className="flex items-center">
+                    <div className="flex items-center -space-x-6">
+                      {Array.from({ length: stackShown }).map((_, i) => {
+                        const isTop = i === stackShown - 1;
+                        return (
+                          <div
+                            key={isTop ? `top-${pileSeq}` : `base-${i}`}
+                            style={{ transform: `rotate(${(i % 2 === 0 ? -1 : 1) * ((i + 1) * 2)}deg)` }}
+                          >
+                            <PlayingCardView
+                              rank="?"
+                              suit="♠"
+                              faceDown
+                              size="md"
+                              accentColor="#a78bfa"
+                              animClass={
+                                isTop
+                                  ? lastPlayBy === viewedSeat
+                                    ? "animate-card-play-up"
+                                    : "animate-card-play-down"
+                                  : ""
+                              }
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <span className="ml-4 text-xs sm:text-sm font-bold text-[#fbbf24] tabular-nums">
                       [ {pile.length} FACE-DOWN ]
                     </span>
                   </div>
@@ -317,8 +448,7 @@ export function BluffGame({
               </div>
               {lastPlay && (
                 <div className="text-xs font-bold text-[#a78bfa]">
-                  LAST CLAIM: {lastPlay.by === 1 ? "P1" : config.opponent === "friend" ? "P2" : "LUNA"} →{" "}
-                  {lastPlay.cards.length}× {lastPlay.rank}
+                  LAST CLAIM: {getSeatName(lastPlay.by)} → {lastPlay.cards.length}× [{lastPlay.rank}]
                 </div>
               )}
             </div>
@@ -326,12 +456,12 @@ export function BluffGame({
         </div>
       }
       controls={
-        !winner &&
+        winnerSeat === null &&
         !isAiTurn && (
           <div className="flex flex-wrap items-center justify-center gap-2.5">
             {!rankLocked && (
-              <div className="flex items-center gap-1 border border-[#2b3040] px-2 py-1 text-xs">
-                <span className="text-[#8e95aa]">CLAIM RANK:</span>
+              <div className="flex items-center gap-1 border border-[#2e2e2e] px-2 py-1 text-xs">
+                <span className="text-[#858585]">CLAIM RANK:</span>
                 <select
                   value={activeRank}
                   onChange={(e) => setActiveRank(e.target.value as (typeof RANKS)[number])}
@@ -352,7 +482,7 @@ export function BluffGame({
                 disabled={selectedIds.length === 0 || selectedIds.length > 4}
                 onClick={() => {
                   const chosen = activeHand.filter((c) => selectedIds.includes(c.id));
-                  playCards(chosen, rankLocked ? lastPlay!.rank : activeRank, turn);
+                  playCards(chosen, rankLocked ? lastPlay!.rank : activeRank, turnSeat);
                 }}
                 className="px-4 py-2 text-xs font-bold border border-[#a78bfa] text-[#a78bfa] disabled:opacity-30 cursor-pointer hover:bg-[#a78bfa]/10"
               >
@@ -360,19 +490,19 @@ export function BluffGame({
               </button>
             )}
 
-            {lastPlay && (
+            {lastPlay && lastPlay.by !== turnSeat && (
               <>
                 <button
                   type="button"
-                  onClick={() => callBluff(turn)}
+                  onClick={() => callBluff(turnSeat)}
                   className="px-4 py-2 text-xs font-bold border border-[#fbbf24] bg-[#fbbf24]/15 text-[#fbbf24] cursor-pointer hover:bg-[#fbbf24]/25"
                 >
                   [ ! CALL BLUFF ]
                 </button>
                 <button
                   type="button"
-                  onClick={() => passTurn(turn)}
-                  className="px-3.5 py-2 text-xs font-bold border border-[#2b3040] text-[#9ca3af] hover:text-[#e6e4dd] cursor-pointer"
+                  onClick={() => passTurn(turnSeat)}
+                  className="px-3.5 py-2 text-xs font-bold border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer"
                 >
                   {lastPlay.claimedWin ? "[ CONCEDE ]" : "[ PASS ]"}
                 </button>
@@ -382,14 +512,15 @@ export function BluffGame({
         )
       }
       handContent={
-        <div className="flex flex-wrap justify-center gap-1.5 sm:gap-2 max-w-3xl">
-          {activeHand.map((card) => {
+        <div className="flex flex-wrap justify-center gap-1 sm:gap-1.5 max-w-4xl">
+          {activeHand.map((card, idx) => {
             const picked = selectedIds.includes(card.id);
+            const blocked = isAiTurn || winnerSeat !== null;
             return (
               <button
                 key={card.id}
                 type="button"
-                disabled={isAiTurn || Boolean(winner)}
+                disabled={blocked}
                 onClick={() => {
                   sfx.click();
                   setSelectedIds((prev) =>
@@ -400,16 +531,23 @@ export function BluffGame({
                         : prev,
                   );
                 }}
-                className={`p-1.5 border transition-[border-color,transform] duration-150 cursor-pointer ${
-                  picked
-                    ? "-translate-y-2 border-[#a78bfa] bg-[#a78bfa]/15"
-                    : "border-[#27272a] bg-[#0b0912] hover:-translate-y-1"
+                className={`transition-transform duration-150 ${
+                  blocked
+                    ? "cursor-not-allowed opacity-45"
+                    : picked
+                      ? "-translate-y-2.5 cursor-pointer"
+                      : "hover:-translate-y-1.5 cursor-pointer active:scale-[0.97]"
                 }`}
-                style={{ color: isRedSuit(card.suit) ? "#fb7185" : "#e2e8f0" }}
               >
-                <pre className="text-[11px] leading-tight font-bold">
-                  {formatAsciiCard(card.rank, card.suit)}
-                </pre>
+                <PlayingCardView
+                  rank={card.rank}
+                  suit={card.suit}
+                  selected={picked}
+                  accentColor="#a78bfa"
+                  size="sm"
+                  animClass={pileSeq === 0 ? "animate-card-deal" : ""}
+                  animDelayMs={pileSeq === 0 ? Math.min(idx, 13) * 25 : 0}
+                />
               </button>
             );
           })}

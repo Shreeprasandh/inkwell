@@ -1,19 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GameComponentProps } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { nextCardId, refillStockFromDiscard } from "@/lib/games/cards";
 import { getMatchRng, nextCalloutId, shuffleInPlace } from "@/lib/games/rng";
 import { emitAsciiFx } from "@/lib/ascii/fx";
-import { CardTableDesk } from "@/components/CardTableDesk";
+import {
+  UNO_COLOR_STYLE,
+  UnoCardView,
+  type UnoColorKey,
+  type UnoKindKey,
+} from "@/components/AsciiCard";
+import { CardTableDesk, type TableOpponentSeat } from "@/components/CardTableDesk";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
 
-type UnoColor = "R" | "G" | "B" | "Y";
-type UnoKind = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "SKIP" | "REV" | "+2" | "WILD" | "W+4";
+type UnoColor = Exclude<UnoColorKey, "W">;
+type UnoKind = UnoKindKey;
 
 interface UnoCard {
   id: number;
@@ -21,13 +27,8 @@ interface UnoCard {
   kind: UnoKind;
 }
 
-const COLOR_META: Record<UnoColor | "W", { name: string; hex: string }> = {
-  R: { name: "RED", hex: "#f43f5e" },
-  G: { name: "GRN", hex: "#4ade80" },
-  B: { name: "BLU", hex: "#38bdf8" },
-  Y: { name: "YLW", hex: "#facc15" },
-  W: { name: "WLD", hex: "#e2e8f0" },
-};
+const SEAT_ACCENTS = ["#fb923c", "#38bdf8", "#4ade80", "#facc15"] as const;
+const BOT_NAMES = ["LUNA", "NOVA", "KAI"] as const;
 
 function buildDeck(rng = getMatchRng("uno")): UnoCard[] {
   const deck: UnoCard[] = [];
@@ -53,17 +54,52 @@ function canPlay(card: UnoCard, top: UnoCard, activeColor: UnoColor): boolean {
   return card.kind === top.kind;
 }
 
+function formatUnoLabel(card: UnoCard, chosen?: UnoColor): string {
+  const cName = UNO_COLOR_STYLE[card.color === "W" ? (chosen ?? "R") : card.color].name;
+  const kName =
+    card.kind === "SKIP"
+      ? "⊘ SKIP"
+      : card.kind === "REV"
+        ? "⇄ REV"
+        : card.kind === "WILD"
+          ? "✦ WILD"
+          : card.kind === "W+4"
+            ? "◈+4"
+            : card.kind;
+  return `${cName} ${kName}`;
+}
+
+function createDeal(seatCount: number) {
+  const rng = getMatchRng("uno");
+  const d = buildDeck(rng);
+  const hands: UnoCard[][] = Array.from({ length: seatCount }, () => d.splice(0, 7));
+  const firstIdx = d.findIndex(
+    (c) => c.color !== "W" && c.kind !== "SKIP" && c.kind !== "REV" && c.kind !== "+2",
+  );
+  const top = d.splice(firstIdx >= 0 ? firstIdx : 0, 1)[0];
+  return {
+    deck: d,
+    hands,
+    discard: [top],
+    top,
+    color: (top.color === "W" ? "R" : top.color) as UnoColor,
+  };
+}
+
 interface UnoRedactedForGuest {
   myHand: UnoCard[];
   oppCount: number;
   deckCount: number;
   topCard: UnoCard;
+  recentDiscards: UnoCard[];
   activeColor: UnoColor;
   turn: 1 | 2;
   winner: 1 | 2 | null;
   reversed: boolean;
   playSeq: number;
+  lastPlayBy: number;
   oppAction: string;
+  actionLog: string[];
   callout: { id: number; text: string; color: string } | null;
 }
 
@@ -78,70 +114,121 @@ export function UnoGame({
   onCommentary,
   onMatchEnd,
 }: GameComponentProps) {
-  const [init] = useState(() => {
-    const rng = getMatchRng("uno");
-    const d = buildDeck(rng);
-    const p1 = d.splice(0, 7);
-    const p2 = d.splice(0, 7);
-    const firstIdx = d.findIndex((c) => c.color !== "W" && c.kind !== "SKIP" && c.kind !== "REV" && c.kind !== "+2");
-    const top = d.splice(firstIdx >= 0 ? firstIdx : 0, 1)[0];
-    return {
-      deck: d,
-      p1,
-      p2,
-      discard: [top],
-      top,
-      color: (top.color === "W" ? "R" : top.color) as UnoColor,
-    };
-  });
+  const defaultSeats = remote ? 2 : config.opponent === "friend" ? 2 : 4;
+  const [seatCount, setSeatCount] = useState<2 | 3 | 4>(defaultSeats);
+  const [init] = useState(() => createDeal(defaultSeats));
 
   const [deck, setDeck] = useState<UnoCard[]>(init.deck);
   const [discardPile, setDiscardPile] = useState<UnoCard[]>(init.discard);
-  const [p1Hand, setP1Hand] = useState<UnoCard[]>(init.p1);
-  const [p2Hand, setP2Hand] = useState<UnoCard[]>(init.p2);
+  const [hands, setHands] = useState<UnoCard[][]>(init.hands);
   const [topCard, setTopCard] = useState<UnoCard>(init.top);
   const [activeColor, setActiveColor] = useState<UnoColor>(init.color);
-  const [turn, setTurn] = useState<1 | 2>(1);
+  const [turnSeat, setTurnSeat] = useState(0); // 0..seatCount-1
+  const [direction, setDirection] = useState<1 | -1>(1);
   const [curtainOpen, setCurtainOpen] = useState(config.opponent !== "friend");
   const [pendingWild, setPendingWild] = useState<UnoCard | null>(null);
   const [unoCalled, setUnoCalled] = useState(false);
-  const [winner, setWinner] = useState<1 | 2 | null>(null);
-  const [reversed, setReversed] = useState(false);
+  const [winnerSeat, setWinnerSeat] = useState<number | null>(null);
   const [playSeq, setPlaySeq] = useState(0);
+  const [lastPlayBy, setLastPlayBy] = useState<number>(0);
+  const [lastDrawnId, setLastDrawnId] = useState<number | null>(null);
+  const [skippedSeat, setSkippedSeat] = useState<number | null>(null);
+  const [seatActions, setSeatActions] = useState<Record<number, string>>({});
+  const [actionLog, setActionLog] = useState<string[]>([]);
   const [oppAction, setOppAction] = useState<string>("");
   const [callout, setCallout] = useState<{ id: number; text: string; color: string } | null>(null);
+  const [beatBusy, setBeatBusy] = useState(false);
+
+  // Remote Guest projection state (strictly 2P)
   const [guestOppCount, setGuestOppCount] = useState(7);
   const [guestDeckCount, setGuestDeckCount] = useState(init.deck.length);
+  const [guestRecentDiscards, setGuestRecentDiscards] = useState<UnoCard[]>([]);
 
-  const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !winner;
-  const localSeat = remote?.localSeat ?? 1;
-  const canLocalAct = !isAiTurn && !winner && (!remote || (remote.status === "connected" && turn === localSeat));
+  const beatTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const remoteEndFiredRef = useRef(false);
   const pushRef = useRef<(s?: UnoRedactedForGuest) => void>(() => {});
 
   useEffect(() => {
-    if (winner === 1) {
-      onStatusChange(remote ? `${remote.role === "host" ? "YOU" : remote.peerName} WIN UNO!` : "PLAYER 1 WINS UNO!");
-    } else if (winner === 2) {
-      onStatusChange(
-        remote
-          ? `${remote.role === "guest" ? "YOU" : remote.peerName} WIN UNO!`
-          : config.opponent === "friend"
-            ? "PLAYER 2 WINS UNO!"
-            : "LUNA WINS UNO!",
-      );
+    return () => {
+      if (beatTimerRef.current) clearTimeout(beatTimerRef.current);
+    };
+  }, []);
+
+  const effectiveSeats: 2 | 3 | 4 = remote ? 2 : seatCount;
+
+  const getSeatName = useCallback(
+    (seatIdx: number): string => {
+      if (remote) {
+        if (seatIdx === 0) return remote.role === "host" ? "YOU (P1)" : remote.peerName;
+        return remote.role === "guest" ? "YOU (P2)" : remote.peerName;
+      }
+      if (config.opponent === "friend") return `P${seatIdx + 1}`;
+      if (seatIdx === 0) return "YOU (P1)";
+      return BOT_NAMES[(seatIdx - 1) % BOT_NAMES.length];
+    },
+    [remote, config.opponent],
+  );
+
+  const localSeatIdx = remote ? (remote.localSeat ?? 1) - 1 : 0;
+  const isAiTurn =
+    !remote &&
+    (config.opponent === "luna" || config.opponent === "ollama") &&
+    turnSeat > 0 &&
+    winnerSeat === null;
+  const canLocalAct =
+    !isAiTurn &&
+    winnerSeat === null &&
+    (!remote || (remote.status === "connected" && turnSeat === localSeatIdx));
+
+  const appendLog = useCallback((entry: string, existing?: string[]) => {
+    const base = existing ?? [];
+    return [entry, ...base].slice(0, 4);
+  }, []);
+
+  const scheduleChoreographyPause = useCallback((ms: number) => {
+    setBeatBusy(true);
+    if (beatTimerRef.current) clearTimeout(beatTimerRef.current);
+    beatTimerRef.current = setTimeout(() => {
+      setBeatBusy(false);
+    }, ms);
+  }, []);
+
+  useEffect(() => {
+    if (winnerSeat !== null) {
+      onStatusChange(`${getSeatName(winnerSeat)} WINS UNO!`);
     } else {
+      const colorName = UNO_COLOR_STYLE[activeColor].name;
       onStatusChange(
-        remote
-          ? `${turn === localSeat ? "YOUR TURN" : `WAITING FOR ${remote.peerName}`} · ACTIVE COLOR: ${COLOR_META[activeColor].name}`
-          : turn === 1
-            ? `P1 TURN · ACTIVE COLOR: ${COLOR_META[activeColor].name}`
-            : config.opponent === "friend"
-              ? `P2 TURN · ACTIVE COLOR: ${COLOR_META[activeColor].name}`
-              : `LUNA CONSIDERING (${COLOR_META[activeColor].name})...`,
+        `${getSeatName(turnSeat)} TURN · ACTIVE COLOR: ${colorName}${isAiTurn && beatBusy ? " · PAUSING..." : ""}`,
       );
     }
-  }, [winner, turn, activeColor, config.opponent, remote, localSeat, onStatusChange]);
+  }, [winnerSeat, turnSeat, activeColor, beatBusy, isAiTurn, getSeatName, onStatusChange]);
+
+  const changeSeatCount = useCallback(
+    (nextCount: 2 | 3 | 4) => {
+      if (remote || playSeq > 0) return;
+      if (beatTimerRef.current) clearTimeout(beatTimerRef.current);
+      const fresh = createDeal(nextCount);
+      setSeatCount(nextCount);
+      setDeck(fresh.deck);
+      setDiscardPile(fresh.discard);
+      setHands(fresh.hands);
+      setTopCard(fresh.top);
+      setActiveColor(fresh.color);
+      setTurnSeat(0);
+      setDirection(1);
+      setWinnerSeat(null);
+      setPendingWild(null);
+      setUnoCalled(false);
+      setSkippedSeat(null);
+      setBeatBusy(false);
+      setSeatActions({});
+      setActionLog([]);
+      setCallout(null);
+      sfx.click();
+    },
+    [remote, playSeq],
+  );
 
   const drawFromDeck = useCallback(
     (
@@ -167,29 +254,29 @@ export function UnoGame({
 
   const playHostCard = useCallback(
     (card: UnoCard, chosenWildColor?: UnoColor, remoteUnoCalled?: boolean) => {
-      if (winner || !canPlay(card, topCard, activeColor)) return;
+      if (winnerSeat !== null || !canPlay(card, topCard, activeColor)) return;
 
-      const curHand = turn === 1 ? p1Hand : p2Hand;
-      const oppHand = turn === 1 ? p2Hand : p1Hand;
-
+      const curSeat = turnSeat;
+      const curHand = hands[curSeat] ?? [];
       let nextCur = curHand.filter((c) => c.id !== card.id);
       let nextDeck = [...deck];
       let nextDiscard = [...discardPile, card];
-      let nextOpp = [...oppHand];
+      const nextHands = hands.map((h, i) => (i === curSeat ? nextCur : [...h]));
 
-      const actor = turn === 1 ? "P1" : remote ? remote.peerName : config.opponent === "friend" ? "P2" : "LUNA";
+      const actor = getSeatName(curSeat);
       let forgotUno = false;
-      const unoWasCalled = remote && turn === 2 ? Boolean(remoteUnoCalled) : unoCalled;
+      const unoWasCalled = remote && curSeat === 1 ? Boolean(remoteUnoCalled) : unoCalled;
 
       if (curHand.length === 2) {
-        const isHuman = turn === 1 || config.opponent === "friend" || Boolean(remote);
+        const isHuman = curSeat === 0 || config.opponent === "friend" || Boolean(remote);
         const aiForgetChance =
-          config.difficulty === "casual" ? 0.35 : config.difficulty === "tactical" ? 0.14 : 0.05;
+          config.difficulty === "casual" ? 0.32 : config.difficulty === "tactical" ? 0.14 : 0.05;
         const missedUno = isHuman ? !unoWasCalled : getMatchRng("uno")() < aiForgetChance;
         if (missedUno) {
           forgotUno = true;
           const pen = drawFromDeck(2, nextDeck, nextDiscard);
           nextCur = [...nextCur, ...pen.drawn];
+          nextHands[curSeat] = nextCur;
           nextDeck = pen.rest;
           nextDiscard = pen.nextDiscard;
           onCommentary(`${actor} forgot to call UNO! +2 penalty cards.`);
@@ -197,87 +284,118 @@ export function UnoGame({
       }
       setUnoCalled(false);
 
-      const nextColor: UnoColor = card.color === "W" ? chosenWildColor ?? "R" : card.color;
-      setTopCard(card);
-      setActiveColor(nextColor);
-      setPendingWild(null);
+      const nextColor: UnoColor = card.color === "W" ? (chosenWildColor ?? "R") : card.color;
       const nextSeq = playSeq + 1;
-      setPlaySeq(nextSeq);
+      const label = formatUnoLabel(card, nextColor);
 
-      let keepTurn = false;
-      let nextReversed = reversed;
+      let nextDir = direction;
+      if (card.kind === "REV") {
+        nextDir = (direction === 1 ? -1 : 1) as 1 | -1;
+        setDirection(nextDir);
+      }
+
+      const stepIndex = (from: number, steps: number, dir: 1 | -1) =>
+        (from + steps * dir + effectiveSeats * 4) % effectiveSeats;
+
+      let nextSeatIdx = stepIndex(curSeat, 1, nextDir);
+      let nextSkipped: number | null = null;
       let nextCallout: { id: number; text: string; color: string } | null = null;
-      if (card.kind === "+2") {
-        const d2 = drawFromDeck(2, nextDeck, nextDiscard);
-        nextOpp = [...nextOpp, ...d2.drawn];
-        nextDeck = d2.rest;
-        nextDiscard = d2.nextDiscard;
-        keepTurn = true;
+      let logEntry = `${actor} PLAYED ${label}`;
+
+      if (card.kind === "+2" || card.kind === "W+4") {
+        const penalty = card.kind === "W+4" ? 4 : 2;
+        const victim = stepIndex(curSeat, 1, nextDir);
+        const penDraw = drawFromDeck(penalty, nextDeck, nextDiscard);
+        nextHands[victim] = [...nextHands[victim], ...penDraw.drawn];
+        nextDeck = penDraw.rest;
+        nextDiscard = penDraw.nextDiscard;
+        nextSkipped = victim;
+        nextSeatIdx = stepIndex(curSeat, 2, nextDir);
         sfx.explosion();
-        emitAsciiFx("capture");
-        nextCallout = { id: nextCalloutId(), text: `${actor} HIT +2 DRAW!`, color: "#facc15" };
-      } else if (card.kind === "W+4") {
-        const d4 = drawFromDeck(4, nextDeck, nextDiscard);
-        nextOpp = [...nextOpp, ...d4.drawn];
-        nextDeck = d4.rest;
-        nextDiscard = d4.nextDiscard;
-        keepTurn = true;
-        sfx.explosion();
-        emitAsciiFx("explosion");
-        nextCallout = { id: nextCalloutId(), text: `${actor} DROPPED WILD +4!`, color: "#f43f5e" };
-      } else if (card.kind === "SKIP" || card.kind === "REV") {
-        keepTurn = true;
-        if (card.kind === "REV") {
-          nextReversed = !reversed;
-          setReversed(nextReversed);
-        }
-        sfx.capture();
+        emitAsciiFx("capture", { label: `+${penalty}!` });
+        logEntry = `${actor} PLAYED ${label} → ${getSeatName(victim)} +${penalty} & SKIPPED`;
         nextCallout = {
           id: nextCalloutId(),
-          text: card.kind === "REV" ? `${actor} REVERSED TURN!` : `${actor} SKIPPED OPPONENT!`,
-          color: COLOR_META[nextColor].hex,
+          text: `${actor} DROPPED ${card.kind} · ${getSeatName(victim)} +${penalty} CARDS & SKIPPED!`,
+          color: card.kind === "W+4" ? "#f43f5e" : "#facc15",
+        };
+      } else if (card.kind === "SKIP" || (card.kind === "REV" && effectiveSeats === 2)) {
+        const victim = stepIndex(curSeat, 1, nextDir);
+        nextSkipped = victim;
+        nextSeatIdx = stepIndex(curSeat, 2, nextDir);
+        sfx.capture();
+        logEntry =
+          card.kind === "REV"
+            ? `${actor} PLAYED ⇄ REV → ${getSeatName(victim)} SKIPPED`
+            : `${actor} PLAYED ⊘ SKIP → ${getSeatName(victim)} SKIPPED`;
+        nextCallout = {
+          id: nextCalloutId(),
+          text: `${getSeatName(victim)} TURN SKIPPED!`,
+          color: UNO_COLOR_STYLE[nextColor].hex,
+        };
+      } else if (card.kind === "REV") {
+        sfx.capture();
+        logEntry = `${actor} REVERSED RING (${nextDir === 1 ? "↻ CW" : "↺ CCW"})`;
+        nextCallout = {
+          id: nextCalloutId(),
+          text: `${actor} FLIPPED DIRECTION → ${nextDir === 1 ? "CLOCKWISE ↻" : "COUNTER-CW ↺"}`,
+          color: UNO_COLOR_STYLE[nextColor].hex,
         };
       } else {
         sfx.cardSlap();
         if (forgotUno) {
-          nextCallout = { id: nextCalloutId(), text: `${actor} FORGOT UNO! +2 CARDS`, color: "#f43f5e" };
+          logEntry = `${actor} PLAYED ${label} (FORGOT UNO! +2)`;
+          nextCallout = {
+            id: nextCalloutId(),
+            text: `${actor} FORGOT UNO! +2 PENALTY`,
+            color: "#f43f5e",
+          };
         } else if (nextCur.length === 1) {
+          logEntry = `${actor} CALLED UNO! (1 LEFT)`;
           nextCallout = { id: nextCalloutId(), text: `${actor} CALLED UNO!`, color: "#facc15" };
         }
       }
-      setCallout(nextCallout);
 
-      let nextOppAction = oppAction;
-      if (turn === 2) {
-        nextOppAction = `${remote ? remote.peerName : config.opponent === "friend" ? "P2" : "LUNA"} PLAYED ${card.kind} ${COLOR_META[nextColor].name}`;
-        setOppAction(nextOppAction);
-      } else if (remote) {
-        nextOppAction = `HOST PLAYED ${card.kind} ${COLOR_META[nextColor].name}`;
-      }
-
-      const nextP1 = turn === 1 ? nextCur : nextOpp;
-      const nextP2 = turn === 1 ? nextOpp : nextCur;
-      setP1Hand(nextP1);
-      setP2Hand(nextP2);
+      const nextLog = appendLog(logEntry, actionLog);
+      const actionTag = `PLAYED ${label}`;
+      setHands(nextHands);
       setDeck(nextDeck);
       setDiscardPile(nextDiscard);
+      setTopCard(card);
+      setActiveColor(nextColor);
+      setPendingWild(null);
+      setPlaySeq(nextSeq);
+      setLastPlayBy(curSeat);
+      setLastDrawnId(null);
+      setSkippedSeat(nextSkipped);
+      setCallout(nextCallout);
+      setActionLog(nextLog);
+      setSeatActions((prev) => ({ ...prev, [curSeat]: actionTag }));
+      if (curSeat === 1 || remote) setOppAction(`${actor} ${actionTag}`);
+
+      const p1Arr = nextHands[0] ?? [];
+      const p2Arr = nextHands[1] ?? [];
+      const recent3 = nextDiscard.slice(Math.max(0, nextDiscard.length - 4), Math.max(0, nextDiscard.length - 1));
 
       if (nextCur.length === 0) {
-        setWinner(turn);
+        setWinnerSeat(curSeat);
         pushRef.current({
-          myHand: nextP2,
-          oppCount: nextP1.length,
+          myHand: p2Arr,
+          oppCount: p1Arr.length,
           deckCount: nextDeck.length,
           topCard: card,
+          recentDiscards: recent3,
           activeColor: nextColor,
-          turn,
-          winner: turn,
-          reversed: nextReversed,
+          turn: (curSeat + 1) as 1 | 2,
+          winner: (curSeat + 1) as 1 | 2,
+          reversed: nextDir === -1,
           playSeq: nextSeq,
-          oppAction: nextOppAction,
+          lastPlayBy: curSeat,
+          oppAction: `${actor} ${actionTag}`,
+          actionLog: nextLog,
           callout: nextCallout,
         });
-        const localWon = remote ? turn === localSeat : turn === 1 || config.opponent === "friend";
+        const localWon = remote ? curSeat === localSeatIdx : curSeat === 0 || config.opponent === "friend";
         if (localWon) {
           emitAsciiFx("win");
           sfx.win();
@@ -288,123 +406,179 @@ export function UnoGame({
         return;
       }
 
-      const nextTurn: 1 | 2 = keepTurn ? turn : turn === 1 ? 2 : 1;
-      if (!keepTurn) {
-        setTurn(nextTurn);
-        if (config.opponent === "friend" && !remote) setCurtainOpen(false);
+      setTurnSeat(nextSeatIdx);
+      if (config.opponent === "friend" && !remote && nextSeatIdx !== curSeat) {
+        setCurtainOpen(false);
+      }
+
+      // Pause briefly after AI actions / chained skips so player clearly reads what happened
+      if (!remote && config.opponent !== "friend" && (curSeat > 0 || nextSeatIdx > 0)) {
+        const beatMs = card.kind === "W+4" || card.kind === "+2" ? 1250 : card.kind === "SKIP" || card.kind === "REV" ? 1050 : 720;
+        scheduleChoreographyPause(beatMs);
       }
 
       pushRef.current({
-        myHand: nextP2,
-        oppCount: nextP1.length,
+        myHand: p2Arr,
+        oppCount: p1Arr.length,
         deckCount: nextDeck.length,
         topCard: card,
+        recentDiscards: recent3,
         activeColor: nextColor,
-        turn: nextTurn,
+        turn: (nextSeatIdx + 1) as 1 | 2,
         winner: null,
-        reversed: nextReversed,
+        reversed: nextDir === -1,
         playSeq: nextSeq,
-        oppAction: nextOppAction,
+        lastPlayBy: curSeat,
+        oppAction: `${actor} ${actionTag}`,
+        actionLog: nextLog,
         callout: nextCallout,
       });
     },
     [
-      winner,
+      winnerSeat,
       topCard,
       activeColor,
-      turn,
-      p1Hand,
-      p2Hand,
+      turnSeat,
+      hands,
       deck,
       discardPile,
+      getSeatName,
+      remote,
       unoCalled,
-      playSeq,
-      reversed,
-      oppAction,
-      drawFromDeck,
       config.opponent,
       config.difficulty,
-      remote,
-      localSeat,
+      playSeq,
+      direction,
+      effectiveSeats,
+      actionLog,
+      appendLog,
+      drawFromDeck,
       onCommentary,
+      localSeatIdx,
       onMatchEnd,
+      scheduleChoreographyPause,
     ],
   );
 
   const handleHostDraw = useCallback(() => {
-    if (winner) return;
+    if (winnerSeat !== null) return;
+    const curSeat = turnSeat;
+    const actor = getSeatName(curSeat);
     const { drawn, rest, nextDiscard } = drawFromDeck(1, deck, discardPile);
+    const drawnCard = drawn[0];
+    const nextHands = hands.map((h, i) => (i === curSeat ? [...h, ...drawn] : h));
+    const nextSeatIdx = (curSeat + direction + effectiveSeats * 4) % effectiveSeats;
+
     setDeck(rest);
     setDiscardPile(nextDiscard);
-    const nextP1 = turn === 1 ? [...p1Hand, ...drawn] : p1Hand;
-    const nextP2 = turn === 2 ? [...p2Hand, ...drawn] : p2Hand;
-    setP1Hand(nextP1);
-    setP2Hand(nextP2);
+    setHands(nextHands);
     setPendingWild(null);
     setUnoCalled(false);
-    setCallout(null);
+    setSkippedSeat(null);
+    setLastDrawnId(drawnCard?.id ?? null);
     sfx.cardFlip();
-    const nextAction =
-      turn === 2
-        ? `${remote ? remote.peerName : config.opponent === "friend" ? "P2" : "LUNA"} DREW FROM DECK`
-        : remote
-          ? "HOST DREW FROM DECK"
-          : oppAction;
-    if (turn === 2 || remote) setOppAction(nextAction);
-    const nextTurn: 1 | 2 = turn === 1 ? 2 : 1;
-    setTurn(nextTurn);
-    if (config.opponent === "friend" && !remote) setCurtainOpen(false);
 
+    const drawCallout = {
+      id: nextCalloutId(),
+      text: `${actor} DREW 1 CARD`,
+      color: SEAT_ACCENTS[curSeat % 4],
+    };
+    setCallout(drawCallout);
+    const nextLog = appendLog(`${actor} DREW 1 CARD FROM DECK`, actionLog);
+    setActionLog(nextLog);
+    setSeatActions((prev) => ({ ...prev, [curSeat]: "DREW 1 CARD" }));
+    if (curSeat === 1 || remote) setOppAction(`${actor} DREW FROM DECK`);
+
+    setTurnSeat(nextSeatIdx);
+    if (config.opponent === "friend" && !remote && nextSeatIdx !== curSeat) {
+      setCurtainOpen(false);
+    }
+
+    if (!remote && config.opponent !== "friend" && curSeat > 0) {
+      scheduleChoreographyPause(720);
+    }
+
+    const p1Arr = nextHands[0] ?? [];
+    const p2Arr = nextHands[1] ?? [];
+    const recent3 = nextDiscard.slice(Math.max(0, nextDiscard.length - 4), Math.max(0, nextDiscard.length - 1));
     pushRef.current({
-      myHand: nextP2,
-      oppCount: nextP1.length,
+      myHand: p2Arr,
+      oppCount: p1Arr.length,
       deckCount: rest.length,
       topCard,
+      recentDiscards: recent3,
       activeColor,
-      turn: nextTurn,
+      turn: (nextSeatIdx + 1) as 1 | 2,
       winner: null,
-      reversed,
+      reversed: direction === -1,
       playSeq,
-      oppAction: nextAction,
-      callout: null,
+      lastPlayBy,
+      oppAction: `${actor} DREW FROM DECK`,
+      actionLog: nextLog,
+      callout: drawCallout,
     });
-  }, [winner, deck, discardPile, turn, p1Hand, p2Hand, topCard, activeColor, reversed, playSeq, oppAction, drawFromDeck, config.opponent, remote]);
+  }, [
+    winnerSeat,
+    turnSeat,
+    getSeatName,
+    drawFromDeck,
+    deck,
+    discardPile,
+    hands,
+    direction,
+    effectiveSeats,
+    appendLog,
+    actionLog,
+    remote,
+    config.opponent,
+    scheduleChoreographyPause,
+    topCard,
+    activeColor,
+    playSeq,
+    lastPlayBy,
+  ]);
 
   const { sendIntent, pushState } = useRemoteGameSync<UnoRedactedForGuest, UnoIntent>({
     gameId: "uno",
     remote,
     getSnapshot: () => ({
-      myHand: p2Hand,
-      oppCount: p1Hand.length,
+      myHand: hands[1] ?? [],
+      oppCount: (hands[0] ?? []).length,
       deckCount: deck.length,
       topCard,
+      recentDiscards: discardPile.slice(Math.max(0, discardPile.length - 4), Math.max(0, discardPile.length - 1)),
       activeColor,
-      turn,
-      winner,
-      reversed,
+      turn: (turnSeat + 1) as 1 | 2,
+      winner: winnerSeat === null ? null : ((winnerSeat + 1) as 1 | 2),
+      reversed: direction === -1,
       playSeq,
+      lastPlayBy,
       oppAction,
+      actionLog,
       callout,
     }),
     applySnapshot: (snap) => {
-      // Guest overwrites ONLY its own seat hand; P1's cards and deck array never touch Guest memory!
-      setP2Hand(snap.myHand);
+      // Guest receives ONLY its own hand (`hands[1]`), never Host's hand or hidden stock order
+      setHands([[], snap.myHand]);
       setGuestOppCount(snap.oppCount);
       setGuestDeckCount(snap.deckCount);
       setTopCard(snap.topCard);
+      setGuestRecentDiscards(snap.recentDiscards);
       setActiveColor(snap.activeColor);
-      setTurn(snap.turn);
-      setWinner(snap.winner);
-      setReversed(snap.reversed);
+      setTurnSeat(snap.turn - 1);
+      setWinnerSeat(snap.winner === null ? null : snap.winner - 1);
+      setDirection(snap.reversed ? -1 : 1);
       setPlaySeq(snap.playSeq);
+      setLastPlayBy(snap.lastPlayBy);
       setOppAction(snap.oppAction);
+      setActionLog(snap.actionLog);
       setCallout(snap.callout);
       setPendingWild(null);
       setUnoCalled(false);
       sfx.cardFlip();
       if (snap.winner && !remoteEndFiredRef.current) {
         remoteEndFiredRef.current = true;
-        const won = snap.winner === localSeat;
+        const won = snap.winner - 1 === localSeatIdx;
         if (won) {
           emitAsciiFx("win");
           sfx.win();
@@ -415,11 +589,11 @@ export function UnoGame({
       }
     },
     onGuestIntent: (act) => {
-      if (turn !== 2 || winner) return;
+      if (turnSeat !== 1 || winnerSeat !== null) return;
       if (act.type === "DRAW") {
         handleHostDraw();
       } else if (act.type === "PLAY") {
-        const card = p2Hand.find((c) => c.id === act.cardId);
+        const card = (hands[1] ?? []).find((c) => c.id === act.cardId);
         if (card) playHostCard(card, act.wildColor, act.unoCalled);
       }
     },
@@ -454,9 +628,10 @@ export function UnoGame({
   }, [canLocalAct, remote, sendIntent, handleHostDraw]);
 
   useEffect(() => {
-    if (!isAiTurn) return;
+    if (!isAiTurn || beatBusy) return;
+    const aiHand = hands[turnSeat] ?? [];
     const t = setTimeout(() => {
-      const playable = p2Hand.filter((c) => canPlay(c, topCard, activeColor));
+      const playable = aiHand.filter((c) => canPlay(c, topCard, activeColor));
       if (playable.length === 0) {
         handleHostDraw();
         getOpponentComment(config, "UNO", "Drawing a card.", "setback").then(onCommentary);
@@ -465,12 +640,12 @@ export function UnoGame({
       const sorted = [...playable].sort((a, b) => {
         if (config.difficulty === "casual") return getMatchRng("uno")() - 0.5;
         const score = (c: UnoCard) =>
-          c.kind === "W+4" ? 5 : c.kind === "+2" ? 4 : c.kind === "SKIP" ? 3 : c.color === "W" ? 1 : 2;
+          c.kind === "W+4" ? 5 : c.kind === "+2" ? 4 : c.kind === "SKIP" || c.kind === "REV" ? 3 : c.color === "W" ? 1 : 2;
         return score(b) - score(a);
       });
       const pick = sorted[0];
       const counts: Record<UnoColor, number> = { R: 0, G: 0, B: 0, Y: 0 };
-      p2Hand.forEach((c) => {
+      aiHand.forEach((c) => {
         if (c.color !== "W") counts[c.color]++;
       });
       const bestColor = (Object.keys(counts) as UnoColor[]).sort((a, b) => counts[b] - counts[a])[0];
@@ -478,83 +653,148 @@ export function UnoGame({
       getOpponentComment(
         config,
         "UNO",
-        `Played ${pick.kind} (${COLOR_META[pick.color === "W" ? bestColor : pick.color].name}).`,
+        `Played ${pick.kind} (${UNO_COLOR_STYLE[pick.color === "W" ? bestColor : pick.color].name}).`,
         pick.kind === "W+4" || pick.kind === "+2" ? "big_play" : "move",
       ).then(onCommentary);
     }, humanThinkMs(config.difficulty, "normal"));
     return () => clearTimeout(t);
-  }, [isAiTurn, p2Hand, topCard, activeColor, config, playHostCard, handleHostDraw, onCommentary]);
+  }, [isAiTurn, beatBusy, hands, turnSeat, topCard, activeColor, config, playHostCard, handleHostDraw, onCommentary]);
 
-  if (config.opponent === "friend" && !remote && !curtainOpen && !winner) {
+  const opponentsList: TableOpponentSeat[] | undefined = useMemo(() => {
+    if (remote || effectiveSeats <= 2) return undefined;
+    const viewedFromSeat = config.opponent === "friend" ? turnSeat : 0;
+    const list: TableOpponentSeat[] = [];
+    for (let offset = 1; offset < effectiveSeats; offset++) {
+      const idx = (viewedFromSeat + offset) % effectiveSeats;
+      list.push({
+        id: `seat-${idx}`,
+        label: getSeatName(idx),
+        count: (hands[idx] ?? []).length,
+        isTurn: turnSeat === idx && winnerSeat === null,
+        action: seatActions[idx],
+        uno: (hands[idx] ?? []).length === 1,
+        skipped: skippedSeat === idx,
+        accentColor: SEAT_ACCENTS[idx % 4],
+      });
+    }
+    return list;
+  }, [remote, effectiveSeats, config.opponent, turnSeat, winnerSeat, hands, seatActions, skippedSeat, getSeatName]);
+
+  if (config.opponent === "friend" && !remote && !curtainOpen && winnerSeat === null) {
     return (
       <PrivacyCurtain
-        nextPlayerLabel={`PLAYER ${turn}`}
+        nextPlayerLabel={`PLAYER ${turnSeat + 1}`}
         accentColor="#f43f5e"
         onReveal={() => setCurtainOpen(true)}
       />
     );
   }
 
-  const isGuestView = Boolean(remote && remote.role === "guest");
-  const isP2View = isGuestView || (config.opponent === "friend" && !remote && turn === 2);
-  const activeHand = isP2View ? p2Hand : p1Hand;
-  const oppCount = isGuestView ? guestOppCount : isP2View ? p1Hand.length : p2Hand.length;
+  const isGuestView = remote?.role === "guest";
+  const viewedSeat = remote ? localSeatIdx : config.opponent === "friend" ? turnSeat : 0;
+  const activeHand = hands[viewedSeat] ?? [];
+  const oppSeat2P = viewedSeat === 0 ? 1 : 0;
+  const oppCount2P = isGuestView ? guestOppCount : (hands[oppSeat2P] ?? []).length;
   const visibleDeckCount = isGuestView ? guestDeckCount : deck.length;
-  const oppSeatLabel = remote
-    ? `${remote.peerName}`
-    : config.opponent === "friend"
-      ? isP2View
-        ? "PLAYER 1"
-        : "PLAYER 2"
-      : "LUNA SEAT";
+  const recentDiscards = isGuestView
+    ? guestRecentDiscards
+    : discardPile.slice(Math.max(0, discardPile.length - 4), Math.max(0, discardPile.length - 1));
+
+  const cardAnim =
+    playSeq === 0
+      ? ""
+      : lastPlayBy === viewedSeat
+        ? "animate-card-play-up"
+        : "animate-card-play-down";
 
   return (
     <CardTableDesk
-      accentColor={COLOR_META[activeColor].hex}
-      opponentLabel={oppSeatLabel}
-      opponentCount={oppCount}
-      opponentTurn={turn !== localSeat && !winner}
+      accentColor={UNO_COLOR_STYLE[activeColor].hex}
+      cardBackVariant="uno"
+      directionBadge={effectiveSeats >= 3 ? (direction === 1 ? "CW" : "CCW") : undefined}
+      actionLog={actionLog}
+      opponents={opponentsList}
+      opponentLabel={getSeatName(oppSeat2P)}
+      opponentCount={oppCount2P}
+      opponentTurn={turnSeat === oppSeat2P && winnerSeat === null}
       opponentAction={oppAction}
-      opponentUno={oppCount === 1}
-      playerLabel={remote ? `YOUR HAND (P${localSeat})` : isP2View ? "PLAYER 2 HAND" : "YOUR HAND (P1)"}
+      opponentUno={oppCount2P === 1}
+      opponentSkipped={skippedSeat === oppSeat2P}
+      playerLabel={remote ? `YOUR HAND (P${localSeatIdx + 1})` : config.opponent === "friend" ? `PLAYER ${viewedSeat + 1} HAND` : "YOUR HAND (P1)"}
       playerCount={activeHand.length}
-      playerTurn={turn === localSeat && !winner}
-      tableTag={`${reversed ? "↺ REVERSED" : "↻ CLOCKWISE"} · ${visibleDeckCount} IN DECK`}
+      playerTurn={turnSeat === viewedSeat && winnerSeat === null}
+      playerSkipped={skippedSeat === viewedSeat}
+      tableTag={`${effectiveSeats}P UNO · ${visibleDeckCount} IN DECK`}
       callout={callout}
       centerContent={
-        <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-8 py-2">
-          <button
-            type="button"
-            disabled={!canLocalAct}
-            onClick={handleDraw}
-            className="border border-[#3f3f46] bg-[#14141a] px-4 py-3 text-xs font-bold text-[#cbd5e1] hover:border-[#facc15] hover:-translate-y-0.5 transition-[border-color,transform] duration-150 cursor-pointer disabled:opacity-40"
-          >
-            <pre className="leading-tight">{"┌─────┐\n│ UNO │\n│+DRAW│\n└─────┘"}</pre>
-            <div className="text-[9px] text-[#8e95aa] mt-1 tabular-nums">{visibleDeckCount} LEFT</div>
-          </button>
-
-          <div className="text-center">
-            <div className="text-[10px] mb-1.5 font-bold tracking-widest" style={{ color: COLOR_META[activeColor].hex }}>
-              ACTIVE: {COLOR_META[activeColor].name}
+        <div className="flex flex-col items-center gap-3 py-1 w-full">
+          {!remote && playSeq === 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px]">
+              <span className="text-[#858585] tracking-wider mr-1">PLAYERS:</span>
+              {([2, 3, 4] as const).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => changeSeatCount(n)}
+                  className={`px-2 py-0.5 border cursor-pointer ${
+                    seatCount === n
+                      ? "border-[#facc15] text-[#facc15] font-bold bg-[#facc15]/10"
+                      : "border-[#2e2e2e] text-[#858585] hover:text-[#ededed]"
+                  }`}
+                >
+                  {config.opponent === "friend" ? `${n}P` : `${n}P (${n - 1} ${n - 1 === 1 ? "BOT" : "BOTS"})`}
+                </button>
+              ))}
             </div>
-            <pre
-              key={playSeq}
-              className="text-xs leading-tight font-bold px-3 py-2 border-2 animate-card-slam bg-[#09070b]"
-              style={{
-                borderColor: COLOR_META[activeColor].hex,
-                color: COLOR_META[topCard.color].hex,
-              }}
+          )}
+
+          <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-8">
+            <button
+              type="button"
+              disabled={!canLocalAct}
+              onClick={handleDraw}
+              className="flex flex-col items-center gap-1 hover:-translate-y-1 transition-transform duration-150 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.97]"
             >
-              {`┌─────┐\n│ ${topCard.kind.padEnd(4, " ")}│\n│ ${COLOR_META[topCard.color].name} │\n└─────┘`}
-            </pre>
+              <UnoCardView color="W" kind="0" faceDown size="lg" />
+              <span className="text-[10px] font-bold text-[#a3a3a3] tabular-nums">
+                +DRAW ({visibleDeckCount})
+              </span>
+            </button>
+
+            <div className="flex items-center gap-2">
+              {recentDiscards.length > 0 && (
+                <div className="hidden sm:flex items-center -space-x-8 opacity-45 scale-90">
+                  {recentDiscards.map((rc) => (
+                    <UnoCardView key={rc.id} color={rc.color} kind={rc.kind} size="md" />
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-col items-center gap-1">
+                <UnoCardView
+                  key={playSeq}
+                  color={topCard.color}
+                  kind={topCard.kind}
+                  resolvedColor={activeColor}
+                  size="lg"
+                  animClass={cardAnim}
+                />
+                <span
+                  className="text-[10px] font-bold tracking-widest"
+                  style={{ color: UNO_COLOR_STYLE[activeColor].hex }}
+                >
+                  ACTIVE: {UNO_COLOR_STYLE[activeColor].name}
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       }
       controls={
         <>
           {pendingWild && (
-            <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 border border-[#2b3040] bg-[#07080c] p-2.5 sm:p-3 max-w-full animate-card-draw">
-              <span className="text-xs text-[#e2e8f0] w-full sm:w-auto text-center sm:mr-2">
+            <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 border border-[#2e2e2e] bg-[#070707] p-2.5 sm:p-3 max-w-full animate-card-draw">
+              <span className="text-xs text-[#e5e5e5] w-full sm:w-auto text-center sm:mr-2">
                 CHOOSE WILD COLOR:
               </span>
               {(["R", "G", "B", "Y"] as const).map((col) => (
@@ -563,9 +803,9 @@ export function UnoGame({
                   type="button"
                   onClick={() => playCard(pendingWild, col)}
                   className="px-3 py-1.5 text-xs font-bold border cursor-pointer active:scale-[0.97] transition-transform"
-                  style={{ borderColor: COLOR_META[col].hex, color: COLOR_META[col].hex }}
+                  style={{ borderColor: UNO_COLOR_STYLE[col].hex, color: UNO_COLOR_STYLE[col].hex }}
                 >
-                  {COLOR_META[col].name}
+                  {UNO_COLOR_STYLE[col].name}
                 </button>
               ))}
             </div>
@@ -590,9 +830,10 @@ export function UnoGame({
         </>
       }
       handContent={
-        <div className="flex flex-wrap justify-center gap-1.5 sm:gap-2">
-          {activeHand.map((card) => {
+        <div className="flex flex-wrap justify-center gap-1.5 sm:gap-2 max-w-4xl">
+          {activeHand.map((card, idx) => {
             const playable = canLocalAct && canPlay(card, topCard, activeColor);
+            const isWildPicking = pendingWild?.id === card.id;
             return (
               <button
                 key={card.id}
@@ -603,20 +844,29 @@ export function UnoGame({
                   if (card.color === "W") setPendingWild(card);
                   else playCard(card);
                 }}
-                className={`p-1.5 border transition-[border-color,transform] duration-150 ${
+                className={`transition-transform duration-150 ${
                   playable
-                    ? "cursor-pointer hover:-translate-y-1.5 active:scale-[0.97]"
-                    : "cursor-default opacity-40"
+                    ? isWildPicking
+                      ? "-translate-y-2.5 cursor-pointer"
+                      : "cursor-pointer hover:-translate-y-2 active:scale-[0.97]"
+                    : "cursor-not-allowed"
                 }`}
-                style={{
-                  borderColor: playable ? COLOR_META[card.color].hex : "#27272a",
-                  color: COLOR_META[card.color].hex,
-                  backgroundColor: "#0a080c",
-                }}
               >
-                <pre className="text-[11px] leading-tight font-bold">
-                  {`┌─────┐\n│ ${card.kind.padEnd(4, " ")}│\n│ ${COLOR_META[card.color].name} │\n└─────┘`}
-                </pre>
+                <UnoCardView
+                  color={card.color}
+                  kind={card.kind}
+                  selected={isWildPicking}
+                  dimmed={!playable}
+                  size="md"
+                  animClass={
+                    card.id === lastDrawnId
+                      ? "animate-card-draw-arc"
+                      : playSeq === 0
+                        ? "animate-card-deal"
+                        : ""
+                  }
+                  animDelayMs={playSeq === 0 ? idx * 45 : 0}
+                />
               </button>
             );
           })}

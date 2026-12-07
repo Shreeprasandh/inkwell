@@ -165,7 +165,7 @@ export function UltimateTTTGame({
 
   return (
     <div className="flex flex-col items-center gap-4">
-      <div className="grid grid-cols-3 gap-1 sm:gap-2.5 p-1 sm:p-2 border border-[#232734] bg-[#060b0a]">
+      <div className="grid grid-cols-3 gap-1 sm:gap-2.5 p-1 sm:p-2 border border-[#242424] bg-[#060b0a]">
         {boards.map((mini, bIdx) => {
           const mState = macro[bIdx];
           const isMacroWin = macroWinLine?.includes(bIdx) ?? false;
@@ -190,7 +190,7 @@ export function UltimateTTTGame({
                 <div
                   className="w-[76px] h-[84px] sm:w-[116px] sm:h-[116px] flex items-center justify-center text-3xl sm:text-5xl font-bold"
                   style={{
-                    color: mState === 1 ? "#34d399" : mState === 2 ? "#f472b6" : "#64748b",
+                    color: mState === 1 ? "#34d399" : mState === 2 ? "#f472b6" : "#707070",
                   }}
                 >
                   {mState === 1 ? "X" : mState === 2 ? "O" : "≡"}

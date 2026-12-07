@@ -386,9 +386,9 @@ export function ArenaDuelGame({
           </pre>
         </div>
 
-        <div className="text-[11px] text-[#9ca3af] space-y-1 border-t border-[#1f161b] pt-2">
+        <div className="text-[11px] text-[#a3a3a3] space-y-1 border-t border-[#1f161b] pt-2">
           {log.map((entry, idx) => (
-            <div key={entry.id} className={`${idx === 0 ? "text-[#f4f1ea] font-bold animate-banner-wipe" : "opacity-60"}`}>
+            <div key={entry.id} className={`${idx === 0 ? "text-[#f2f2f2] font-bold animate-banner-wipe" : "opacity-60"}`}>
               &gt; {entry.text}
             </div>
           ))}

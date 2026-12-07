@@ -18,7 +18,7 @@ import { GameShell } from "@/components/GameShell";
 
 function StageLoading() {
   return (
-    <div className="py-16 text-center text-xs text-[#8e95aa] tracking-[0.2em]">
+    <div className="py-16 text-center text-xs text-[#858585] tracking-[0.2em]">
       [ LOADING CARTRIDGE... ]
     </div>
   );

@@ -91,8 +91,8 @@ const ADJ_COLORS: Record<number, string> = {
   4: "#a78bfa",
   5: "#f97316",
   6: "#22d3ee",
-  7: "#f4f1ea",
-  8: "#94a3b8",
+  7: "#f2f2f2",
+  8: "#999999",
 };
 
 export function MinesweeperGame({
@@ -322,8 +322,8 @@ export function MinesweeperGame({
             }}
             className="px-2.5 py-1 border text-[11px] font-bold cursor-pointer disabled:opacity-45"
             style={{
-              borderColor: preset === p ? "#38bdf8" : "#252b3b",
-              color: preset === p ? "#38bdf8" : "#8e95aa",
+              borderColor: preset === p ? "#38bdf8" : "#282828",
+              color: preset === p ? "#38bdf8" : "#858585",
             }}
           >
             {p === "9x9" ? "9×9 (10 MINES)" : "12×12 (22 MINES)"}
@@ -338,7 +338,7 @@ export function MinesweeperGame({
           }}
           className="px-2.5 py-1 border text-[11px] font-bold cursor-pointer"
           style={{
-            borderColor: flagMode ? "#fb7185" : "#252b3b",
+            borderColor: flagMode ? "#fb7185" : "#282828",
             color: flagMode ? "#fb7185" : "#c5cbe0",
             backgroundColor: flagMode ? "rgba(251,113,133,0.12)" : "#07090f",
           }}
@@ -378,7 +378,7 @@ export function MinesweeperGame({
                     color: cell.revealed
                       ? cell.mine
                         ? "#fb7185"
-                        : ADJ_COLORS[cell.adj] ?? "#e2e8f0"
+                        : ADJ_COLORS[cell.adj] ?? "#e5e5e5"
                       : cell.flagged
                         ? "#fb7185"
                         : "#525d78",
@@ -398,7 +398,7 @@ export function MinesweeperGame({
         </div>
       </div>
 
-      <p className="text-[11px] text-[#8e95aa] text-center max-w-md">
+      <p className="text-[11px] text-[#858585] text-center max-w-md">
         Left click opens safe tiles · Right click (or toggle FLAG MODE) plants ⚑ · Click open numbers to chord-clear neighbors.
       </p>
     </div>

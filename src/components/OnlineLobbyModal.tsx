@@ -28,12 +28,12 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
 
   return (
     <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-2 pb-1">
-      <div className="border border-[#263147] bg-[#070a10] px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs animate-banner-wipe">
+      <div className="border border-[#2e2e2e] bg-[#0a0a0a] px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs animate-banner-wipe">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[10px] font-bold tracking-[0.16em] px-2 py-0.5 border border-[#38bdf8]/40 text-[#38bdf8]">
+          <span className="text-[10px] font-bold tracking-[0.16em] px-2 py-0.5 border border-[#2e2e2e] text-[#ededed]">
             WEBRTC P2P · 12 FLAGSHIP DUELS
           </span>
-          <span className="text-[#cbd5e1]">
+          <span className="text-[#d4d4d4]">
             You: <strong className="text-[#f5c451]">@{prefs.playerName}</strong>
           </span>
 
@@ -53,16 +53,16 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
               <button
                 type="button"
                 onClick={copyRoomCode}
-                className="px-2 py-0.5 text-[10px] border border-[#2b3040] text-[#67e8f9] hover:border-[#67e8f9] cursor-pointer"
+                className="px-2 py-0.5 text-[10px] border border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer"
               >
                 {copiedCode ? "[ ✓ COPIED ]" : "[ COPY CODE ]"}
               </button>
-              <span className="text-[11px] text-[#9aa1b7]">Waiting for friend to join...</span>
+              <span className="text-[11px] text-[#a3a3a3]">Waiting for friend to join...</span>
             </div>
           )}
 
           {peerRoom.status === "joining" && (
-            <span className="text-[11px] text-[#38bdf8]">
+            <span className="text-[11px] text-[#f5c451]">
               Dialing room <strong className="tabular-nums">{peerRoom.roomCode}</strong>...
             </span>
           )}
@@ -92,7 +92,7 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
                   sfx.click();
                   peerRoom.hostRoom({ localLoopback: true });
                 }}
-                className="px-2 py-1 text-[10px] border border-[#2b3040] text-[#8e95aa] hover:text-[#67e8f9] cursor-pointer"
+                className="px-2 py-1 text-[10px] border border-[#2e2e2e] text-[#858585] hover:text-[#ededed] cursor-pointer"
               >
                 [ LOCAL LOOPBACK ]
               </button>
@@ -110,11 +110,11 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
                   value={joinInput}
                   onChange={(e) => setJoinInput(e.target.value.toUpperCase())}
                   placeholder="CODE (e.g. K7M4P)"
-                  className="w-32 sm:w-36 px-2 py-1 bg-[#0b0d14] border border-[#2b3040] text-[11px] text-[#f4f1ea] uppercase placeholder:text-[#64748b] focus:outline-none focus:border-[#38bdf8]"
+                  className="w-32 sm:w-36 px-2 py-1 bg-[#070707] border border-[#2e2e2e] text-[11px] text-[#f2f2f2] uppercase placeholder:text-[#707070] focus:outline-none focus:border-[#f5c451]"
                 />
                 <button
                   type="submit"
-                  className="px-2.5 py-1 text-[11px] font-bold border border-[#38bdf8] text-[#38bdf8] hover:bg-[#38bdf8]/10 cursor-pointer"
+                  className="px-2.5 py-1 text-[11px] font-bold border border-[#ededed] text-[#ededed] hover:bg-white/10 cursor-pointer"
                 >
                   [ JOIN ]
                 </button>

@@ -383,19 +383,19 @@ export function TicTacToeGame({
             setResult(null);
             pushRef.current({ variant: nextVar, p1Q: [], p2Q: [], turn: 1, result: null, tally });
           }}
-          className="px-2.5 py-1 border border-[#2b3040] bg-[#090b10] text-[#e6e4dd] hover:border-[#22d3ee] disabled:opacity-50 cursor-pointer"
+          className="px-2.5 py-1 border border-[#2e2e2e] bg-[#0c0c0c] text-[#ededed] hover:border-[#22d3ee] disabled:opacity-50 cursor-pointer"
         >
           MODE: {variant === "classic" ? "3×3 CLASSIC" : "BOLT 3-MARK (NO DRAWS)"}
         </button>
 
-        <div className="flex items-center gap-3 px-2.5 py-1 border border-[#1f2430] bg-[#07080c] text-[11px] tabular-nums">
+        <div className="flex items-center gap-3 px-2.5 py-1 border border-[#202020] bg-[#070707] text-[11px] tabular-nums">
           <span className="text-[#22d3ee] font-bold">X: {tally.p1}</span>
-          <span className="text-[#7c8296]">D: {tally.draws}</span>
+          <span className="text-[#7a7a7a]">D: {tally.draws}</span>
           <span className="text-[#fb7185] font-bold">O: {tally.p2}</span>
         </div>
       </div>
 
-      <div className="relative p-2.5 sm:p-3 border-2 border-[#232734] bg-[#06080d]">
+      <div className="relative p-2.5 sm:p-3 border-2 border-[#242424] bg-[#080808]">
         <div className="grid grid-cols-3 gap-2">
           {board.map((cell, idx) => {
             const isWinCell =
@@ -427,7 +427,7 @@ export function TicTacToeGame({
                         : cell === 2
                           ? "rgba(251,113,133,0.45)"
                           : "#1d222e",
-                  backgroundColor: isWinCell ? "rgba(250,204,21,0.1)" : "#090b10",
+                  backgroundColor: isWinCell ? "rgba(250,204,21,0.1)" : "#0c0c0c",
                   opacity: isFading ? 0.45 : 1,
                 }}
               >
@@ -441,7 +441,7 @@ export function TicTacToeGame({
                     {"╔═╗\n║ ║\n╚═╝"}
                   </pre>
                 ) : (
-                  <span className="text-sm text-[#262c3b]">·</span>
+                  <span className="text-sm text-[#2e2e2e]">·</span>
                 )}
               </button>
             );

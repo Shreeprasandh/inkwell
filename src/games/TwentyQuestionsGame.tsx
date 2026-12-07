@@ -288,7 +288,7 @@ export function TwentyQuestionsGame({
               }
             }}
             placeholder="Secret word..."
-            className="bg-[#050a0b] border border-[#14b8a6] px-4 py-2 text-sm text-[#e6e4dd] outline-none"
+            className="bg-[#050a0b] border border-[#14b8a6] px-4 py-2 text-sm text-[#ededed] outline-none"
           />
           <button
             type="button"
@@ -319,9 +319,9 @@ export function TwentyQuestionsGame({
     return (
       <div className="flex flex-col items-center gap-4 max-w-lg mx-auto">
         <div className="w-full border border-[#14b8a6]/40 bg-[#050a0b] p-4 space-y-2">
-          <div className="text-xs text-[#7c8296]">P2 QUESTIONS / GUESS LOG:</div>
+          <div className="text-xs text-[#7a7a7a]">P2 QUESTIONS / GUESS LOG:</div>
           {friendClues.length === 0 ? (
-            <div className="text-xs text-[#7c8296] opacity-60">
+            <div className="text-xs text-[#7a7a7a] opacity-60">
               Ask Player 1 verbally or enter guesses below.
             </div>
           ) : (
@@ -342,7 +342,7 @@ export function TwentyQuestionsGame({
                 if (e.key === "Enter") submitFriendGuess();
               }}
               placeholder="Log a question or type final guess..."
-              className="flex-1 bg-[#050a0b] border border-[#232734] px-3 py-2 text-xs outline-none"
+              className="flex-1 bg-[#050a0b] border border-[#242424] px-3 py-2 text-xs outline-none"
             />
             <button
               type="button"
@@ -427,11 +427,11 @@ export function TwentyQuestionsGame({
       )}
 
       {history.length > 0 && (
-        <div className="w-full border border-[#1a2e2e] bg-[#050a0b] p-3 max-h-40 overflow-y-auto text-[11px] space-y-1 text-[#9ca3af]">
+        <div className="w-full border border-[#1a2e2e] bg-[#050a0b] p-3 max-h-40 overflow-y-auto text-[11px] space-y-1 text-[#a3a3a3]">
           {history.map((h, i) => (
             <div key={i}>
               <span className="text-[#14b8a6]">Q{i + 1}:</span> {h.q} →{" "}
-              <span className="text-[#e6e4dd] font-bold">{h.a}</span>
+              <span className="text-[#ededed] font-bold">{h.a}</span>
             </div>
           ))}
         </div>

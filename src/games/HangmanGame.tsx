@@ -135,7 +135,7 @@ export function HangmanGame({
           value={customHint}
           onChange={(e) => setCustomHint(e.target.value)}
           placeholder="Optional clue..."
-          className="bg-[#0b0709] border border-[#2b3040] px-4 py-2 text-xs outline-none"
+          className="bg-[#0b0709] border border-[#2e2e2e] px-4 py-2 text-xs outline-none"
         />
         <button
           type="button"
@@ -191,7 +191,7 @@ export function HangmanGame({
                   className="w-8 sm:w-10 border-b-2 text-center pb-1"
                   style={{
                     borderColor: lost && !guessed.includes(ch) ? "#f43f5e" : "#fda4af",
-                    color: lost && !guessed.includes(ch) ? "#f43f5e" : "#f8fafc",
+                    color: lost && !guessed.includes(ch) ? "#f43f5e" : "#f5f5f5",
                   }}
                 >
                   {revealed ? ch : " "}
@@ -223,7 +223,7 @@ export function HangmanGame({
               style={{
                 borderColor: hit ? "#4ade80" : miss ? "#3f1d24" : "#27272a",
                 backgroundColor: hit ? "rgba(74,222,128,0.16)" : miss ? "rgba(244,63,94,0.1)" : "#0d090b",
-                color: hit ? "#4ade80" : miss ? "#64748b" : "#e4e4e7",
+                color: hit ? "#4ade80" : miss ? "#707070" : "#e4e4e7",
               }}
             >
               {ch}

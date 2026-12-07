@@ -261,8 +261,8 @@ export function GomokuGame({
     <div className="flex flex-col items-center gap-4">
       <div className="flex items-center gap-6 text-xs">
         <span className="text-[#eab308] font-bold">● P1 GOLD</span>
-        <span className="text-[#7c8296]">|</span>
-        <span className="text-[#f8fafc] font-bold">
+        <span className="text-[#7a7a7a]">|</span>
+        <span className="text-[#f5f5f5] font-bold">
           ○ {config.opponent === "friend" ? "P2" : "LUNA"} IVORY
         </span>
       </div>
@@ -289,7 +289,7 @@ export function GomokuGame({
                   style={{
                     borderColor: won ? "#fde047" : isLast ? "#eab308" : "#1f1c12",
                     backgroundColor: won ? "rgba(250,204,21,0.18)" : "#0d0c08",
-                    color: cell === 1 ? "#eab308" : cell === 2 ? "#f8fafc" : "#3a3524",
+                    color: cell === 1 ? "#eab308" : cell === 2 ? "#f5f5f5" : "#3a3524",
                   }}
                 >
                   {cell === 1 ? "●" : cell === 2 ? "○" : "┼"}

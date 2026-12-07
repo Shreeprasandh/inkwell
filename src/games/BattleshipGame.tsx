@@ -485,7 +485,7 @@ export function BattleshipGame({
         </div>
 
         <div className="border-2 border-[#16324f] bg-[#050b12] p-1.5 sm:p-2 max-w-full">
-          <div className="flex pl-4 sm:pl-5 pb-1 text-[9px] sm:text-[10px] text-[#8e95aa] gap-0.5 tabular-nums">
+          <div className="flex pl-4 sm:pl-5 pb-1 text-[9px] sm:text-[10px] text-[#858585] gap-0.5 tabular-nums">
             {cols.map((col) => (
               <span key={col} className="w-6 sm:w-9 md:w-10 text-center">
                 {col}
@@ -493,7 +493,7 @@ export function BattleshipGame({
             ))}
           </div>
           <div className="flex">
-            <div className="flex flex-col justify-around pr-1 sm:pr-1.5 text-[9px] sm:text-[10px] text-[#8e95aa] tabular-nums">
+            <div className="flex flex-col justify-around pr-1 sm:pr-1.5 text-[9px] sm:text-[10px] text-[#858585] tabular-nums">
               {Array.from({ length: N }).map((_, r) => (
                 <span key={r} className="h-6 sm:h-9 md:h-10 flex items-center justify-end w-3 sm:w-3.5">
                   {r + 1}
@@ -524,7 +524,7 @@ export function BattleshipGame({
                           : cell.miss
                             ? "rgba(56,189,248,0.08)"
                             : "#040910",
-                        color: cell.hit ? "#fb7185" : cell.miss ? "#64748b" : "#0ea5e9",
+                        color: cell.hit ? "#fb7185" : cell.miss ? "#707070" : "#0ea5e9",
                       }}
                     >
                       {isBlast ? "☼" : cell.hit ? "✕" : cell.miss ? "·" : wave}
@@ -554,7 +554,7 @@ export function BattleshipGame({
 
       {/* Own Fleet Status */}
       <div className="flex flex-col items-center gap-2">
-        <span className="text-xs text-[#9ca3af] font-bold text-center">
+        <span className="text-xs text-[#a3a3a3] font-bold text-center">
           ■ {remote ? `YOUR FLEET (P${localSeat})` : isFriend ? `PLAYER ${viewPlayer} FLEET` : "YOUR FLEET"}
           {canAdjustOwn ? " (CLICK SHIP TO ROTATE)" : ""}
         </span>

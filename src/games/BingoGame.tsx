@@ -199,7 +199,7 @@ export function BingoGame({
     <div className="flex flex-col items-center gap-4">
       <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6 text-xs tabular-nums">
         <span className="text-[#facc15] font-bold">P1 LINES: {Math.min(5, p1Lines.count)}/5</span>
-        <span className="text-[#7c8296]">|</span>
+        <span className="text-[#7a7a7a]">|</span>
         <span className="text-[#38bdf8] font-bold">
           {config.opponent === "friend" ? "P2" : "LUNA"} LINES: {Math.min(5, p2Lines.count)}/5
         </span>
@@ -266,7 +266,7 @@ export function BingoGame({
           })}
         </div>
 
-        <div className="flex items-center justify-between pt-3 mt-3 border-t border-[#1e1e26] text-[11px] text-[#9ca3af] tabular-nums">
+        <div className="flex items-center justify-between pt-3 mt-3 border-t border-[#1e1e26] text-[11px] text-[#a3a3a3] tabular-nums">
           <span>CALLED: {calledList.length}/25</span>
           {canShuffle && (
             <button

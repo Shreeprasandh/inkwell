@@ -188,7 +188,7 @@ export function DotsBoxesGame({
     <div className="flex flex-col items-center gap-5">
       <div className="flex items-center gap-6 text-xs">
         <span className="text-[#38bdf8] font-bold">[P1] CYAN: {scores.p1}</span>
-        <span className="text-[#7c8296]">|</span>
+        <span className="text-[#7a7a7a]">|</span>
         <span className="text-[#fb923c] font-bold">
           [{config.opponent === "friend" ? "P2" : "AI"}] AMBER: {scores.p2}
         </span>
@@ -202,7 +202,7 @@ export function DotsBoxesGame({
               <div className="flex items-center">
                 {Array.from({ length: DOTS }).map((__, c) => (
                   <div key={c} className="flex items-center">
-                    <span className="w-4 h-4 sm:w-5 sm:h-5 flex items-center justify-center text-xs sm:text-sm font-bold text-[#e2e8f0]">
+                    <span className="w-4 h-4 sm:w-5 sm:h-5 flex items-center justify-center text-xs sm:text-sm font-bold text-[#e5e5e5]">
                       ●
                     </span>
                     {c < BOXES && (
@@ -214,8 +214,8 @@ export function DotsBoxesGame({
                         className={`w-11 sm:w-16 h-4 sm:h-5 flex items-center justify-center text-xs font-bold transition-colors whitespace-nowrap overflow-hidden ${
                           hEdges[r][c] === 0 && !isAiTurn && !winner
                             ? turn === 1
-                              ? "cursor-pointer text-[#64748b] hover:text-[#38bdf8]"
-                              : "cursor-pointer text-[#64748b] hover:text-[#fb923c]"
+                              ? "cursor-pointer text-[#707070] hover:text-[#38bdf8]"
+                              : "cursor-pointer text-[#707070] hover:text-[#fb923c]"
                             : "cursor-default"
                         }`}
                         style={{
@@ -257,8 +257,8 @@ export function DotsBoxesGame({
                         className={`w-4 sm:w-5 h-11 sm:h-16 flex items-center justify-center leading-none transition-colors ${
                           vEdges[r][c] === 0 && !isAiTurn && !winner
                             ? turn === 1
-                              ? "cursor-pointer text-[#64748b] hover:text-[#38bdf8]"
-                              : "cursor-pointer text-[#64748b] hover:text-[#fb923c]"
+                              ? "cursor-pointer text-[#707070] hover:text-[#38bdf8]"
+                              : "cursor-pointer text-[#707070] hover:text-[#fb923c]"
                             : "cursor-default"
                         }`}
                         style={{

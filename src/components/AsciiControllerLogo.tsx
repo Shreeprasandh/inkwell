@@ -60,7 +60,7 @@ export function AsciiControllerLogo() {
       for (let c = 0; c < line.length; c++) {
         const ch = line[c];
         if (ch === " ") continue;
-        let rgb: RGB = [148, 163, 184];
+        let rgb: RGB = [164, 164, 164];
         let kind = INK_GLOW;
         let alpha = 0.85;
 
@@ -85,7 +85,7 @@ export function AsciiControllerLogo() {
           kind = INK_SHIMMER;
           alpha = 0.65;
         } else if ("_|=[]".includes(ch)) {
-          rgb = [226, 223, 213];
+          rgb = [224, 224, 224];
           kind = INK_SCALE;
           alpha = 0.9;
         }
@@ -135,7 +135,7 @@ export function AsciiControllerLogo() {
         { pushRadius: 6.5, pushForce: 110, spring: 42, damping: 0.84, scrambleRate: 0.045 },
       );
 
-      field.render(ctx, "#07080c", "rgba(255,255,255,0.03)", t, (putCell) => {
+      field.render(ctx, "#070707", "rgba(255,255,255,0.024)", t, (putCell) => {
         for (const cell of spring.cells) {
           const isDisplaced = Math.abs(cell.dx) > 0.12 || Math.abs(cell.dy) > 0.12;
           const isBtn = "ABXY".includes(cell.ch);
@@ -200,7 +200,7 @@ export function AsciiControllerLogo() {
         if (fieldRef.current) fieldRef.current.pointerActive = false;
       }}
       onClick={handleClick}
-      className="w-[260px] sm:w-[280px] h-[96px] sm:h-[104px] shrink-0 cursor-pointer border border-[#2c3142] hover:border-[#f5c451] transition-colors bg-[#07080c]"
+      className="w-[260px] sm:w-[280px] h-[96px] sm:h-[104px] shrink-0 cursor-pointer border border-[#2e2e2e] hover:border-[#f5c451] transition-colors bg-[#070707]"
       title="INKWELL — Move cursor to scatter, click to burst!"
     />
   );
