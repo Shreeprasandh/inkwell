@@ -78,7 +78,7 @@ export function WordCrackGame({
     } else if (outcome === "lost") {
       onStatusChange(`OUT OF TRIES — WORD WAS "${target}"`);
     } else {
-      onStatusChange(`WORD CRACK · GUESS ${guesses.length + 1}/6 (${current.length}/5 LETTERS)`);
+      onStatusChange(`LEXICON · GUESS ${guesses.length + 1}/6 (${current.length}/5 LETTERS)`);
     }
   }, [isSettingSecret, curtainOpen, outcome, target, guesses.length, current.length, onStatusChange]);
 
@@ -197,6 +197,8 @@ export function WordCrackGame({
         </p>
         <input
           type="password"
+          autoComplete="off"
+          enterKeyHint="done"
           value={secretInput}
           maxLength={5}
           autoFocus
@@ -274,9 +276,9 @@ export function WordCrackGame({
       </div>
 
       {/* On-screen QWERTY Keyboard */}
-      <div className="flex flex-col items-center gap-1.5 w-full max-w-md px-1">
+      <div className="flex flex-col items-center gap-1.5 w-full max-w-md px-0.5">
         {KEY_ROWS.map((row, ri) => (
-          <div key={ri} className="flex justify-center gap-1 w-full">
+          <div key={ri} className="flex justify-center gap-0.5 sm:gap-1 w-full">
             {row.map((k) => {
               const state = keyStates[k] ?? "empty";
               const st = TILE_COLORS[state];
@@ -288,7 +290,7 @@ export function WordCrackGame({
                   disabled={outcome !== "playing"}
                   onClick={() => pressKey(k)}
                   className={`${
-                    wide ? "px-2 sm:px-3 text-[10px] sm:text-xs" : "w-7 sm:w-9 text-xs sm:text-sm"
+                    wide ? "px-2 sm:px-3 text-[10px] sm:text-xs" : "w-[26px] sm:w-9 text-xs sm:text-sm"
                   } h-9 sm:h-10 border font-bold flex items-center justify-center cursor-pointer active:scale-95 transition-transform disabled:opacity-50`}
                   style={{
                     backgroundColor: st.bg,

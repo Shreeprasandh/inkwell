@@ -82,6 +82,7 @@ function evalBoard(b: Disc[][]): number {
 interface ReversiSnapshot {
   board: Disc[][];
   turn: Disc;
+  passedBy?: Disc;
   gameOver: boolean;
 }
 
@@ -192,8 +193,8 @@ export function ReversiGame({
         pushRef.current({ board: next, turn: other, gameOver: false });
         return { passed: false, ended: false, p1, p2 };
       } else if (sameMoves.length > 0) {
-        onCommentary(`${other === 1 ? "P1" : "P2"} has no legal moves — turn passes!`);
-        pushRef.current({ board: next, turn: player, gameOver: false });
+        onCommentary(`${other === 1 ? "P1" : remote ? remote.peerName : "P2"} has no legal moves — turn passes!`);
+        pushRef.current({ board: next, turn: player, passedBy: other, gameOver: false });
         return { passed: true, ended: false, p1, p2 };
       } else {
         setGameOver(true);
@@ -225,6 +226,9 @@ export function ReversiGame({
       setBoard(snap.board);
       setTurn(snap.turn);
       setGameOver(snap.gameOver);
+      if (snap.passedBy) {
+        onCommentary(`${snap.passedBy === localSeat ? "You have" : "Opponent has"} no legal moves — turn passes!`);
+      }
       sfx.capture();
       let p1 = 0;
       let p2 = 0;
@@ -379,13 +383,23 @@ export function ReversiGame({
                   }}
                 >
                   {isFlip ? (
-                    "◐"
+                    <span className="text-lg sm:text-2xl md:text-3xl font-bold">◐</span>
                   ) : cell === 1 ? (
-                    <span className="text-xs sm:text-base md:text-lg font-bold">(●)</span>
+                    <span
+                      className="w-6 h-6 sm:w-9 sm:h-9 md:w-10 md:h-10 rounded-full border-2 border-[#050b07] bg-[#4ade80] shadow-[0_2px_6px_rgba(0,0,0,0.85)] flex items-center justify-center"
+                      title="Jade Disc"
+                    >
+                      <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-[#050b07]/45" />
+                    </span>
                   ) : cell === 2 ? (
-                    <span className="text-xs sm:text-base md:text-lg font-bold">(○)</span>
+                    <span
+                      className="w-6 h-6 sm:w-9 sm:h-9 md:w-10 md:h-10 rounded-full border-2 border-[#050b07] bg-[#f5f5f5] shadow-[0_2px_6px_rgba(0,0,0,0.85)] flex items-center justify-center"
+                      title="Ivory Disc"
+                    >
+                      <span className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border border-[#050b07]/45" />
+                    </span>
                   ) : legal ? (
-                    <span className="text-[10px] sm:text-xs font-bold">+</span>
+                    <span className="text-xs sm:text-base font-bold">+</span>
                   ) : (
                     "·"
                   )}

@@ -13,6 +13,7 @@ import {
 import { getGameMeta } from "@/lib/games/registry";
 import { recordRecentGame } from "@/lib/games/stats";
 import { usePeerRoom } from "@/lib/net/peerSession";
+import { useWakeLock } from "@/lib/platform/device";
 import { Launcher } from "@/components/Launcher";
 import { GameShell } from "@/components/GameShell";
 
@@ -93,10 +94,17 @@ export default function Home() {
       setCommentary("");
       setExplicitOutcome(null);
       setExplicitScore(null);
+    } else if (pkt.kind === "LOBBY_RETURN" && activeGameRef.current) {
+      setActiveGame(null);
+      setStatusLine("READY");
+      setCommentary("");
+      setExplicitOutcome(null);
+      setExplicitScore(null);
     }
   }, []);
 
   const peerRoom = usePeerRoom(handleGlobalRemotePacket);
+  useWakeLock(Boolean(activeGame) || peerRoom.status === "connected");
 
   const launchGame = useCallback(
     (id: GameId) => {
@@ -151,6 +159,9 @@ export default function Home() {
       explicitOutcome={explicitOutcome}
       explicitScore={explicitScore}
       onBack={() => {
+        if (remoteForGame && remoteForGame.status === "connected") {
+          remoteForGame.sendPacket({ kind: "LOBBY_RETURN" });
+        }
         setActiveGame(null);
         setStatusLine("READY");
         setCommentary("");

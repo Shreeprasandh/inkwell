@@ -81,7 +81,10 @@ export function useRemoteGameSync<S, A>({
           state: getSnapshotRef.current(),
         });
       } else if (pkt.kind === "GAME_STATE" && pkt.gameId === gameId && remote.role === "guest") {
-        if (pkt.seq >= lastAppliedSeqRef.current) {
+        if (
+          pkt.seq > lastAppliedSeqRef.current ||
+          (pkt.seq === 1 && lastAppliedSeqRef.current === 0)
+        ) {
           lastAppliedSeqRef.current = pkt.seq;
           applySnapshotRef.current(pkt.state as S);
         }

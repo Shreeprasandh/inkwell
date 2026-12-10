@@ -1,0 +1,35 @@
+name: Release Desktop Installers
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - name: Build macOS DMG & ZIP
+        if: runner.os == 'macOS'
+        run: npm run electron:build:mac
+      - name: Build Windows NSIS & Portable
+        if: runner.os == 'Windows'
+        run: npm run electron:build:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inkwell-${{ runner.os }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.exe
+            !dist/*-unpacked/**

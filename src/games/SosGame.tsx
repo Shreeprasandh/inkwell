@@ -48,10 +48,14 @@ export function SosGame({
   config,
   onStatusChange,
   onCommentary,
+  onMatchEnd,
+  onScoreChange,
 }: {
   config: MatchConfig;
   onStatusChange: (s: string) => void;
   onCommentary: (t: string) => void;
+  onMatchEnd?: (outcome: { kind: "win" | "lose" | "draw"; score?: number }) => void;
+  onScoreChange?: (score: number) => void;
 }) {
   const [board, setBoard] = useState<Letter[][]>(() =>
     Array.from({ length: N }, () => Array<Letter>(N).fill("")),
@@ -118,11 +122,16 @@ export function SosGame({
       if (full) {
         const w = nextScores.p1 > nextScores.p2 ? 1 : nextScores.p2 > nextScores.p1 ? 2 : "DRAW";
         setWinner(w);
+        onScoreChange?.(nextScores.p1);
         if (w === 1 || (config.opponent === "friend" && w === 2)) {
           emitAsciiFx("win");
           sfx.win();
+          onMatchEnd?.({ kind: "win", score: Math.max(nextScores.p1, nextScores.p2) });
         } else if (w === 2) {
           sfx.lose();
+          onMatchEnd?.({ kind: "lose", score: nextScores.p1 });
+        } else {
+          onMatchEnd?.({ kind: "draw", score: nextScores.p1 });
         }
         return;
       }
@@ -133,7 +142,7 @@ export function SosGame({
         onCommentary(`+${pts} SOS! Bonus turn.`);
       }
     },
-    [winner, board, owners, turn, lit, scores, config.opponent, onCommentary],
+    [winner, board, owners, turn, lit, scores, config.opponent, onCommentary, onMatchEnd, onScoreChange],
   );
 
   useEffect(() => {

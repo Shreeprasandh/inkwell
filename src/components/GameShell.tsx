@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   recordMatchResult,
   resolveReducedMotion,
+  setMusicPref,
+  setSfxPref,
   useGameStats,
   useInkwellPrefs,
   type GameStatEntry,
@@ -44,42 +46,42 @@ const FRAME_CONFIG: Record<
   ARCADE: {
     corners: ["╔", "╗", "╚", "╝"],
     badge: "CRT CABINET",
-    surfaceBg: "#06080d",
+    surfaceBg: "#070707",
     innerBorderStyle: "double",
     ruleGlyph: "══",
   },
   BOARD: {
     corners: ["┏", "┓", "┗", "┛"],
     badge: "PARLOR INLAY",
-    surfaceBg: "#08090c",
+    surfaceBg: "#080808",
     innerBorderStyle: "double",
     ruleGlyph: "━━",
   },
   CARD: {
     corners: ["╭", "╮", "╰", "╯"],
     badge: "VELVET SALOON",
-    surfaceBg: "#080d0b",
+    surfaceBg: "#080908",
     innerBorderStyle: "solid",
     ruleGlyph: "──",
   },
   PAPER: {
     corners: ["+", "+", "+", "+"],
     badge: "INK LEDGER",
-    surfaceBg: "#090a0e",
+    surfaceBg: "#090909",
     innerBorderStyle: "dashed",
     ruleGlyph: "╌╌",
   },
   STRATEGY: {
     corners: ["┌", "┐", "└", "┘"],
     badge: "TACTICAL HUD",
-    surfaceBg: "#070a0d",
+    surfaceBg: "#070808",
     innerBorderStyle: "solid",
     ruleGlyph: "┼─",
   },
   MIND: {
     corners: ["◈", "◈", "◈", "◈"],
     badge: "LOGIC VAULT",
-    surfaceBg: "#07080d",
+    surfaceBg: "#070708",
     innerBorderStyle: "solid",
     ruleGlyph: "◈─",
   },
@@ -99,11 +101,11 @@ const GAME_CABINET_LABEL: Record<GameId, string> = {
   bluff: "DECEPTION CARD PILE",
   blackjack: "CASINO TWENTY-ONE FELT",
   "liars-dice": "TAVERN CUP BLUFFS",
-  bingo: "75-BALL CALLER CAGE",
+  bingo: "5×5 NUMBER CAGE",
   "dots-boxes": "CHALK TERRITORY LATTICE",
   sos: "TRIAD STRIKE LEDGER",
   hangman: "GALLOWS CIPHER SCRIBE",
-  wordcrack: "FIVE-LETTER CRYPTO GRID",
+  wordcrack: "FIVE-LETTER CIPHER GRID",
   tictactoe: "3×3 CHALKBOARD DUEL",
   connect4: "7×6 GRAVITY DROP RACK",
   "ultimate-ttt": "NINE-SECTOR META ARENA",
@@ -214,6 +216,7 @@ export function GameShell({
   });
   const [dotsTick, setDotsTick] = useState(0);
   const recordedMatchRef = useRef<string | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     sfx.syncMutedFromStorage();
@@ -268,6 +271,23 @@ export function GameShell({
         kind === "lose";
       seq++;
       setFxPulse({ kind, label: detail?.label, shake: shouldShake, seq });
+      if (shouldShake && prefs.screenShake && !resolveReducedMotion(prefs.reducedMotion)) {
+        const el = stageRef.current;
+        if (el && typeof el.animate === "function") {
+          el.animate(
+            [
+              { transform: "translate3d(0, 0, 0)" },
+              { transform: "translate3d(-5px, 2px, 0)" },
+              { transform: "translate3d(5px, -3px, 0)" },
+              { transform: "translate3d(-4px, -2px, 0)" },
+              { transform: "translate3d(3px, 2px, 0)" },
+              { transform: "translate3d(-2px, 0, 0)" },
+              { transform: "translate3d(0, 0, 0)" },
+            ],
+            { duration: 340, easing: "cubic-bezier(0.36, 0.07, 0.19, 0.97)" },
+          );
+        }
+      }
       if (t) clearTimeout(t);
       t = setTimeout(() => setFxPulse(null), detail?.durationMs ?? (detail?.label ? 950 : 320));
     };
@@ -276,7 +296,7 @@ export function GameShell({
       window.removeEventListener("inkwell-fx", onFx);
       if (t) clearTimeout(t);
     };
-  }, []);
+  }, [prefs.screenShake, prefs.reducedMotion]);
 
   // Record match outcome & stats once per match instance
   useEffect(() => {
@@ -350,7 +370,7 @@ export function GameShell({
   const thinkingDots = isThinking ? ".".repeat(dotsTick + 1) : "";
 
   return (
-    <div className="relative min-h-screen flex flex-col">
+    <div className="relative min-h-dvh flex flex-col">
       <AmbientAsciiField
         gameId={game.id}
         category={game.category}
@@ -418,6 +438,19 @@ export function GameShell({
             <button
               type="button"
               onClick={() => {
+                const nextMuted = !(prefs.sfxMuted && prefs.musicMuted);
+                setSfxPref(nextMuted);
+                setMusicPref(nextMuted);
+                if (!nextMuted) sfx.click();
+              }}
+              title="Quick mute/unmute audio"
+              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer"
+            >
+              {prefs.sfxMuted && prefs.musicMuted ? "[ ♪ OFF ]" : "[ ♪ ON ]"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 sfx.click();
                 setShowSettings(true);
               }}
@@ -441,7 +474,7 @@ export function GameShell({
         </div>
       </header>
 
-      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-2.5 sm:px-4 py-3 sm:py-4 flex flex-col gap-3">
+      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-1.5 sm:px-4 py-3 sm:py-4 flex flex-col gap-3">
         {/* Status & Live Dialogue / Control Strip */}
         <div
           className={`border bg-[#0d0d0d] px-3 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-colors ${
@@ -502,12 +535,10 @@ export function GameShell({
           </div>
         )}
 
-        {/* Unique Category & Per-Game Stage Bezel */}
+        {/* Unique Category & Per-Game Stage Bezel (stable tree — never key-remount children on shake) */}
         <div
-          key={fxPulse?.shake && prefs.screenShake && !resolveReducedMotion(prefs.reducedMotion) ? `shake-${fxPulse.seq}` : "stage"}
-          className={`relative border pt-7 pb-3.5 px-2.5 sm:pt-8 sm:pb-6 sm:px-6 flex-1 flex items-center justify-center transition-all duration-200 overflow-hidden ${
-            fxPulse?.shake && prefs.screenShake && !resolveReducedMotion(prefs.reducedMotion) ? "animate-stage-shake" : ""
-          }`}
+          ref={stageRef}
+          className="relative border pt-7 pb-3.5 px-1.5 sm:pt-8 sm:pb-6 sm:px-6 flex-1 flex items-center justify-center transition-all duration-200 overflow-hidden"
           style={{
             backgroundColor: frame.surfaceBg,
             borderColor:

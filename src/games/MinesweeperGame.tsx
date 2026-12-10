@@ -113,6 +113,10 @@ export function MinesweeperGame({
   const [player, setPlayer] = useState<1 | 2>(1);
   const [p1Result, setP1Result] = useState<{ won: boolean; time: number; safe: number } | null>(null);
   const rngRef = useRef<(() => number) | null>(null);
+  const longPressRef = useRef<{ timer: ReturnType<typeof setTimeout> | null; fired: boolean }>({
+    timer: null,
+    fired: false,
+  });
 
   const revealedCount = grid.flat().filter((c) => c.revealed && !c.mine).length;
   const flagCount = grid.flat().filter((c) => c.flagged).length;
@@ -120,7 +124,10 @@ export function MinesweeperGame({
 
   useEffect(() => {
     if (!generated || outcome !== "playing") return;
-    const id = setInterval(() => setElapsed((e) => e + 1), 1000);
+    const id = setInterval(() => {
+      if (document.hidden || document.querySelector('[role="dialog"]')) return;
+      setElapsed((e) => e + 1);
+    }, 1000);
     return () => clearInterval(id);
   }, [generated, outcome]);
 
@@ -337,17 +344,17 @@ export function MinesweeperGame({
             setFlagMode((f) => !f);
           }}
           className="px-2.5 py-1 border text-[11px] font-bold cursor-pointer"
-          style={{
-            borderColor: flagMode ? "#fb7185" : "#282828",
-            color: flagMode ? "#fb7185" : "#c5cbe0",
-            backgroundColor: flagMode ? "rgba(251,113,133,0.12)" : "#07090f",
-          }}
-        >
-          {flagMode ? "[ ⚑ FLAG MODE: ON ]" : "[ ⚑ FLAG MODE: OFF ]"}
-        </button>
+            style={{
+              borderColor: flagMode ? "#fb7185" : "#242424",
+              color: flagMode ? "#fb7185" : "#d4d4d4",
+              backgroundColor: flagMode ? "rgba(251,113,133,0.12)" : "#0d0d0d",
+            }}
+          >
+            {flagMode ? "[ ⚑ FLAG MODE: ON ]" : "[ ⚑ FLAG MODE: OFF ]"}
+          </button>
       </div>
 
-      <div className="border-2 border-[#1f293d] bg-[#06080e] p-1.5 sm:p-2.5">
+      <div className="border-2 border-[#242424] bg-[#070707] p-1.5 sm:p-2.5">
         <div className="grid gap-px sm:gap-0.5" style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }}>
           {grid.map((row, r) =>
             row.map((cell, c) => {
@@ -360,28 +367,55 @@ export function MinesweeperGame({
                 <button
                   key={`${r}-${c}`}
                   type="button"
-                  onClick={() => handleCellClick(r, c)}
+                  onPointerDown={(e) => {
+                    if (e.pointerType !== "touch" || outcome !== "playing" || cell.revealed) return;
+                    longPressRef.current.fired = false;
+                    if (longPressRef.current.timer) clearTimeout(longPressRef.current.timer);
+                    longPressRef.current.timer = setTimeout(() => {
+                      longPressRef.current.fired = true;
+                      handleToggleFlag(r, c);
+                    }, 360);
+                  }}
+                  onPointerUp={() => {
+                    if (longPressRef.current.timer) {
+                      clearTimeout(longPressRef.current.timer);
+                      longPressRef.current.timer = null;
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    if (longPressRef.current.timer) {
+                      clearTimeout(longPressRef.current.timer);
+                      longPressRef.current.timer = null;
+                    }
+                  }}
+                  onClick={() => {
+                    if (longPressRef.current.fired) {
+                      longPressRef.current.fired = false;
+                      return;
+                    }
+                    handleCellClick(r, c);
+                  }}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     handleToggleFlag(r, c);
                   }}
-                  className={`${sizeCls} border font-bold flex items-center justify-center transition-colors ${
+                  className={`${sizeCls} border font-bold flex items-center justify-center transition-colors touch-manipulation ${
                     outcome === "playing" ? "cursor-pointer hover:border-[#38bdf8]" : "cursor-default"
                   }`}
                   style={{
-                    borderColor: cell.revealed ? "#182032" : cell.flagged ? "#fb7185" : "#28324a",
+                    borderColor: cell.revealed ? "#1c1c1c" : cell.flagged ? "#fb7185" : "#2e2e2e",
                     backgroundColor: cell.revealed
                       ? cell.mine
                         ? "rgba(244,63,94,0.28)"
-                        : "#080b12"
-                      : "#111624",
+                        : "#080808"
+                      : "#121212",
                     color: cell.revealed
                       ? cell.mine
                         ? "#fb7185"
                         : ADJ_COLORS[cell.adj] ?? "#e5e5e5"
                       : cell.flagged
                         ? "#fb7185"
-                        : "#525d78",
+                        : "#525252",
                   }}
                 >
                   {cell.revealed ? (
@@ -399,7 +433,7 @@ export function MinesweeperGame({
       </div>
 
       <p className="text-[11px] text-[#858585] text-center max-w-md">
-        Left click opens safe tiles · Right click (or toggle FLAG MODE) plants ⚑ · Click open numbers to chord-clear neighbors.
+        Tap/Click opens tiles · Right-click or Hold (mobile) plants ⚑ · Click open numbers to chord-clear.
       </p>
     </div>
   );

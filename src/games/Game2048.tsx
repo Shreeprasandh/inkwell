@@ -268,7 +268,7 @@ export function Game2048({
           if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 1 : -1, 0);
           else move(0, dy > 0 ? 1 : -1);
         }}
-        className="border-2 border-[#3d2d14] bg-[#080705] p-2 sm:p-3 touch-none select-none"
+        className="border-2 border-[#3d2d14] bg-[#070707] p-2 sm:p-3 touch-none select-none"
       >
         <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
           {grid.map((row, r) =>

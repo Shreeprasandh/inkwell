@@ -39,6 +39,8 @@ interface ArenaSnapshot {
   turn: 1 | 2;
   log: Array<{ id: number; text: string }>;
   winner: 1 | 2 | null;
+  anim?: { actor: 1 | 2; kind: "slash" | "guard" | "focus"; hitTarget: boolean } | null;
+  floatingTag?: { id: number; text: string; color: string } | null;
 }
 
 export function ArenaDuelGame({
@@ -108,7 +110,7 @@ export function ArenaDuelGame({
 
   const actHost = useCallback(
     (action: ActionType, by: 1 | 2): boolean => {
-      if (winner) return false;
+      if (winner || anim) return false;
       if (!rngRef.current) rngRef.current = getMatchRng("arena");
       const rng = rngRef.current;
       const actor = by === 1 ? { ...p1 } : { ...p2 };
@@ -189,7 +191,7 @@ export function ArenaDuelGame({
 
       if (target.hp <= 0) {
         setWinner(by);
-        pushRef.current({ p1: nextP1, p2: nextP2, turn: by, log: nextLog, winner: by });
+        pushRef.current({ p1: nextP1, p2: nextP2, turn: by, log: nextLog, winner: by, anim: animState });
         const localWon = remote ? by === localSeat : by === 1 || config.opponent === "friend";
         if (localWon) {
           emitAsciiFx("win");
@@ -202,10 +204,10 @@ export function ArenaDuelGame({
       }
       const nextTurn: 1 | 2 = by === 1 ? 2 : 1;
       setTurn(nextTurn);
-      pushRef.current({ p1: nextP1, p2: nextP2, turn: nextTurn, log: nextLog, winner: null });
+      pushRef.current({ p1: nextP1, p2: nextP2, turn: nextTurn, log: nextLog, winner: null, anim: animState });
       return false;
     },
-    [p1, p2, log, winner, config.opponent, remote, localSeat, onMatchEnd, onScoreChange],
+    [p1, p2, log, winner, anim, config.opponent, remote, localSeat, onMatchEnd, onScoreChange],
   );
 
   const { sendIntent, pushState } = useRemoteGameSync<ArenaSnapshot, { action: ActionType }>({
@@ -218,6 +220,14 @@ export function ArenaDuelGame({
       setTurn(snap.turn);
       setLog(snap.log);
       setWinner(snap.winner);
+      if (snap.anim) {
+        if (animTimerRef.current) clearTimeout(animTimerRef.current);
+        setAnim(snap.anim);
+        animTimerRef.current = setTimeout(() => {
+          setAnim(null);
+          setFloatingTag(null);
+        }, 420);
+      }
       sfx.slash();
       emitHudState({
         intensity: snap.p1.hp <= 30 || snap.p2.hp <= 30 ? 0.92 : 0.56,
@@ -345,7 +355,9 @@ export function ArenaDuelGame({
 
           <div>
             <div className="flex justify-between font-bold text-[#22d3ee]">
-              <span>{config.opponent === "friend" ? "P2" : "LUNA"} {p2.guarding ? "[GUARD]" : ""}</span>
+              <span>
+                {remote ? (remote.role === "guest" ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2" : "LUNA"} {p2.guarding ? "[GUARD]" : ""}
+              </span>
               <span>{p2.hp}/100 HP</span>
             </div>
             <div className="text-[#22d3ee] tracking-tighter mt-1">{bar(p2.hp, p2.maxHp)}</div>

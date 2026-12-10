@@ -17,10 +17,14 @@ export function DotsBoxesGame({
   config,
   onStatusChange,
   onCommentary,
+  onMatchEnd,
+  onScoreChange,
 }: {
   config: MatchConfig;
   onStatusChange: (s: string) => void;
   onCommentary: (t: string) => void;
+  onMatchEnd?: (outcome: { kind: "win" | "lose" | "draw"; score?: number }) => void;
+  onScoreChange?: (score: number) => void;
 }) {
   // hEdges[r][c]: 5 rows x 4 cols; vEdges[r][c]: 4 rows x 5 cols
   const [hEdges, setHEdges] = useState<Owner[][]>(() =>
@@ -116,11 +120,16 @@ export function DotsBoxesGame({
           }
         }
         setWinner(p1 > p2 ? 1 : p2 > p1 ? 2 : "DRAW");
+        onScoreChange?.(p1);
         if (p1 > p2 || (config.opponent === "friend" && p2 > p1)) {
           emitAsciiFx("win");
           sfx.win();
+          onMatchEnd?.({ kind: "win", score: p1 > p2 ? p1 : p2 });
         } else if (p2 > p1) {
           sfx.lose();
+          onMatchEnd?.({ kind: "lose", score: p1 });
+        } else {
+          onMatchEnd?.({ kind: "draw", score: p1 });
         }
         return;
       }
@@ -131,7 +140,7 @@ export function DotsBoxesGame({
         onCommentary(`Box captured! Bonus turn.`);
       }
     },
-    [winner, isAiTurn, hEdges, vEdges, boxes, turn, countBoxSides, config.opponent, onCommentary],
+    [winner, isAiTurn, hEdges, vEdges, boxes, turn, countBoxSides, config.opponent, onCommentary, onMatchEnd, onScoreChange],
   );
 
   useEffect(() => {
@@ -211,7 +220,7 @@ export function DotsBoxesGame({
                         disabled={hEdges[r][c] !== 0 || isAiTurn || Boolean(winner)}
                         onClick={() => claimEdge("h", r, c)}
                         aria-label={`Horizontal edge ${r}-${c}`}
-                        className={`w-11 sm:w-16 h-4 sm:h-5 flex items-center justify-center text-xs font-bold transition-colors whitespace-nowrap overflow-hidden ${
+                        className={`w-11 sm:w-16 h-6 sm:h-5 flex items-center justify-center text-xs font-bold transition-colors whitespace-nowrap overflow-hidden ${
                           hEdges[r][c] === 0 && !isAiTurn && !winner
                             ? turn === 1
                               ? "cursor-pointer text-[#707070] hover:text-[#38bdf8]"
@@ -254,7 +263,7 @@ export function DotsBoxesGame({
                         disabled={vEdges[r][c] !== 0 || isAiTurn || Boolean(winner)}
                         onClick={() => claimEdge("v", r, c)}
                         aria-label={`Vertical edge ${r}-${c}`}
-                        className={`w-4 sm:w-5 h-11 sm:h-16 flex items-center justify-center leading-none transition-colors ${
+                        className={`w-6 sm:w-5 h-11 sm:h-16 flex items-center justify-center leading-none transition-colors ${
                           vEdges[r][c] === 0 && !isAiTurn && !winner
                             ? turn === 1
                               ? "cursor-pointer text-[#707070] hover:text-[#38bdf8]"

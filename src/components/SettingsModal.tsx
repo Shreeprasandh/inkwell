@@ -17,6 +17,7 @@ import {
   type ReducedMotionPref,
 } from "@/lib/games/stats";
 import { audioBus } from "@/lib/sound/audioBus";
+import { copyTextWithFallback } from "@/lib/platform/device";
 import { sfx } from "@/lib/sound/sfx";
 
 interface SettingsModalProps {
@@ -52,12 +53,10 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
 
   const handleCopyId = async () => {
     sfx.click();
-    try {
-      await navigator.clipboard.writeText(`${prefs.playerName} (${prefs.playerId})`);
+    const ok = await copyTextWithFallback(`${prefs.playerName} (${prefs.playerId})`);
+    if (ok) {
       setCopiedId(true);
       setTimeout(() => setCopiedId(false), 1600);
-    } catch {
-      // Clipboard blocked in non-HTTPS contexts
     }
   };
 
@@ -126,7 +125,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                   setDraftName(null);
                 }}
                 placeholder="INK-FOX-482"
-                className="flex-1 min-w-[160px] px-2.5 py-1.5 bg-[#070707] border border-[#2e2e2e] text-xs font-bold text-[#f2f2f2] focus:outline-none focus:border-[#f5c451]"
+                className="flex-1 min-w-[160px] px-2.5 py-1.5 bg-[#070707] border border-[#2e2e2e] text-base sm:text-xs font-bold text-[#f2f2f2] focus:outline-none focus:border-[#f5c451]"
               />
               <button
                 type="button"
@@ -348,7 +347,9 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
               <div className="text-[10px] tracking-[0.18em] text-[#858585] font-bold">
                 ARCADE LEDGER DATA
               </div>
-              <p className="text-[11px] text-[#858585]">Saved strictly in local browser storage.</p>
+              <p className="text-[11px] text-[#858585]">
+                Saved locally in browser storage (and <code className="text-[#a3a3a3]">inkwell-data.json</code> on Desktop).
+              </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button

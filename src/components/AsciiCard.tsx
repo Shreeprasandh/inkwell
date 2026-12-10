@@ -202,8 +202,8 @@ export function UnoCardView({
       >
         <div className="w-full h-full border border-[#2e2e2e] bg-[#14070a] flex flex-col items-center justify-center gap-0.5">
           <span className="text-[8px] tracking-widest text-[#facc15]/80">◈ ◈</span>
-          <span className="px-1.5 py-0.5 border border-[#f43f5e] bg-[#f43f5e]/20 text-[10px] font-bold tracking-widest text-[#facc15]">
-            UNO
+          <span className="px-1.5 py-0.5 border border-[#f43f5e] bg-[#f43f5e]/20 text-[9px] font-bold tracking-widest text-[#facc15]">
+            LAST
           </span>
           <span className="text-[8px] tracking-widest text-[#facc15]/80">◈ ◈</span>
         </div>

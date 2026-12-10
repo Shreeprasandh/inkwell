@@ -40,6 +40,7 @@ interface MancalaSnapshot {
   pits: number[];
   turn: 1 | 2;
   activePit: number | null;
+  sowing?: boolean;
   gameOver: boolean;
 }
 
@@ -122,7 +123,7 @@ export function MancalaGame({
           setActivePit(idx);
           const curArr = [...working];
           setPits(curArr);
-          pushRef.current({ pits: curArr, turn, activePit: idx, gameOver: false });
+          pushRef.current({ pits: curArr, turn, activePit: idx, sowing: true, gameOver: false });
           timerRef.current = setTimeout(step, 85);
           return;
         }
@@ -202,7 +203,7 @@ export function MancalaGame({
             getOpponentComment(config, "Mancala", `Sowed from pit ${13 - pitIdx}.`, "move").then(onCommentary);
           }
         }
-        pushRef.current({ pits: nextArr, turn: nextTurn, activePit: null, gameOver: false });
+        pushRef.current({ pits: nextArr, turn: nextTurn, activePit: null, sowing: false, gameOver: false });
       };
 
       timerRef.current = setTimeout(step, 85);
@@ -213,11 +214,12 @@ export function MancalaGame({
   const { sendIntent, pushState } = useRemoteGameSync<MancalaSnapshot, { pitIdx: number }>({
     gameId: "mancala",
     remote,
-    getSnapshot: () => ({ pits, turn, activePit, gameOver }),
+    getSnapshot: () => ({ pits, turn, activePit, sowing, gameOver }),
     applySnapshot: (snap) => {
       setPits(snap.pits);
       setTurn(snap.turn);
       setActivePit(snap.activePit);
+      setSowing(Boolean(snap.sowing));
       setGameOver(snap.gameOver);
       if (snap.activePit !== null) sfx.drop();
       onScoreChange?.(localSeat === 1 ? snap.pits[6] : snap.pits[13]);
@@ -305,7 +307,7 @@ export function MancalaGame({
   return (
     <div className="flex flex-col items-center gap-4">
       <div className="text-[10px] text-[#a3e635]/70 tracking-widest">
-        ← {config.opponent === "friend" ? "PLAYER 2" : "LUNA"} SOWS LEFT
+        ← {remote ? (remote.role === "guest" ? "YOU" : remote.peerName) : config.opponent === "friend" ? "PLAYER 2" : "LUNA"} SOWS LEFT
       </div>
 
       <div className="border-2 border-[#3b2820] bg-[#0b0806]/90 p-3 sm:p-5 w-full max-w-3xl">
@@ -322,7 +324,7 @@ export function MancalaGame({
             }}
           >
             <span className="text-[9px] sm:text-[10px] opacity-70">
-              {config.opponent === "friend" ? "P2" : "LUNA"}
+              {remote ? (remote.role === "guest" ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2" : "LUNA"}
             </span>
             <span className="text-xl sm:text-2xl font-bold">{pits[13]}</span>
           </div>

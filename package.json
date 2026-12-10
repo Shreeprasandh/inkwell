@@ -11,12 +11,15 @@
     "start": "next start",
     "lint": "eslint",
     "electron": "electron .",
-    "electron:prepare": "npm run build && rm -rf .next/standalone/.next/static && cp -R .next/static .next/standalone/.next/static",
-    "electron:build": "npm run electron:prepare && electron-builder --mac dir && rm -rf dist/mac-arm64/Inkwell.app/Contents/Resources/standalone/node_modules && cp -R .next/standalone/node_modules dist/mac-arm64/Inkwell.app/Contents/Resources/standalone/node_modules"
+    "electron:prepare": "node scripts/prepare-electron.mjs",
+    "electron:build": "npm run electron:prepare && electron-builder --mac dir",
+    "electron:build:mac": "npm run electron:prepare && electron-builder --mac dmg zip",
+    "electron:build:win": "npm run electron:prepare && electron-builder --win nsis portable"
   },
   "build": {
     "appId": "in.vanguardz.inkwell",
     "productName": "Inkwell",
+    "afterPack": "scripts/after-pack.cjs",
     "directories": {
       "output": "dist"
     },
@@ -33,10 +36,36 @@
     ],
     "mac": {
       "category": "public.app-category.games",
-      "icon": "resources/icon.png",
+      "icon": "resources/icon.icns",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
       "target": [
-        "dir"
+        {
+          "target": "dmg",
+          "arch": ["arm64", "x64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["arm64", "x64"]
+        }
       ]
+    },
+    "win": {
+      "icon": "resources/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
     }
   },
   "dependencies": {

@@ -115,10 +115,12 @@ export function TwentyQuestionsGame({
   config,
   onStatusChange,
   onCommentary,
+  onMatchEnd,
 }: {
   config: MatchConfig;
   onStatusChange: (s: string) => void;
   onCommentary: (t: string) => void;
+  onMatchEnd?: (outcome: { kind: "win" | "lose" | "draw"; score?: number }) => void;
 }) {
   const [history, setHistory] = useState<Array<{ q: string; a: string }>>([]);
   const [currentQ, setCurrentQ] = useState<string>(FALLBACK_TREE.q ?? "Is it a living creature or organism?");
@@ -181,6 +183,7 @@ export function TwentyQuestionsGame({
     if (nextHist.length >= 20) {
       setFinished("20 QUESTIONS USED — YOU STUMPED ME!");
       sfx.win();
+      onMatchEnd?.({ kind: "win" });
       return true;
     }
     setCurrentQ(clean);
@@ -204,6 +207,7 @@ export function TwentyQuestionsGame({
     if (nextHist.length >= 20) {
       sfx.win();
       setFinished("20 QUESTIONS USED — YOU STUMPED ME!");
+      onMatchEnd?.({ kind: "win" });
       return;
     }
     if (treeNode) {
@@ -231,6 +235,7 @@ export function TwentyQuestionsGame({
     } else {
       sfx.win();
       setFinished("YOU STUMPED THE OFFLINE TREE — YOU WIN! (TRY LOCAL OLLAMA FOR OPEN-ENDED PLAY)");
+      onMatchEnd?.({ kind: "win" });
     }
   };
 
@@ -256,12 +261,14 @@ export function TwentyQuestionsGame({
       sfx.win();
       setFriendClues((p) => [...p, `${guess} -> CORRECT!`]);
       setFriendOver(`PLAYER 2 CRACKED IT IN ${friendClues.length + 1} QUESTIONS! (${secretWord})`);
+      onMatchEnd?.({ kind: "win" });
     } else {
       const nextCount = friendClues.length + 1;
       setFriendClues((p) => [...p, guess]);
       if (nextCount >= 20) {
         sfx.lose();
         setFriendOver(`OUT OF QUESTIONS! PLAYER 1 WINS — WORD WAS "${secretWord.toUpperCase()}"`);
+        onMatchEnd?.({ kind: "win" });
       } else {
         sfx.click();
       }
@@ -278,6 +285,8 @@ export function TwentyQuestionsGame({
           </p>
           <input
             type="password"
+            autoComplete="off"
+            enterKeyHint="done"
             value={secretWord}
             onChange={(e) => setSecretWord(e.target.value)}
             onKeyDown={(e) => {
@@ -288,7 +297,7 @@ export function TwentyQuestionsGame({
               }
             }}
             placeholder="Secret word..."
-            className="bg-[#050a0b] border border-[#14b8a6] px-4 py-2 text-sm text-[#ededed] outline-none"
+            className="w-full max-w-xs bg-[#070707] border border-[#14b8a6] px-4 py-2 text-base sm:text-sm text-[#ededed] outline-none"
           />
           <button
             type="button"
@@ -342,12 +351,12 @@ export function TwentyQuestionsGame({
                 if (e.key === "Enter") submitFriendGuess();
               }}
               placeholder="Log a question or type final guess..."
-              className="flex-1 bg-[#050a0b] border border-[#242424] px-3 py-2 text-xs outline-none"
+              className="flex-1 min-w-0 bg-[#070707] border border-[#242424] px-3 py-2 text-base sm:text-xs outline-none"
             />
             <button
               type="button"
               onClick={submitFriendGuess}
-              className="px-4 py-2 text-xs font-bold border border-[#a7f3d0] text-[#a7f3d0] cursor-pointer"
+              className="shrink-0 px-4 py-2 text-xs font-bold border border-[#a7f3d0] text-[#a7f3d0] cursor-pointer"
             >
               [ SUBMIT ]
             </button>
@@ -379,6 +388,7 @@ export function TwentyQuestionsGame({
               sfx.lose();
               setFinished(`MIND READ IN ${history.length} QUESTIONS: ${pendingGuess}`);
               setPendingGuess(null);
+              onMatchEnd?.({ kind: "lose" });
             }}
             className="px-4 py-2.5 text-xs font-bold border border-[#34d399] text-[#34d399] hover:bg-emerald-500/10 cursor-pointer"
           >
@@ -394,6 +404,7 @@ export function TwentyQuestionsGame({
               if (nextHist.length >= 20) {
                 sfx.win();
                 setFinished("20 QUESTIONS USED — YOU WIN!");
+                onMatchEnd?.({ kind: "win" });
                 return;
               }
               if (config.opponent === "ollama") {
@@ -427,7 +438,7 @@ export function TwentyQuestionsGame({
       )}
 
       {history.length > 0 && (
-        <div className="w-full border border-[#1a2e2e] bg-[#050a0b] p-3 max-h-40 overflow-y-auto text-[11px] space-y-1 text-[#a3a3a3]">
+        <div className="w-full border border-[#1a2e2e] bg-[#070707] p-3 max-h-40 overflow-y-auto text-[11px] space-y-1 text-[#a3a3a3]">
           {history.map((h, i) => (
             <div key={i}>
               <span className="text-[#14b8a6]">Q{i + 1}:</span> {h.q} →{" "}

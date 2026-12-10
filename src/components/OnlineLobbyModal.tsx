@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { PeerRoomController } from "@/lib/net/peerSession";
 import { useInkwellPrefs } from "@/lib/games/stats";
+import { copyTextWithFallback, triggerHaptic } from "@/lib/platform/device";
 import { sfx } from "@/lib/sound/sfx";
 
 interface OnlineLobbyBarProps {
@@ -17,12 +18,11 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
   const copyRoomCode = async () => {
     if (!peerRoom.roomCode) return;
     sfx.click();
-    try {
-      await navigator.clipboard.writeText(peerRoom.roomCode);
+    triggerHaptic(12);
+    const ok = await copyTextWithFallback(peerRoom.roomCode);
+    if (ok) {
       setCopiedCode(true);
       setTimeout(() => setCopiedCode(false), 1600);
-    } catch {
-      // Clipboard blocked in restricted contexts
     }
   };
 
@@ -31,7 +31,7 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
       <div className="border border-[#2e2e2e] bg-[#0a0a0a] px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs animate-banner-wipe">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[10px] font-bold tracking-[0.16em] px-2 py-0.5 border border-[#2e2e2e] text-[#ededed]">
-            WEBRTC P2P · 12 FLAGSHIP DUELS
+            {peerRoom.transportMode === "relay" ? "GLOBAL RELAY · 12 DUELS" : "ONLINE P2P · 12 DUELS"}
           </span>
           <span className="text-[#d4d4d4]">
             You: <strong className="text-[#f5c451]">@{prefs.playerName}</strong>
@@ -109,8 +109,8 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
                   aria-label="Room code"
                   value={joinInput}
                   onChange={(e) => setJoinInput(e.target.value.toUpperCase())}
-                  placeholder="CODE (e.g. K7M4P)"
-                  className="w-32 sm:w-36 px-2 py-1 bg-[#070707] border border-[#2e2e2e] text-[11px] text-[#f2f2f2] uppercase placeholder:text-[#707070] focus:outline-none focus:border-[#f5c451]"
+                  placeholder="CODE (e.g. K7M4P2)"
+                  className="w-36 sm:w-40 px-2 py-1 bg-[#070707] border border-[#2e2e2e] text-base sm:text-xs text-[#f2f2f2] uppercase placeholder:text-[#707070] focus:outline-none focus:border-[#f5c451]"
                 />
                 <button
                   type="submit"

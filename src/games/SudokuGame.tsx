@@ -87,7 +87,10 @@ export function SudokuGame({
 
   useEffect(() => {
     if (outcome !== "playing") return;
-    const id = setInterval(() => setElapsed((e) => e + 1), 1000);
+    const id = setInterval(() => {
+      if (document.hidden || document.querySelector('[role="dialog"]')) return;
+      setElapsed((e) => e + 1);
+    }, 1000);
     return () => clearInterval(id);
   }, [outcome]);
 
@@ -285,7 +288,7 @@ export function SudokuGame({
 
   return (
     <div className="flex flex-col items-center gap-3.5">
-      <div className="border-2 border-[#31264f] bg-[#07060c] p-1 sm:p-2">
+      <div className="border-2 border-[#262626] bg-[#070707] p-1 sm:p-2">
         <div className="grid grid-cols-9">
           {board.map((row, r) =>
             row.map((val, c) => {
@@ -308,11 +311,11 @@ export function SudokuGame({
                   onClick={() => setSelected([r, c])}
                   className="w-[31px] h-[31px] sm:w-10 sm:h-10 flex items-center justify-center font-bold tabular-nums border cursor-pointer"
                   style={{
-                    borderColor: isSel ? "#c084fc" : "#1f1a33",
+                    borderColor: isSel ? "#c084fc" : "#222222",
                     borderRightWidth: c === 2 || c === 5 ? 2 : 1,
                     borderBottomWidth: r === 2 || r === 5 ? 2 : 1,
-                    borderRightColor: c === 2 || c === 5 ? "#6d28d9" : isSel ? "#c084fc" : "#1f1a33",
-                    borderBottomColor: r === 2 || r === 5 ? "#6d28d9" : isSel ? "#c084fc" : "#1f1a33",
+                    borderRightColor: c === 2 || c === 5 ? "#6d28d9" : isSel ? "#c084fc" : "#222222",
+                    borderBottomColor: r === 2 || r === 5 ? "#6d28d9" : isSel ? "#c084fc" : "#222222",
                     backgroundColor: wrong
                       ? "rgba(244,63,94,0.22)"
                       : isSel
@@ -320,8 +323,8 @@ export function SudokuGame({
                         : sameNum
                           ? "rgba(192,132,252,0.14)"
                           : sameGroup
-                            ? "#100e1c"
-                            : "#08070d",
+                            ? "#121212"
+                            : "#080808",
                     color: wrong ? "#fb7185" : isFixed ? "#f2f2f2" : "#c084fc",
                   }}
                 >
@@ -334,7 +337,7 @@ export function SudokuGame({
                       ))}
                     </span>
                   ) : (
-                    <span className="text-[10px] text-[#28223f]">·</span>
+                    <span className="text-[10px] text-[#3a3a3a]">·</span>
                   )}
                 </button>
               );
@@ -351,7 +354,7 @@ export function SudokuGame({
             type="button"
             disabled={outcome !== "playing"}
             onClick={() => inputDigit(n)}
-            className="w-8 h-8 sm:w-9 sm:h-9 border border-[#31264f] bg-[#0b0912] text-xs sm:text-sm font-bold text-[#e2ddf5] hover:border-[#c084fc] cursor-pointer disabled:opacity-40"
+            className="w-8 h-8 sm:w-9 sm:h-9 border border-[#2c2c2c] bg-[#0b0b0b] text-xs sm:text-sm font-bold text-[#ededed] hover:border-[#c084fc] cursor-pointer disabled:opacity-40"
           >
             {n}
           </button>

@@ -1,7 +1,42 @@
-const { app, BrowserWindow, nativeTheme, shell, utilityProcess } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, shell, utilityProcess } = require("electron");
+const fs = require("node:fs");
 const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
+
+function getStorePath() {
+  return path.join(app.getPath("userData"), "inkwell-data.json");
+}
+
+function readDesktopStore() {
+  try {
+    const raw = fs.readFileSync(getStorePath(), "utf8");
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeDesktopStore(next) {
+  try {
+    const file = getStorePath();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(next, null, 2), "utf8");
+  } catch (err) {
+    console.error("Failed to write desktop store:", err);
+  }
+}
+
+ipcMain.on("inkwell:read-store", (event) => {
+  event.returnValue = readDesktopStore();
+});
+
+ipcMain.on("inkwell:write-store", (_event, patch) => {
+  if (!patch || typeof patch !== "object") return;
+  const current = readDesktopStore();
+  writeDesktopStore({ ...current, ...patch });
+});
 
 const isDev = process.env.ELECTRON_DEV === "1";
 let mainWindow = null;
@@ -49,8 +84,6 @@ async function startStandaloneServer() {
     : path.join(__dirname, "..", ".next", "standalone");
   const serverScript = path.join(basePath, "server.js");
 
-  // Run Next.js in Electron's utility process (backed by Inkwell Helper.app with LSUIElement=1)
-  // so macOS never spawns a duplicate "exec" Dock icon for Contents/MacOS/Inkwell.
   const proc = utilityProcess.fork(serverScript, [], {
     cwd: basePath,
     serviceName: "Inkwell Server",
@@ -60,10 +93,22 @@ async function startStandaloneServer() {
       HOSTNAME: "127.0.0.1",
       NODE_ENV: "production",
     },
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "pipe"],
   });
-  proc.on("exit", () => {
+
+  const stderrLines = [];
+  if (proc.stderr) {
+    proc.stderr.on("data", (chunk) => {
+      stderrLines.push(String(chunk));
+      if (stderrLines.length > 20) stderrLines.shift();
+    });
+  }
+
+  proc.on("exit", (code) => {
     if (serverProc === proc) serverProc = null;
+    if (code && code !== 0 && stderrLines.length > 0) {
+      console.error("Inkwell server exited:", stderrLines.join(""));
+    }
   });
   serverProc = proc;
 
@@ -74,13 +119,15 @@ async function startStandaloneServer() {
 
 async function createWindow() {
   const targetUrl = isDev ? "http://127.0.0.1:3000" : await startStandaloneServer();
+  const allowedOrigin = new URL(targetUrl).origin;
 
   nativeTheme.themeSource = "dark";
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 860,
-    minWidth: 900,
-    minHeight: 680,
+    minWidth: 380,
+    minHeight: 560,
+    autoHideMenuBar: true,
     title: "INKWELL — ASCII Arcade",
     backgroundColor: "#070707",
     webPreferences: {
@@ -98,6 +145,16 @@ async function createWindow() {
     return { action: "deny" };
   });
 
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    try {
+      if (new URL(url).origin !== allowedOrigin) {
+        event.preventDefault();
+      }
+    } catch {
+      event.preventDefault();
+    }
+  });
+
   await mainWindow.loadURL(targetUrl);
   mainWindow.on("closed", () => {
     mainWindow = null;
@@ -111,7 +168,32 @@ function stopServer() {
   }
 }
 
-app.whenReady().then(createWindow);
+const singleLock = app.requestSingleInstanceLock();
+if (!singleLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+
+  app
+    .whenReady()
+    .then(() => {
+      session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
+        const allowed = permission === "clipboard-read" || permission === "clipboard-sanitized-write";
+        callback(allowed);
+      });
+      return createWindow();
+    })
+    .catch((err) => {
+      dialog.showErrorBox("Inkwell Startup Error", err instanceof Error ? err.message : String(err));
+      stopServer();
+      app.quit();
+    });
+}
 
 app.on("window-all-closed", () => {
   stopServer();
@@ -121,5 +203,9 @@ app.on("window-all-closed", () => {
 app.on("before-quit", stopServer);
 
 app.on("activate", () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  if (BrowserWindow.getAllWindows().length === 0) {
+    createWindow().catch((err) => {
+      dialog.showErrorBox("Inkwell Error", err instanceof Error ? err.message : String(err));
+    });
+  }
 });

@@ -558,6 +558,7 @@ export function BreakoutGame({
         ref={canvasRef}
         onPointerMove={(e) => {
           if (paused || phase !== "playing" || !simRef.current) return;
+          if (e.pointerType !== "mouse" && e.buttons === 0) return;
           const rect = e.currentTarget.getBoundingClientRect();
           const relX = ((e.clientX - rect.left) / rect.width) * W;
           simRef.current.paddleX = Math.max(
@@ -565,15 +566,22 @@ export function BreakoutGame({
             Math.min(W - simRef.current.paddleW / 2 - 6, relX),
           );
         }}
-        onPointerDown={() => {
-          if (simRef.current?.stuckOnPaddle) {
+        onPointerDown={(e) => {
+          if (paused || phase !== "playing" || !simRef.current) return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          const relX = ((e.clientX - rect.left) / rect.width) * W;
+          simRef.current.paddleX = Math.max(
+            simRef.current.paddleW / 2 + 6,
+            Math.min(W - simRef.current.paddleW / 2 - 6, relX),
+          );
+          if (simRef.current.stuckOnPaddle || simRef.current.laserUntil > 0) {
             keysRef.current.Space = true;
             setTimeout(() => {
               keysRef.current.Space = false;
-            }, 60);
+            }, 80);
           }
         }}
-        className="w-full max-w-[620px] aspect-[620/400] border border-[#19303d] bg-[#06070c] touch-none"
+        className="w-full max-w-[620px] aspect-[620/400] border border-[#242424] bg-[#070707] touch-none"
       />
     </ArcadeStage>
   );

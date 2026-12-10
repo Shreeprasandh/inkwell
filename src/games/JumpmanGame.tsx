@@ -98,10 +98,10 @@ function buildStage(stageIdx: number, bonusRoom = false): StageSpec {
   }
 
   if (stageIdx === 0) {
-    // WORLD 1-1 OVERWORLD
+    // SECTOR 1-1 SKYLINE
     return {
       id: "1-1",
-      name: "OVERWORLD",
+      name: "SKYLINE SECTOR",
       bg: "#08070a",
       groundColor: "#d97706",
       groundFill: "#b45309",
@@ -272,10 +272,10 @@ function buildStage(stageIdx: number, bonusRoom = false): StageSpec {
     };
   }
 
-  // WORLD 1-4 ASH FORTRESS (Final Castle + King Koopa + Bridge Axe!)
+  // SECTOR 1-4 CORE FORTRESS (Final Citadel + Sentinel Core Boss + Gate Lever!)
   return {
     id: "1-4",
-    name: "ASH FORTRESS",
+    name: "CORE FORTRESS",
     bg: "#0c0507",
     groundColor: "#f43f5e",
     groundFill: "#881337",
@@ -526,15 +526,15 @@ function stepAndRenderJumpman(
             s.score += 250;
             sfx.win();
             emitAsciiFx("capture");
-            spawnPopup(pl.x + pl.w / 2, pl.y - 14, "HIDDEN 1-UP! ★", "#4ade80");
-            deps.onCommentary("Found a hidden 1-UP block!");
+            spawnPopup(pl.x + pl.w / 2, pl.y - 14, "HIDDEN +1 LIFE! ★", "#4ade80");
+            deps.onCommentary("Found a hidden +1 LIFE cache!");
           } else if (pl.reward === "star") {
             s.starUntil = simTime + 8;
             s.score += 250;
             sfx.powerup();
-            emitAsciiFx("powerup", { label: "★ STARMAN!" });
-            spawnPopup(pl.x + pl.w / 2, pl.y - 14, "SECRET STARMAN!", "#facc15");
-            deps.onCommentary("Secret Starman! Invincible sprint active!");
+            emitAsciiFx("powerup", { label: "★ SURGE SHIELD!" });
+            spawnPopup(pl.x + pl.w / 2, pl.y - 14, "SURGE OVERDRIVE!", "#facc15");
+            deps.onCommentary("Surge overdrive! Invincible sprint active!");
           } else {
             s.coinsCollected++;
             s.score += 150;
@@ -568,8 +568,8 @@ function stepAndRenderJumpman(
               s.stageBanner = "SECRET BONUS ROOM!";
               s.stageBannerUntil = simTime + 1.8;
               sfx.warp();
-              emitAsciiFx("stage", { label: "BONUS PIPE WARP!" });
-              deps.onCommentary("Found the Secret Underground Coin Vault!");
+              emitAsciiFx("stage", { label: "BONUS TELEPORT!" });
+              deps.onCommentary("Entered the Secret Data Coin Vault!");
               deps.onSyncHud(s, sprinting);
               break;
             } else if (pl.warpTo === "exit" && s.inBonus && s.savedMainStage) {
@@ -598,9 +598,9 @@ function stepAndRenderJumpman(
               s.starUntil = simTime + 8;
               s.score += 200;
               sfx.powerup();
-              emitAsciiFx("powerup", { label: "★ STARMAN!" });
-              spawnPopup(pl.x + pl.w / 2, pl.y - 14, "STARMAN INVINCIBLE!", "#facc15");
-              deps.onCommentary("Starman active! Run through enemies!");
+              emitAsciiFx("powerup", { label: "★ SURGE SHIELD!" });
+              spawnPopup(pl.x + pl.w / 2, pl.y - 14, "SURGE INVINCIBLE!", "#facc15");
+              deps.onCommentary("Surge shield active! Dash through bots!");
             } else if (pl.reward === "1up") {
               s.lives++;
               s.score += 200;
@@ -634,7 +634,7 @@ function stepAndRenderJumpman(
         sfx.coin();
         if (s.coinsCollected % 15 === 0) {
           s.lives++;
-          spawnPopup(c.x, c.y - 12, "15 COINS = 1-UP!", "#4ade80");
+          spawnPopup(c.x, c.y - 12, "15 TOKENS = +1 LIFE!", "#4ade80");
           sfx.win();
         } else {
           spawnPopup(c.x, c.y - 10, "+50", "#facc15");
@@ -794,13 +794,13 @@ function stepAndRenderJumpman(
       }
     } else if (pl.kind === "pipe") {
       const isWarp = Boolean(pl.warpTo);
-      ctx.fillStyle = isWarp ? "#facc15" : "#4ade80";
-      ctx.strokeStyle = isWarp ? "#eab308" : "#22c55e";
+      ctx.fillStyle = isWarp ? "#facc15" : "#22d3ee";
+      ctx.strokeStyle = isWarp ? "#eab308" : "#0891b2";
       ctx.strokeRect(sx, pl.y, pl.w, pl.h);
-      ctx.fillText(isWarp ? "║▼▼║" : "║██║", sx + pl.w / 2, pl.y + 14);
+      ctx.fillText(isWarp ? "╠▼▼╣" : "╠▓▓╣", sx + pl.w / 2, pl.y + 14);
       if (isWarp) {
         ctx.font = "bold 9px ui-monospace, Menlo, monospace";
-        ctx.fillText(pl.warpTo === "bonus" ? "↓ BONUS" : "↓ EXIT", sx + pl.w / 2, pl.y - 10);
+        ctx.fillText(pl.warpTo === "bonus" ? "↓ TELEPORT" : "↓ EXIT", sx + pl.w / 2, pl.y - 10);
         ctx.font = "bold 13px ui-monospace, Menlo, monospace";
       }
     } else if (pl.kind === "moving") {
@@ -812,7 +812,7 @@ function stepAndRenderJumpman(
       ctx.fillStyle = pl.hit ? "#52525b" : "#facc15";
       ctx.strokeStyle = pl.hit ? "#3f3f46" : "#facc15";
       ctx.strokeRect(sx, pl.y, pl.w, pl.h);
-      ctx.fillText(pl.hit ? "[ ]" : "[?]", sx + pl.w / 2, pl.y + 10);
+      ctx.fillText(pl.hit ? "[ ]" : "[◈]", sx + pl.w / 2, pl.y + 10);
     } else {
       ctx.fillStyle = "#fb923c";
       ctx.strokeStyle = "#9a3412";
@@ -837,13 +837,13 @@ function stepAndRenderJumpman(
 
   if (s.lvl.bossFight && s.koopaAlive) {
     ctx.fillStyle = "#f43f5e";
-    ctx.fillText(`<==[KOOPA:${s.koopaHp}]==>`, s.koopaX - camX, 282);
+    ctx.fillText(`<==[CORE:${s.koopaHp}]==>`, s.koopaX - camX, 282);
   }
 
   if (s.lvl.goalX < 9000) {
     if (s.lvl.bossFight) {
       ctx.fillStyle = "#facc15";
-      ctx.fillText("[AXE!]", s.lvl.goalX - camX, 275);
+      ctx.fillText("[KEY!]", s.lvl.goalX - camX, 275);
     } else {
       ctx.fillStyle = "#4ade80";
       ctx.fillText("|>", s.lvl.goalX - camX, 220);
@@ -1121,11 +1121,23 @@ export function JumpmanGame({
         setPhase("playing");
       }}
       controls={<ArcadeKeyControls keysRef={keysRef} preset="platformer" primaryColor="#f97316" secondaryColor="#facc15" />}
-      hint="TAP vs HOLD Space for jump height · Shift sprints · ↓ on yellow pipes for Secret Bonus Rooms · Hit overhead gaps for hidden 1-UPs!"
+      hint="TAP vs HOLD Space for jump height · Shift sprints · ↓ on yellow conduits for Secret Vaults · Hit overhead gaps for hidden +1 LIFE caches!"
     >
       <canvas
         ref={canvasRef}
-        className="w-full max-w-[680px] aspect-[680/400] border border-[#3a2416] bg-[#08070a]"
+        onPointerDown={(e) => {
+          if (paused || phase !== "playing") return;
+          if (e.pointerType === "touch") {
+            keysRef.current.Space = true;
+          }
+        }}
+        onPointerUp={() => {
+          keysRef.current.Space = false;
+        }}
+        onPointerCancel={() => {
+          keysRef.current.Space = false;
+        }}
+        className="w-full max-w-[680px] aspect-[680/400] border border-[#242424] bg-[#070707] touch-none"
       />
     </ArcadeStage>
   );

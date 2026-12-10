@@ -163,10 +163,12 @@ export function RummyGame({
   config,
   onStatusChange,
   onCommentary,
+  onMatchEnd,
 }: {
   config: MatchConfig;
   onStatusChange: (s: string) => void;
   onCommentary: (t: string) => void;
+  onMatchEnd?: (outcome: { kind: "win" | "lose" | "draw"; score?: number }) => void;
 }) {
   const [init] = useState(() => {
     const shoe = createStandardDeck({ decks: 2, aceHigh: false, rng: getMatchRng("rummy") });
@@ -332,10 +334,12 @@ export function RummyGame({
     if (turn === 1 || config.opponent === "friend") {
       emitAsciiFx("win");
       sfx.win();
+      onMatchEnd?.({ kind: "win" });
     } else {
       sfx.lose();
+      onMatchEnd?.({ kind: "lose" });
     }
-  }, [winner, phase, selectedId, activeHand, init.wildRank, turn, config.opponent, onCommentary]);
+  }, [winner, phase, selectedId, activeHand, init.wildRank, turn, config.opponent, onCommentary, onMatchEnd]);
 
   useEffect(() => {
     if (!isAiTurn || aiPausedBeat) return;
@@ -363,6 +367,7 @@ export function RummyGame({
             setCallout({ id: nextCalloutId(), text: "LUNA DECLARED SHOW!", color: "#f43f5e" });
             setWinner(2);
             sfx.lose();
+            onMatchEnd?.({ kind: "lose" });
             getOpponentComment(config, "Rummy", "Valid Show!", "win").then(onCommentary);
             return;
           }
@@ -375,7 +380,7 @@ export function RummyGame({
       }, humanThinkMs(config.difficulty, "normal"));
       return () => clearTimeout(t);
     }
-  }, [isAiTurn, aiPausedBeat, phase, discard, p2Hand, init.wildRank, config, drawCard, discardCard, pushLog, onCommentary]);
+  }, [isAiTurn, aiPausedBeat, phase, discard, p2Hand, init.wildRank, config, drawCard, discardCard, pushLog, onCommentary, onMatchEnd]);
 
   if (config.opponent === "friend" && !curtainOpen && !winner) {
     return (

@@ -122,7 +122,7 @@ export const GAMES: GameMeta[] = [
     subtitle: "100-Tile Climb & Slide",
     category: "BOARD",
     players: "1P–4P",
-    capabilities: { mode: "duel", usesDifficulty: false, usesOllama: true },
+    capabilities: { mode: "duel", usesDifficulty: true, usesOllama: true },
     controlsHint: "Space or [ ROLL DIE ] · Rolling 6 grants a bonus turn!",
     palette: {
       primary: "#4ade80",
@@ -157,13 +157,13 @@ export const GAMES: GameMeta[] = [
   {
     id: "uno",
     code: "09",
-    title: "UNO",
+    title: "LAST CARD",
     subtitle: "Wild +4 & Skip Chaos",
     category: "CARD",
     players: "1P–4P",
     hasPrivacyCurtain: true,
     capabilities: { mode: "duel", usesDifficulty: true, usesOllama: true },
-    controlsHint: "Play a matching card or [ +DRAW ] · Call [ ! UNO! ] at 1 card remaining.",
+    controlsHint: "Play a matching card or [ +DRAW ] · Call [ ! LAST CARD! ] when down to 2 cards.",
     palette: {
       primary: "#f43f5e",
       secondary: "#facc15",
@@ -202,7 +202,7 @@ export const GAMES: GameMeta[] = [
     players: "1P / 2P",
     hasPrivacyCurtain: true,
     capabilities: { mode: "duel", usesDifficulty: true, usesOllama: true },
-    controlsHint: "Draw Deck/Discard → Select card & [ DISCARD ] (or [ DECLARE SHOW ]).",
+    controlsHint: "Draw Deck/Discard → Select card & [ DISCARD SELECTED ] (or [ DECLARE SHOW ]).",
     palette: {
       primary: "#34d399",
       secondary: "#f5f5f5",
@@ -275,7 +275,7 @@ export const GAMES: GameMeta[] = [
   {
     id: "connect4",
     code: "15",
-    title: "CONNECT 4",
+    title: "FOUR IN A ROW",
     subtitle: "Gravity Chutes & Sparks",
     category: "STRATEGY",
     players: "1P / 2P",
@@ -313,7 +313,7 @@ export const GAMES: GameMeta[] = [
   {
     id: "battleship",
     code: "17",
-    title: "BATTLESHIP",
+    title: "NAVAL SALVO",
     subtitle: "Deep Sonar & Coral",
     category: "STRATEGY",
     players: "1P / 2P",
@@ -371,12 +371,12 @@ export const GAMES: GameMeta[] = [
   {
     id: "jumpman",
     code: "20",
-    title: "JUMPMAN",
-    subtitle: "Infinite-World Platformer",
+    title: "HOPPER",
+    subtitle: "Infinite-Sector Platformer",
     category: "ARCADE",
     players: "1P / 2P",
     capabilities: { mode: "solo-arcade", usesDifficulty: false, usesOllama: false, realtime: true },
-    controlsHint: "←/→ Run · Hold Space High Jump · Shift Sprint · ↓ Warp Pipe · P Pause.",
+    controlsHint: "←/→ Run · Hold Space High Jump · Shift Sprint · ↓ Conduit · P Pause.",
     palette: {
       primary: "#f97316",
       secondary: "#facc15",
@@ -409,12 +409,12 @@ export const GAMES: GameMeta[] = [
   {
     id: "tetris",
     code: "22",
-    title: "TETRIS",
-    subtitle: "7-Bag SRS Infinite Matrix",
+    title: "TETRAD",
+    subtitle: "7-Bag Infinite Matrix",
     category: "ARCADE",
     players: "1P / 2P",
     capabilities: { mode: "solo-arcade", usesDifficulty: false, usesOllama: false, realtime: true },
-    controlsHint: "←/→ Move · ↑ Rotate · ↓ Soft Drop · Space Hard Drop · C Hold · P Pause.",
+    controlsHint: "←/→ Move · ↑/Z Rotate · ↓ Soft Drop · Space Hard Drop · C/Shift Hold · Swipe/Tap · P Pause.",
     palette: {
       primary: "#22d3ee",
       secondary: "#c084fc",
@@ -544,7 +544,7 @@ export const GAMES: GameMeta[] = [
   {
     id: "wordcrack",
     code: "29",
-    title: "WORD CRACK",
+    title: "LEXICON",
     subtitle: "6-Guess 5-Letter Cipher",
     category: "PAPER",
     players: "1P / 2P",

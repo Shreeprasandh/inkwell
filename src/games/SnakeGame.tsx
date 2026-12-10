@@ -598,20 +598,23 @@ export function SnakeGame({
           const t = e.touches[0];
           touchStartRef.current = { x: t.clientX, y: t.clientY };
         }}
-        onTouchEnd={(e) => {
+        onTouchMove={(e) => {
           if (!touchStartRef.current) return;
-          const t = e.changedTouches[0];
+          const t = e.touches[0];
           const dx = t.clientX - touchStartRef.current.x;
           const dy = t.clientY - touchStartRef.current.y;
-          touchStartRef.current = null;
-          if (Math.hypot(dx, dy) < 18) return;
+          if (Math.hypot(dx, dy) < 22) return;
           if (Math.abs(dx) > Math.abs(dy)) {
             queueDirection({ x: dx > 0 ? 1 : -1, y: 0 });
           } else {
             queueDirection({ x: 0, y: dy > 0 ? 1 : -1 });
           }
+          touchStartRef.current = { x: t.clientX, y: t.clientY };
         }}
-        className="w-full max-w-[616px] aspect-[28/18] border-2 border-[#1b432b] bg-[#060a07] touch-none"
+        onTouchEnd={() => {
+          touchStartRef.current = null;
+        }}
+        className="w-full max-w-[616px] aspect-[28/18] border-2 border-[#1b432b] bg-[#070707] touch-none"
       />
     </ArcadeStage>
   );

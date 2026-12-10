@@ -22,11 +22,14 @@ const ROLL_INTERVALS = [45, 55, 70, 90, 120, 165];
  */
 export function useAnimatedDieRoll() {
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    const timers = timersRef.current;
+    mountedRef.current = true;
     return () => {
-      timers.forEach(clearTimeout);
+      mountedRef.current = false;
+      timersRef.current.forEach(clearTimeout);
+      timersRef.current = [];
     };
   }, []);
 
@@ -48,6 +51,7 @@ export function useAnimatedDieRoll() {
     ROLL_INTERVALS.forEach((stepMs, idx) => {
       elapsed += stepMs;
       const t = setTimeout(() => {
+        if (!mountedRef.current) return;
         let next = 1 + Math.floor(Math.random() * 6);
         if (next === prevFace) next = (next % 6) + 1;
         prevFace = next;
@@ -58,6 +62,7 @@ export function useAnimatedDieRoll() {
     });
 
     const settleTimer = setTimeout(() => {
+      if (!mountedRef.current) return;
       if (finalFace === 6) {
         sfx.diceSix();
         emitAsciiFx("dice", { label: "★ ROLLED A 6! ★", shape: "fountain-embers" });
@@ -115,11 +120,11 @@ export function AsciiDie({
         onClick={onClick}
         disabled={disabled || !onClick}
         aria-label={`Dice tray showing ${value}`}
-        className={`relative border px-5 py-3 bg-[#06070b] transition-all ${
+        className={`relative border px-5 py-3 bg-[#070707] transition-all ${
           onClick && !disabled ? "cursor-pointer hover:bg-white/[0.04] active:scale-[0.98]" : "cursor-default"
         } ${isSixLanded ? "animate-tile-pop" : ""}`}
         style={{
-          borderColor: rolling || isSixLanded ? "#facc15" : landCount > 0 ? `${accentColor}aa` : "#2a2f3e",
+          borderColor: rolling || isSixLanded ? "#facc15" : landCount > 0 ? `${accentColor}aa` : "#262626",
           boxShadow: isSixLanded ? "0 0 18px -4px rgba(250, 204, 21, 0.55)" : undefined,
         }}
       >

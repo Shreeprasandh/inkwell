@@ -59,7 +59,7 @@ export function LegalModal({ tab, onChangeTab, onClose }: LegalModalProps) {
                   : "border-[#242424] text-[#858585]"
               }`}
             >
-              TERMS &amp; CONDITIONS
+              TERMS &amp; COPYRIGHT
             </button>
           </div>
           <button
@@ -79,58 +79,85 @@ export function LegalModal({ tab, onChangeTab, onClose }: LegalModalProps) {
             <>
               <h2 className="text-sm font-bold text-[#f5c451]">INKWELL — PRIVACY POLICY</h2>
               <p>
-                Effective Date: December 2026. INKWELL runs 100% locally on your device. No
-                telemetry, analytics trackers, advertising cookies, or external cloud accounts are
-                used.
+                Effective Date: December 2026. INKWELL has no central user accounts, analytics
+                trackers, advertising SDKs, or telemetry. Solo AI and Pass &amp; Play run locally on
+                your device.
               </p>
               <div className="space-y-2">
-                <p className="font-bold text-[#f2f2f2]">1. Local Data &amp; Storage</p>
+                <p className="font-bold text-[#f2f2f2]">1. Local Device Storage</p>
                 <p>
-                  Your custom player handle, audio/visual preferences, favorites, and match ledger
-                  are persisted locally in your browser via <code className="text-[#f5c451]">localStorage</code>{" "}
-                  and can be exported or cleared anytime in Settings. Pass &amp; Play Privacy Curtains
-                  mask hidden boards on the same device without external telemetry.
+                  Your player handle, generated player ID, audio/visual preferences, saved favorites,
+                  and match ledger are stored locally in browser{" "}
+                  <code className="text-[#f5c451]">localStorage</code> and, in the desktop app, in
+                  your OS user-data file (<code className="text-[#f5c451]">inkwell-data.json</code>{" "}
+                  under macOS Application Support / Windows AppData). You can export or reset this
+                  data anytime in Settings. Pass &amp; Play Privacy Curtains mask hidden hands on
+                  your screen without network transmission.
                 </p>
-                <p className="font-bold text-[#f2f2f2]">2. Local Model Connections</p>
+                <p className="font-bold text-[#f2f2f2]">2. Online Multiplayer Rooms</p>
                 <p>
-                  When Local Ollama mode is enabled, prompts are routed solely to your own local
-                  machine at <code className="text-[#f5c451]">127.0.0.1:11434</code>. Nothing leaves
-                  your workstation.
+                  When you choose <strong>ONLINE P2P</strong>, your room code, chosen player handle,
+                  player ID, and live match state are transmitted only to connect you with your
+                  room opponent:
                 </p>
-                <p className="font-bold text-[#f2f2f2]">3. Generative Audio Synthesis</p>
+                <ul className="list-disc pl-5 space-y-1 text-[#b8b8b8]">
+                  <li>
+                    <strong>Global WebSocket Relay mode</strong>: messages pass ephemerally through
+                    an edge room relay (<code className="text-[#f5c451]">wss://</code>) in memory
+                    without storing match logs or sharing your IP address with opponents.
+                  </li>
+                  <li>
+                    <strong>Direct WebRTC P2P fallback mode</strong>: uses PeerJS signaling (
+                    <code className="text-[#f5c451]">0.peerjs.com</code>) and public STUN/TURN
+                    servers (<code className="text-[#f5c451]">stun.cloudflare.com</code>,{" "}
+                    <code className="text-[#f5c451]">stun.l.google.com</code>) to establish a
+                    direct peer connection, which inherently exposes your public IP address and
+                    ICE candidates to the connected peer.
+                  </li>
+                </ul>
+                <p className="font-bold text-[#f2f2f2]">3. Local Ollama Integration (Desktop / Localhost)</p>
                 <p>
-                  Adaptive music and retro SFX are synthesized live in-browser via the Web Audio
-                  API. No audio files are streamed and no microphone permissions are requested.
+                  When Local Ollama mode is active on desktop or localhost, prompts are sent solely
+                  to your own machine at <code className="text-[#f5c451]">127.0.0.1:11434</code>.
+                  Hosted web and mobile builds disable local Ollama calls.
+                </p>
+                <p className="font-bold text-[#f2f2f2]">4. Procedural Audio Synthesis</p>
+                <p>
+                  Adaptive music and retro SFX are synthesized live via the Web Audio API. No audio
+                  files are downloaded or recorded and no microphone permission is requested.
                 </p>
               </div>
             </>
           ) : (
             <>
               <h2 className="text-sm font-bold text-[#f5c451]">
-                INKWELL — TERMS, CONDITIONS &amp; COPYRIGHT
+                INKWELL — LICENSE, TERMS &amp; ATTRIBUTION
               </h2>
               <p>
-                By launching and playing INKWELL, you agree to the following local software terms:
+                INKWELL is open-source software licensed under the <strong>MIT License</strong>.
               </p>
               <div className="space-y-2">
-                <p className="font-bold text-[#f2f2f2]">1. License &amp; Permitted Use</p>
+                <p className="font-bold text-[#f2f2f2]">1. Open-Source License (MIT)</p>
                 <p>
-                  INKWELL is provided for personal, recreational, and educational use. Local
-                  Pass &amp; Play and single-player matches are provided &ldquo;as is&rdquo; without
-                  warranty of any kind.
+                  &copy; 2026 Shreeprasandh K. Permission is granted under the MIT License to use,
+                  copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the
+                  Software, subject to retaining the copyright and license notice in{" "}
+                  <code className="text-[#f5c451]">LICENSE</code>. THE SOFTWARE IS PROVIDED &ldquo;AS
+                  IS&rdquo;, WITHOUT WARRANTY OF ANY KIND.
                 </p>
-                <p className="font-bold text-[#f2f2f2]">2. Local Model Outputs</p>
+                <p className="font-bold text-[#f2f2f2]">2. Online Rooms Disclaimer</p>
                 <p>
-                  When using an optional local Ollama model for opponent commentary or 20 Questions,
-                  responses are generated by the model you selected on your own hardware.
+                  Online rooms rely on peer participation and third-party edge/signaling networks.
+                  Handles displayed in Online mode are user-chosen; do not share sensitive personal
+                  information in handles or room codes. Availability of public relays is not
+                  guaranteed.
                 </p>
-                <p className="font-bold text-[#f2f2f2]">3. Copyright &amp; Attribution</p>
+                <p className="font-bold text-[#f2f2f2]">3. Original Implementation &amp; Non-Affiliation</p>
                 <p>
-                  &copy; 2026 Shreeprasandh K. All rights reserved. INKWELL ASCII Cell Engine,
-                  cartridge UI, and original arcade implementations are authored by Shreeprasandh K.
-                  Classic board game rules (Chess, Checkers, Reversi, Mancala, Connect 4,
-                  Battleship, Liar&apos;s Dice, Ultimate Tic-Tac-Toe) are implemented cleanly from
-                  standard public game rules.
+                  The INKWELL ASCII Cell Engine, procedural audio engine, UI components, and all 32
+                  game implementations are original code by Shreeprasandh K. Classic public-domain
+                  and tabletop mechanics are implemented independently without third-party assets or
+                  endorsement from any board-game or video-game trademark holder.
                 </p>
               </div>
             </>

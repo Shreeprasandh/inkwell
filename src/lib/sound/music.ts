@@ -132,6 +132,7 @@ class AdaptiveMusicEngine {
         if (document.hidden) {
           this.stopScheduler();
         } else {
+          audioBus.unlock();
           this.tryStart();
         }
       });

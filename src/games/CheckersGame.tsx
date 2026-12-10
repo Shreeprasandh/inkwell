@@ -278,6 +278,15 @@ export function CheckersGame({
       setLastMove(snap.lastMove);
       setWinner(snap.winner);
       setSelected(snap.lockedPiece);
+      let p1Count = 0;
+      let p2Count = 0;
+      for (const row of snap.board) {
+        for (const cell of row) {
+          if (isP1(cell)) p1Count++;
+          else if (isP2(cell)) p2Count++;
+        }
+      }
+      onScoreChange?.(localSeat === 1 ? p1Count : p2Count);
       sfx.click();
       if (snap.winner && !remoteEndFiredRef.current) {
         remoteEndFiredRef.current = true;
@@ -288,11 +297,15 @@ export function CheckersGame({
         } else {
           sfx.lose();
         }
-        onMatchEnd?.({ kind: won ? "win" : "lose" });
+        onMatchEnd?.({ kind: won ? "win" : "lose", score: localSeat === 1 ? p1Count : p2Count });
       }
     },
     onGuestIntent: (m) => {
-      if (turn === 2) executeHostMove(m, false);
+      if (turn !== 2 || winner) return;
+      const legal = moves.find(
+        (lm) => lm.fr === m.fr && lm.fc === m.fc && lm.tr === m.tr && lm.tc === m.tc,
+      );
+      if (legal) executeHostMove(legal, false);
     },
   });
 
@@ -366,7 +379,7 @@ export function CheckersGame({
         <span className="text-[#ef4444] font-bold">(●) P1 CRIMSON: {counts.p1}</span>
         <span className="text-[#7a7a7a]">|</span>
         <span className="text-[#fde68a] font-bold">
-          (○) {config.opponent === "friend" ? "P2" : "LUNA"} GOLD: {counts.p2}
+          (○) {remote ? (remote.role === "guest" ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2" : "LUNA"} GOLD: {counts.p2}
         </span>
       </div>
 
@@ -418,15 +431,35 @@ export function CheckersGame({
                   }}
                 >
                   {cell === 1 ? (
-                    <pre className="text-[8px] sm:text-[10px] leading-tight font-bold">{"(●)\n▀▀▀"}</pre>
+                    <span
+                      className="w-6 h-6 sm:w-9 sm:h-9 md:w-10 md:h-10 rounded-full border-2 border-[#080506] bg-[#ef4444] shadow-[0_2px_6px_rgba(0,0,0,0.85)] flex items-center justify-center ring-1 ring-white/35"
+                      title="P1 Crimson Piece"
+                    >
+                      <span className="w-[42%] h-[42%] rounded-full border border-[#080506]/60" />
+                    </span>
                   ) : cell === 2 ? (
-                    <pre className="text-[8px] sm:text-[10px] leading-tight font-bold">{"+K+\n[●]"}</pre>
+                    <span
+                      className="w-6 h-6 sm:w-9 sm:h-9 md:w-10 md:h-10 rounded-full border-2 border-[#080506] bg-[#ef4444] text-[#080506] shadow-[0_2px_8px_rgba(0,0,0,0.9)] flex items-center justify-center ring-2 ring-[#fde68a] font-black text-xs sm:text-base md:text-lg leading-none"
+                      title="P1 Crimson King"
+                    >
+                      ♛
+                    </span>
                   ) : cell === 3 ? (
-                    <pre className="text-[8px] sm:text-[10px] leading-tight font-bold">{"(○)\n▀▀▀"}</pre>
+                    <span
+                      className="w-6 h-6 sm:w-9 sm:h-9 md:w-10 md:h-10 rounded-full border-2 border-[#080506] bg-[#fde68a] shadow-[0_2px_6px_rgba(0,0,0,0.85)] flex items-center justify-center"
+                      title="P2 Gold Piece"
+                    >
+                      <span className="w-[42%] h-[42%] rounded-full border border-[#080506]/45" />
+                    </span>
                   ) : cell === 4 ? (
-                    <pre className="text-[8px] sm:text-[10px] leading-tight font-bold">{"+K+\n[○]"}</pre>
+                    <span
+                      className="w-6 h-6 sm:w-9 sm:h-9 md:w-10 md:h-10 rounded-full border-2 border-[#080506] bg-[#fde68a] text-[#080506] shadow-[0_2px_8px_rgba(0,0,0,0.9)] flex items-center justify-center ring-2 ring-[#ef4444]/80 font-black text-xs sm:text-base md:text-lg leading-none"
+                      title="P2 Gold King"
+                    >
+                      ♛
+                    </span>
                   ) : targetMove ? (
-                    <span className="text-[10px] sm:text-xs font-bold text-[#fde68a]">[◎]</span>
+                    <span className="text-xs sm:text-base font-bold text-[#fde68a]">[◎]</span>
                   ) : dark ? (
                     <span className="text-[8px] sm:text-[10px] opacity-25">░░</span>
                   ) : null}

@@ -71,6 +71,7 @@ export type RemotePacket =
   | { kind: "PONG"; ts: number }
   | { kind: "LAUNCH"; gameId: GameId }
   | { kind: "RESET" }
+  | { kind: "LOBBY_RETURN" }
   | { kind: "LEAVE" }
   | { kind: "SYNC_REQ"; gameId: GameId }
   | { kind: "GAME_STATE"; gameId: GameId; seq: number; state: unknown }

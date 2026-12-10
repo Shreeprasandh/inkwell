@@ -24,10 +24,12 @@ export function HangmanGame({
   config,
   onStatusChange,
   onCommentary,
+  onMatchEnd,
 }: {
   config: MatchConfig;
   onStatusChange: (s: string) => void;
   onCommentary: (t: string) => void;
+  onMatchEnd?: (outcome: { kind: "win" | "lose" | "draw"; score?: number }) => void;
 }) {
   const [entry, setEntry] = useState<{ word: string; hint: string }>(() => pickNextHangmanWord());
   const [guessed, setGuessed] = useState<string[]>([]);
@@ -93,6 +95,7 @@ export function HangmanGame({
           sfx.win();
           emitAsciiFx("win");
           onCommentary("Word cracked!");
+          onMatchEnd?.({ kind: "win" });
         }
       } else {
         sfx.error();
@@ -101,10 +104,11 @@ export function HangmanGame({
         if (nextMistakes >= 6) {
           sfx.lose();
           onCommentary(`The word was ${entry.word}.`);
+          onMatchEnd?.({ kind: "lose" });
         }
       }
     },
-    [loadingOllama, locked, curtainOpen, solved, lost, guessed, entry.word, onCommentary],
+    [loadingOllama, locked, curtainOpen, solved, lost, guessed, entry.word, onCommentary, onMatchEnd],
   );
 
   useEffect(() => {
@@ -119,41 +123,52 @@ export function HangmanGame({
   }, [loadingOllama, locked, curtainOpen, solved, lost, guessLetter]);
 
   if (config.opponent === "friend" && !locked) {
+    const lockWord = () => {
+      if (customWord.trim().length < 3) return;
+      sfx.click();
+      setEntry({
+        word: customWord.trim().toUpperCase(),
+        hint: customHint.trim() || "Custom Player 1 word",
+      });
+      setLocked(true);
+      setCurtainOpen(false);
+    };
     return (
-      <div className="flex flex-col items-center gap-4 py-6">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          lockWord();
+        }}
+        className="flex flex-col items-center gap-4 py-6 w-full px-2"
+      >
         <p className="text-xs text-[#fda4af] text-center">PLAYER 1: Enter a secret word (A–Z, up to 18 chars) and optional clue.</p>
         <input
           type="password"
+          autoComplete="off"
+          enterKeyHint="next"
           maxLength={18}
           value={customWord}
           onChange={(e) => setCustomWord(e.target.value.replace(/[^a-zA-Z]/g, ""))}
           placeholder="Secret word..."
-          className="bg-[#0b0709] border border-[#fda4af] px-4 py-2 text-sm outline-none max-w-full"
+          className="w-full max-w-xs bg-[#070707] border border-[#fda4af] px-4 py-2 text-base sm:text-sm outline-none"
         />
         <input
           type="text"
+          autoComplete="off"
+          enterKeyHint="done"
           value={customHint}
           onChange={(e) => setCustomHint(e.target.value)}
           placeholder="Optional clue..."
-          className="bg-[#0b0709] border border-[#2e2e2e] px-4 py-2 text-xs outline-none"
+          className="w-full max-w-xs bg-[#070707] border border-[#2e2e2e] px-4 py-2 text-base sm:text-xs outline-none"
         />
         <button
-          type="button"
+          type="submit"
           disabled={customWord.trim().length < 3}
-          onClick={() => {
-            sfx.click();
-            setEntry({
-              word: customWord.trim().toUpperCase(),
-              hint: customHint.trim() || "Custom Player 1 word",
-            });
-            setLocked(true);
-            setCurtainOpen(false);
-          }}
           className="px-5 py-2 text-xs font-bold border border-[#fda4af] text-[#fda4af] disabled:opacity-30 cursor-pointer"
         >
           [ LOCK WORD &amp; PASS TO P2 ]
         </button>
-      </div>
+      </form>
     );
   }
 

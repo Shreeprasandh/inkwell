@@ -82,6 +82,7 @@ interface LudoSnapshot {
   die: number | null;
   spinFace: number;
   rolling: boolean;
+  stepping?: boolean;
   winnerCorner: number | null;
   note: string;
 }
@@ -125,6 +126,7 @@ export function LudoGame({
   const effectiveCount: 2 | 3 | 4 = remote ? 2 : seatCount;
   const activeCorners = useMemo(() => cornersForCount(effectiveCount), [effectiveCount]);
   const stepping = hopJob !== null;
+  const [remoteStepping, setRemoteStepping] = useState(false);
 
   // Map Remote 2P: Host = Corner 0 (RED), Guest = Corner 2 (GOLD)
   const localSeat = remote?.localSeat ?? 1;
@@ -140,10 +142,54 @@ export function LudoGame({
   const canLocalAct =
     !isAiTurn &&
     winnerCorner === null &&
+    !stepping &&
+    !remoteStepping &&
     (!remote || (remote.status === "connected" && turnCorner === localCorner));
 
   const remoteEndFiredRef = useRef(false);
-  const pushRef = useRef<(s?: LudoSnapshot) => void>(() => {});
+  const guestHandlerRef = useRef<(act: LudoIntent) => void>(() => {});
+
+  const { sendIntent, pushState } = useRemoteGameSync<LudoSnapshot, LudoIntent>({
+    gameId: "ludo",
+    remote,
+    getSnapshot: () => ({
+      tokensByCorner,
+      activeCorners,
+      turnCorner,
+      die,
+      spinFace,
+      rolling,
+      stepping,
+      winnerCorner,
+      note,
+    }),
+    applySnapshot: (snap) => {
+      setTokensByCorner(snap.tokensByCorner);
+      setTurnCorner(snap.turnCorner);
+      setDie(snap.die);
+      setSpinFace(snap.spinFace);
+      setRolling(snap.rolling);
+      setRemoteStepping(Boolean(snap.stepping));
+      setWinnerCorner(snap.winnerCorner);
+      setNote(snap.note);
+      if (snap.rolling) sfx.dice();
+      else if (snap.die !== null) sfx.dieLand();
+      else sfx.click();
+      onScoreChange?.((snap.tokensByCorner[localCorner] ?? []).filter((p) => p === 57).length);
+      if (snap.winnerCorner !== null && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        const won = snap.winnerCorner === localCorner;
+        if (won) {
+          emitAsciiFx("win");
+          sfx.win();
+        } else {
+          sfx.lose();
+        }
+        onMatchEnd?.({ kind: won ? "win" : "lose" });
+      }
+    },
+    onGuestIntent: (act) => guestHandlerRef.current(act),
+  });
 
   const getSeatLabel = useCallback(
     (corner: number) => {
@@ -209,7 +255,7 @@ export function LudoGame({
     const who = getSeatLabel(turnCorner);
     const rollMsg = `${who} ROLLING...`;
     setNote(rollMsg);
-    pushRef.current({
+    pushState({
       tokensByCorner,
       activeCorners,
       turnCorner,
@@ -235,7 +281,7 @@ export function LudoGame({
           ? `${who} ROLLED ${rolled} — NO MOVES, TURN PASSES`
           : `${who} ROLLED ${rolled} — PICK A HIGHLIGHTED TOKEN`;
         setNote(resMsg);
-        pushRef.current({
+        pushState({
           tokensByCorner,
           activeCorners,
           turnCorner,
@@ -258,6 +304,7 @@ export function LudoGame({
     activeCorners,
     spinFace,
     rollWithPhysics,
+    pushState,
   ]);
 
   // Auto-pass turn cleanly when rolled die has zero legal moves (Host only)
@@ -271,7 +318,7 @@ export function LudoGame({
       setTurnCorner(next);
       const nextNote = `${getSeatLabel(next)} TURN — ROLL DIE`;
       setNote(nextNote);
-      pushRef.current({
+      pushState({
         tokensByCorner,
         activeCorners,
         turnCorner: next,
@@ -297,6 +344,7 @@ export function LudoGame({
     tokensByCorner,
     activeCorners,
     spinFace,
+    pushState,
   ]);
 
   const moveHostToken = useCallback(
@@ -305,60 +353,33 @@ export function LudoGame({
       const rolled = die;
       const curProg = (tokensByCorner[turnCorner] ?? [])[tokenIdx];
       const nextProg = curProg === -1 ? 0 : curProg + rolled;
+      const moveNote = `${getSeatLabel(turnCorner)} MOVING TOKEN...`;
       setDie(null);
       setHasMovedOnce(true);
+      setNote(moveNote);
       setHopJob({ corner: turnCorner, tokenIdx, targetProg: nextProg, rolled });
+      pushState({
+        tokensByCorner,
+        activeCorners,
+        turnCorner,
+        die: null,
+        spinFace,
+        rolling: false,
+        stepping: true,
+        winnerCorner: null,
+        note: moveNote,
+      });
     },
-    [die, winnerCorner, stepping, movableIndices, tokensByCorner, turnCorner],
+    [die, winnerCorner, stepping, movableIndices, tokensByCorner, turnCorner, activeCorners, spinFace, getSeatLabel, pushState],
   );
 
-  const { sendIntent, pushState } = useRemoteGameSync<LudoSnapshot, LudoIntent>({
-    gameId: "ludo",
-    remote,
-    getSnapshot: () => ({
-      tokensByCorner,
-      activeCorners,
-      turnCorner,
-      die,
-      spinFace,
-      rolling,
-      winnerCorner,
-      note,
-    }),
-    applySnapshot: (snap) => {
-      setTokensByCorner(snap.tokensByCorner);
-      setTurnCorner(snap.turnCorner);
-      setDie(snap.die);
-      setSpinFace(snap.spinFace);
-      setRolling(snap.rolling);
-      setWinnerCorner(snap.winnerCorner);
-      setNote(snap.note);
-      if (snap.rolling) sfx.dice();
-      else if (snap.die !== null) sfx.dieLand();
-      else sfx.click();
-      onScoreChange?.((snap.tokensByCorner[localCorner] ?? []).filter((p) => p === 57).length);
-      if (snap.winnerCorner !== null && !remoteEndFiredRef.current) {
-        remoteEndFiredRef.current = true;
-        const won = snap.winnerCorner === localCorner;
-        if (won) {
-          emitAsciiFx("win");
-          sfx.win();
-        } else {
-          sfx.lose();
-        }
-        onMatchEnd?.({ kind: won ? "win" : "lose" });
-      }
-    },
-    onGuestIntent: (act) => {
+  useEffect(() => {
+    guestHandlerRef.current = (act) => {
       if (turnCorner !== 2) return;
       if (act.type === "ROLL") rollHostDie();
       else if (act.type === "MOVE") moveHostToken(act.tokenIdx);
-    },
-  });
-
-  useEffect(() => {
-    pushRef.current = pushState;
-  }, [pushState]);
+    };
+  }, [turnCorner, rollHostDie, moveHostToken]);
 
   const rollDie = useCallback(() => {
     if (!canLocalAct || rolling || stepping || die !== null) return;
@@ -396,13 +417,14 @@ export function LudoGame({
           c === corner ? arr.map((v, i) => (i === tokenIdx ? nextStep : v)) : arr,
         );
         setTokensByCorner(updated);
-        pushRef.current({
+        pushState({
           tokensByCorner: updated,
           activeCorners,
           turnCorner,
           die: null,
           spinFace,
           rolling: false,
+          stepping: true,
           winnerCorner: null,
           note,
         });
@@ -448,7 +470,7 @@ export function LudoGame({
         const myCrowned = (nextAll[localCorner] ?? []).filter((p) => p === 57).length;
         onScoreChange?.(myCrowned);
         const winMsg = `${getSeatLabel(corner)} CROWNED ALL 4!`;
-        pushRef.current({
+        pushState({
           tokensByCorner: nextAll,
           activeCorners,
           turnCorner: corner,
@@ -488,7 +510,7 @@ export function LudoGame({
         setNote(nextNote);
       }
 
-      pushRef.current({
+      pushState({
         tokensByCorner: nextAll,
         activeCorners,
         turnCorner: nextCorner,
@@ -526,6 +548,7 @@ export function LudoGame({
     onCommentary,
     onMatchEnd,
     onScoreChange,
+    pushState,
   ]);
 
   // Multi-Bot AI Roll + Smart Capture/Threat Selection
@@ -616,9 +639,13 @@ export function LudoGame({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"]')) return;
-      if (e.code === "Space" && canLocalAct && die === null && !rolling && !stepping) {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.code === "Space") {
         e.preventDefault();
-        rollDie();
+        if (canLocalAct && die === null && !rolling && !stepping) {
+          rollDie();
+        }
       }
     };
     window.addEventListener("keydown", onKey);
@@ -737,29 +764,56 @@ export function LudoGame({
                   type="button"
                   disabled={!interactiveToken}
                   onClick={() => interactiveToken && moveToken(interactiveToken.idx)}
-                  className={`w-[17px] h-[17px] sm:w-7 sm:h-7 border flex items-center justify-center text-[9px] sm:text-xs font-bold transition-all ${
-                    interactiveToken ? "cursor-pointer scale-110 ring-1 ring-[#f2f2f2]" : "cursor-default"
-                  } ${isMovingHere ? "animate-token-hop" : ""}`}
+                  className={`relative w-[19px] h-[19px] sm:w-8 sm:h-8 md:w-9 md:h-9 border flex items-center justify-center text-[10px] sm:text-xs font-bold transition-all ${
+                    interactiveToken
+                      ? "cursor-pointer scale-110 z-20 ring-2 ring-white shadow-[0_0_12px_rgba(255,255,255,0.45)]"
+                      : "cursor-default"
+                  } ${isMovingHere ? "animate-token-hop z-30" : ""}`}
                   style={{ backgroundColor: bg, borderColor: border }}
                 >
                   {yardToken ? (
-                    <span style={{ color: CORNER_META[yardToken.corner].hex }}>●</span>
+                    <span
+                      className={`w-[78%] h-[78%] rounded-full border sm:border-2 border-[#090807] flex items-center justify-center shadow-[0_2px_5px_rgba(0,0,0,0.85)] ${
+                        yardToken.corner === localCorner ? "ring-1 sm:ring-2 ring-white/80" : ""
+                      } ${interactiveToken ? "animate-pulse" : ""}`}
+                      style={{ backgroundColor: CORNER_META[yardToken.corner].hex }}
+                    >
+                      {yardToken.corner === localCorner && (
+                        <span className="w-[34%] h-[34%] rounded-full bg-[#090807]" />
+                      )}
+                    </span>
                   ) : uniqueCorners.length > 1 ? (
-                    <span className="grid grid-cols-2 gap-px leading-none text-[6px] sm:text-[8px]">
+                    <span className="grid grid-cols-2 gap-0.5 place-items-center leading-none">
                       {uniqueCorners.map((cr) => (
-                        <span key={cr} style={{ color: CORNER_META[cr].hex }}>
-                          ●
-                        </span>
+                        <span
+                          key={cr}
+                          className={`w-2 h-2 sm:w-3 sm:h-3 md:w-3.5 md:h-3.5 rounded-full border border-[#090807] shadow-sm ${
+                            cr === localCorner ? "ring-1 ring-white/90" : ""
+                          }`}
+                          style={{ backgroundColor: CORNER_META[cr].hex }}
+                        />
                       ))}
                     </span>
                   ) : tokensHere.length > 0 ? (
-                    <span style={{ color: CORNER_META[tokensHere[0].corner].hex }}>
-                      {tokensHere.length > 1 ? tokensHere.length : "●"}
+                    <span
+                      className={`w-[78%] h-[78%] rounded-full border sm:border-2 border-[#090807] flex items-center justify-center font-black shadow-[0_2px_6px_rgba(0,0,0,0.9)] ${
+                        tokensHere[0].corner === localCorner ? "ring-1 sm:ring-2 ring-white/85" : ""
+                      } ${interactiveToken ? "animate-pulse" : ""}`}
+                      style={{
+                        backgroundColor: CORNER_META[tokensHere[0].corner].hex,
+                        color: "#090807",
+                      }}
+                    >
+                      {tokensHere.length > 1 ? (
+                        <span className="text-[9px] sm:text-xs md:text-sm leading-none">{tokensHere.length}</span>
+                      ) : tokensHere[0].corner === localCorner ? (
+                        <span className="w-[34%] h-[34%] rounded-full bg-[#090807]" />
+                      ) : null}
                     </span>
                   ) : r === 7 && c === 7 ? (
-                    <span className="text-[#fbbf24]">♔</span>
+                    <span className="text-sm sm:text-xl md:text-2xl text-[#fbbf24]">♔</span>
                   ) : isSafe ? (
-                    <span className="text-[#707070] text-[8px] sm:text-[9px]">★</span>
+                    <span className="text-[9px] sm:text-xs text-[#858585]">★</span>
                   ) : null}
                 </button>
               );

@@ -6,10 +6,13 @@ import { fetchOllamaStatus, type OllamaStatus } from "@/lib/ai/ollamaClient";
 import { GAMES, getGameMeta } from "@/lib/games/registry";
 import type { PeerRoomController } from "@/lib/net/peerSession";
 import {
+  setMusicPref,
+  setSfxPref,
   toggleFavoriteGame,
   useGameStats,
   useInkwellPrefs,
 } from "@/lib/games/stats";
+import { useCanUseLocalOllama } from "@/lib/platform/device";
 import { AsciiControllerLogo } from "@/components/AsciiControllerLogo";
 import { CartridgePreview } from "@/components/CartridgePreview";
 import { LauncherBackground } from "@/components/LauncherBackground";
@@ -33,6 +36,7 @@ type CategoryFilter = (typeof CATEGORIES)[number];
 export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: LauncherProps) {
   const stats = useGameStats();
   const prefs = useInkwellPrefs();
+  const canUseOllama = useCanUseLocalOllama();
 
   const [ollama, setOllama] = useState<OllamaStatus>({ online: false, models: [] });
   const [refreshingOllama, setRefreshingOllama] = useState(false);
@@ -86,6 +90,13 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
   }, [config, onChangeConfig]);
 
   useEffect(() => {
+    if (!canUseOllama && config.opponent === "ollama") {
+      onChangeConfig({ ...config, opponent: "luna" });
+    }
+  }, [canUseOllama, config, onChangeConfig]);
+
+  useEffect(() => {
+    if (!canUseOllama) return;
     let active = true;
     fetchOllamaStatus().then((res) => {
       if (!active) return;
@@ -98,7 +109,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [canUseOllama]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<CategoryFilter, number> = {
@@ -153,7 +164,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
   };
 
   return (
-    <div className="relative min-h-screen bg-[#070707] text-[#ededed] flex flex-col">
+    <div className="relative min-h-dvh bg-[#070707] text-[#ededed] flex flex-col">
       <LauncherBackground
         hoverColors={
           hoveredGame ? [hoveredGame.palette.rgbPrimary, hoveredGame.palette.rgbSecondary] : null
@@ -184,9 +195,14 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                 )}
               </div>
               <p className="text-xs text-[#a3a3a3] mt-1 max-w-md">
-                {GAMES.length} playable ASCII classics. Challenge <span className="text-[#ededed]">Luna</span>,
-                local <span className="text-[#ededed]">Ollama</span>, or a{" "}
-                <span className="text-[#ededed]">Friend</span> on one screen.
+                {GAMES.length} playable ASCII classics. Challenge <span className="text-[#ededed]">Luna</span>,{" "}
+                {canUseOllama && (
+                  <>
+                    local <span className="text-[#ededed]">Ollama</span>,{" "}
+                  </>
+                )}
+                a <span className="text-[#ededed]">Friend</span> locally, or duel{" "}
+                <span className="text-[#ededed]">Online</span>.
               </p>
             </div>
           </div>
@@ -202,6 +218,19 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
               className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer tabular-nums"
             >
               @{prefs.playerName}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const nextMuted = !(prefs.sfxMuted && prefs.musicMuted);
+                setSfxPref(nextMuted);
+                setMusicPref(nextMuted);
+                if (!nextMuted) sfx.click();
+              }}
+              title="Quick mute/unmute audio"
+              className="whitespace-nowrap shrink-0 px-2.5 py-1.5 text-xs border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed] cursor-pointer"
+            >
+              {prefs.sfxMuted && prefs.musicMuted ? "[ ♪ OFF ]" : "[ ♪ ON ]"}
             </button>
             <button
               type="button"
@@ -234,7 +263,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
             {(
               [
                 { id: "luna", label: "LUNA ENGINE" },
-                { id: "ollama", label: "LOCAL OLLAMA" },
+                ...(canUseOllama ? [{ id: "ollama" as const, label: "LOCAL OLLAMA" }] : []),
                 { id: "friend", label: "PASS & PLAY" },
                 { id: "remote", label: "ONLINE P2P" },
               ] as const
@@ -391,7 +420,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search games... ( / )"
-                className="w-full bg-[#0a0a0a] border border-[#242424] focus:border-[#f5c451] px-2.5 py-1 text-xs text-[#ededed] placeholder:text-[#707070] outline-none"
+                className="w-full bg-[#0a0a0a] border border-[#242424] focus:border-[#f5c451] px-2.5 py-1 text-base sm:text-xs text-[#ededed] placeholder:text-[#707070] outline-none"
               />
             </div>
             <span className="text-[11px] text-[#858585] tabular-nums shrink-0">
@@ -539,7 +568,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
 
       <footer className="relative z-10 border-t border-[#242424] bg-[#0a0a0a]/94 py-4 mt-6">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#858585]">
-          <span>&copy; 2026 SHREEPRASANDH K · INKWELL ASCII ARCADE. ALL RIGHTS RESERVED.</span>
+          <span>MIT LICENSE · &copy; 2026 SHREEPRASANDH K · INKWELL ASCII ARCADE.</span>
           <div className="flex flex-wrap items-center gap-4">
             <button
               type="button"

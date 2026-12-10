@@ -195,7 +195,7 @@ export function UnoGame({
 
   useEffect(() => {
     if (winnerSeat !== null) {
-      onStatusChange(`${getSeatName(winnerSeat)} WINS UNO!`);
+      onStatusChange(`${getSeatName(winnerSeat)} WINS LAST CARD!`);
     } else {
       const colorName = UNO_COLOR_STYLE[activeColor].name;
       onStatusChange(
@@ -574,7 +574,9 @@ export function UnoGame({
       setActionLog(snap.actionLog);
       setCallout(snap.callout);
       setPendingWild(null);
-      setUnoCalled(false);
+      if (snap.myHand.length !== 2 || snap.turn - 1 !== localSeatIdx) {
+        setUnoCalled(false);
+      }
       sfx.cardFlip();
       if (snap.winner && !remoteEndFiredRef.current) {
         remoteEndFiredRef.current = true;
@@ -724,7 +726,7 @@ export function UnoGame({
       playerCount={activeHand.length}
       playerTurn={turnSeat === viewedSeat && winnerSeat === null}
       playerSkipped={skippedSeat === viewedSeat}
-      tableTag={`${effectiveSeats}P UNO · ${visibleDeckCount} IN DECK`}
+      tableTag={`${effectiveSeats}P LAST CARD · ${visibleDeckCount} IN DECK`}
       callout={callout}
       centerContent={
         <div className="flex flex-col items-center gap-3 py-1 w-full">
@@ -824,7 +826,7 @@ export function UnoGame({
                   : "border-[#facc15] text-[#facc15]"
               }`}
             >
-              {unoCalled ? "[ UNO! CALLED ✓ ]" : "[ ! CALL UNO! BEFORE PLAYING ]"}
+              {unoCalled ? "[ LAST CARD! CALLED ✓ ]" : "[ ! CALL LAST CARD! ]"}
             </button>
           )}
         </>

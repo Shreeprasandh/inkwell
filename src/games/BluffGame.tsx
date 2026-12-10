@@ -465,7 +465,7 @@ export function BluffGame({
                 <select
                   value={activeRank}
                   onChange={(e) => setActiveRank(e.target.value as (typeof RANKS)[number])}
-                  className="bg-[#09070d] text-[#fbbf24] font-bold outline-none px-1"
+                  className="bg-[#070707] text-[#fbbf24] font-bold outline-none px-1 text-base sm:text-xs"
                 >
                   {RANKS.map((r) => (
                     <option key={r} value={r}>

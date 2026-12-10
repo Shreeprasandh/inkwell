@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DataConnection, Peer } from "peerjs";
 import type { RemotePacket, RemoteSession, RemoteStatus } from "@/lib/ai/types";
 import { getPrefsSnapshot } from "@/lib/games/stats";
@@ -9,7 +9,7 @@ const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 function generateRoomCode(prefix = ""): string {
   let code = prefix;
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 6; i++) {
     code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
   }
   return code;
@@ -20,6 +20,30 @@ function sanitizeRoomCode(raw: string): string {
 }
 
 const PEER_PREFIX = "inkwell-arcade-v2-";
+const DEFAULT_RELAY_URL = process.env.NEXT_PUBLIC_RELAY_URL?.trim() || "";
+const TURN_URLS = process.env.NEXT_PUBLIC_TURN_URLS?.trim() || "";
+const TURN_USER = process.env.NEXT_PUBLIC_TURN_USERNAME?.trim() || "";
+const TURN_CRED = process.env.NEXT_PUBLIC_TURN_CREDENTIAL?.trim() || "";
+
+function buildIceServers(): RTCIceServer[] {
+  const servers: RTCIceServer[] = [
+    { urls: "stun:stun.cloudflare.com:3478" },
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun2.l.google.com:19302" },
+  ];
+  if (TURN_URLS) {
+    const urls = TURN_URLS.split(",").map((u) => u.trim()).filter(Boolean);
+    if (urls.length > 0) {
+      servers.push({
+        urls,
+        ...(TURN_USER ? { username: TURN_USER } : {}),
+        ...(TURN_CRED ? { credential: TURN_CRED } : {}),
+      });
+    }
+  }
+  return servers;
+}
 
 export interface PeerRoomController {
   session: RemoteSession | null;
@@ -28,6 +52,7 @@ export interface PeerRoomController {
   role: "host" | "guest" | null;
   peerName: string;
   errorMsg: string | null;
+  transportMode: "relay" | "webrtc" | "loopback" | null;
   hostRoom: (opts?: { localLoopback?: boolean; fixedCode?: string }) => Promise<void>;
   joinRoom: (rawCode: string) => Promise<void>;
   disconnect: () => void;
@@ -40,13 +65,20 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
   const [peerName, setPeerName] = useState("");
   const [peerId, setPeerId] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [transportMode, setTransportMode] = useState<"relay" | "webrtc" | "loopback" | null>(null);
 
   const peerRef = useRef<Peer | null>(null);
   const connRef = useRef<DataConnection | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const wsReconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dialTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const channelRef = useRef<BroadcastChannel | null>(null);
   const senderTokenRef = useRef<string>("");
   const statusRef = useRef<RemoteStatus>("idle");
   const roleRef = useRef<"host" | "guest" | null>(null);
+  const roomCodeRef = useRef("");
+  const manualCloseRef = useRef(false);
+  const lastSeenRef = useRef<number>(0);
   const packetListeners = useRef(new Set<(pkt: RemotePacket) => void>());
   const externalCbRef = useRef(onPacketExternal);
 
@@ -59,7 +91,28 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     setStatus(next);
   }, []);
 
+  const clearTimers = useCallback(() => {
+    if (dialTimerRef.current) {
+      clearTimeout(dialTimerRef.current);
+      dialTimerRef.current = null;
+    }
+    if (wsReconnectTimerRef.current) {
+      clearTimeout(wsReconnectTimerRef.current);
+      wsReconnectTimerRef.current = null;
+    }
+  }, []);
+
   const cleanupTransport = useCallback(() => {
+    manualCloseRef.current = true;
+    clearTimers();
+    if (wsRef.current) {
+      try {
+        wsRef.current.close();
+      } catch {
+        // Ignore close errors
+      }
+      wsRef.current = null;
+    }
     if (connRef.current) {
       try {
         connRef.current.close();
@@ -84,9 +137,17 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
       }
       channelRef.current = null;
     }
-  }, []);
+  }, [clearTimers]);
 
   const sendPacket = useCallback((pkt: RemotePacket) => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      try {
+        wsRef.current.send(JSON.stringify(pkt));
+      } catch {
+        // Ignore transient WS send error
+      }
+      return;
+    }
     if (connRef.current && connRef.current.open) {
       try {
         connRef.current.send(pkt);
@@ -108,13 +169,24 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
   }, []);
 
   const handleIncomingPacket = useCallback(
-    (pkt: RemotePacket) => {
-      if (!pkt || typeof pkt !== "object" || !("kind" in pkt)) return;
+    (raw: unknown) => {
+      if (!raw || typeof raw !== "object" || !("kind" in raw)) return;
+      lastSeenRef.current = Date.now();
+      const rawKind = (raw as { kind?: unknown }).kind;
+
+      if (rawKind === "__RELAY_PEER_READY") {
+        const prefs = getPrefsSnapshot();
+        sendPacket({ kind: "HELLO", name: prefs.playerName, playerId: prefs.playerId });
+        return;
+      }
+      const pkt = raw as RemotePacket;
       if (pkt.kind === "HELLO") {
         setPeerName(pkt.name);
         setPeerId(pkt.playerId);
         if (statusRef.current !== "connected") {
+          clearTimers();
           updateStatus("connected");
+          setErrorMsg(null);
           const prefs = getPrefsSnapshot();
           sendPacket({ kind: "HELLO", name: prefs.playerName, playerId: prefs.playerId });
         }
@@ -131,20 +203,32 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         updateStatus("disconnected");
         setErrorMsg("Opponent left the room.");
       }
-      packetListeners.current.forEach((cb) => cb(pkt));
-      externalCbRef.current?.(pkt);
+      packetListeners.current.forEach((cb) => cb(pkt as RemotePacket));
+      externalCbRef.current?.(pkt as RemotePacket);
     },
-    [sendPacket, updateStatus],
+    [clearTimers, sendPacket, updateStatus],
   );
 
-  // Heartbeat keep-alive when connected
+  // Heartbeat keep-alive + dead-peer timeout check when connected
   useEffect(() => {
     if (status !== "connected") return;
+    lastSeenRef.current = Date.now();
     const id = setInterval(() => {
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        try {
+          wsRef.current.send("__PING");
+        } catch {
+          // Ignore
+        }
+      }
       sendPacket({ kind: "PING", ts: Date.now() });
+      if (Date.now() - lastSeenRef.current > 12500) {
+        updateStatus("disconnected");
+        setErrorMsg("Connection timed out — opponent unreachable.");
+      }
     }, 3000);
     return () => clearInterval(id);
-  }, [status, sendPacket]);
+  }, [status, sendPacket, updateStatus]);
 
   useEffect(() => {
     return () => cleanupTransport();
@@ -156,11 +240,13 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     }
     cleanupTransport();
     roleRef.current = null;
+    roomCodeRef.current = "";
     setRole(null);
     setRoomCode("");
     setPeerName("");
     setPeerId("");
     setErrorMsg(null);
+    setTransportMode(null);
     updateStatus("idle");
   }, [cleanupTransport, sendPacket, updateStatus]);
 
@@ -171,6 +257,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         updateStatus("error");
         return;
       }
+      setTransportMode("loopback");
       const token = `${seatRole}-${Math.random().toString(36).slice(2, 8)}`;
       senderTokenRef.current = token;
       const ch = new BroadcastChannel(`inkwell-local-${code}`);
@@ -192,10 +279,89 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     [handleIncomingPacket, updateStatus],
   );
 
+  const connectWebSocketRelay = useCallback(
+    (code: string, seatRole: "host" | "guest", initialAttempt = 0) => {
+      const base = DEFAULT_RELAY_URL.replace(/\/$/, "");
+      const wsBase = base.startsWith("https://")
+        ? base.replace(/^https:\/\//, "wss://")
+        : base.startsWith("http://")
+          ? base.replace(/^http:\/\//, "ws://")
+          : base;
+
+      setTransportMode("relay");
+
+      const openSocket = (attempt: number) => {
+        const ws = new WebSocket(`${wsBase}/room/${code}?role=${seatRole}`);
+        wsRef.current = ws;
+
+        if (seatRole === "guest" && attempt === 0) {
+          dialTimerRef.current = setTimeout(() => {
+            if (statusRef.current === "joining") {
+              setErrorMsg(`Timed out reaching room "${code}". Verify code or host status.`);
+              updateStatus("error");
+              try {
+                ws.close();
+              } catch {
+                // Ignore
+              }
+            }
+          }, 15000);
+        }
+
+        ws.onopen = () => {
+          lastSeenRef.current = Date.now();
+          const prefs = getPrefsSnapshot();
+          ws.send(JSON.stringify({ kind: "HELLO", name: prefs.playerName, playerId: prefs.playerId }));
+        };
+
+        ws.onmessage = (ev) => {
+          if (ev.data === "__PONG") {
+            lastSeenRef.current = Date.now();
+            return;
+          }
+          try {
+            handleIncomingPacket(JSON.parse(String(ev.data)));
+          } catch {
+            // Ignore malformed relay frames
+          }
+        };
+
+        ws.onerror = () => {
+          if (statusRef.current === "hosting" || statusRef.current === "joining") {
+            setErrorMsg("Global relay unreachable. Check network connection or use LOCAL LOOPBACK.");
+          }
+        };
+
+        ws.onclose = (ev) => {
+          if (wsRef.current !== ws || manualCloseRef.current) return;
+          if (ev.code === 4001) return;
+          if (attempt < 3 && (statusRef.current === "connected" || statusRef.current === "hosting")) {
+            const delayMs = 700 * Math.pow(2, attempt);
+            wsReconnectTimerRef.current = setTimeout(() => {
+              if (!manualCloseRef.current && roomCodeRef.current === code) {
+                openSocket(attempt + 1);
+              }
+            }, delayMs);
+            return;
+          }
+          if (statusRef.current === "connected" || statusRef.current === "hosting" || statusRef.current === "joining") {
+            updateStatus("disconnected");
+            setErrorMsg("Relay connection closed.");
+          }
+        };
+      };
+
+      openSocket(initialAttempt);
+    },
+    [handleIncomingPacket, updateStatus],
+  );
+
   const wirePeerConnection = useCallback(
     (conn: DataConnection) => {
       connRef.current = conn;
       conn.on("open", () => {
+        clearTimers();
+        lastSeenRef.current = Date.now();
         updateStatus("connected");
         setErrorMsg(null);
         const prefs = getPrefsSnapshot();
@@ -206,7 +372,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         } satisfies RemotePacket);
       });
       conn.on("data", (raw) => {
-        handleIncomingPacket(raw as RemotePacket);
+        handleIncomingPacket(raw);
       });
       conn.on("close", () => {
         if (statusRef.current === "connected") {
@@ -215,19 +381,37 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         }
       });
       conn.on("error", () => {
-        setErrorMsg("Data channel interrupted.");
+        clearTimers();
+        setErrorMsg("P2P data channel interrupted (strict NAT/firewall).");
         updateStatus("error");
       });
+
+      const pc = (conn as unknown as { peerConnection?: RTCPeerConnection }).peerConnection;
+      if (pc && typeof pc.addEventListener === "function") {
+        pc.addEventListener("iceconnectionstatechange", () => {
+          if (pc.iceConnectionState === "failed") {
+            clearTimers();
+            setErrorMsg(
+              "Direct WebRTC blocked by strict firewall/mobile NAT. Configure Relay or TURN.",
+            );
+            updateStatus("error");
+          }
+        });
+      }
     },
-    [handleIncomingPacket, updateStatus],
+    [clearTimers, handleIncomingPacket, updateStatus],
   );
 
   const hostRoom = useCallback(
     async (opts?: { localLoopback?: boolean; fixedCode?: string }) => {
       cleanupTransport();
+      manualCloseRef.current = false;
       const useLocal = Boolean(opts?.localLoopback);
-      const code = sanitizeRoomCode(opts?.fixedCode ?? (useLocal ? generateRoomCode("LOCAL-") : generateRoomCode()));
+      const code = sanitizeRoomCode(
+        opts?.fixedCode ?? (useLocal ? generateRoomCode("LOCAL-") : generateRoomCode()),
+      );
       roleRef.current = "host";
+      roomCodeRef.current = code;
       setRole("host");
       setRoomCode(code);
       setPeerName("");
@@ -240,18 +424,40 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         return;
       }
 
+      if (DEFAULT_RELAY_URL) {
+        connectWebSocketRelay(code, "host");
+        return;
+      }
+
+      setTransportMode("webrtc");
       try {
         const { default: PeerCtor } = await import("peerjs");
         const peer = new PeerCtor(`${PEER_PREFIX}${code}`, {
           debug: 0,
-          config: {
-            iceServers: [
-              { urls: "stun:stun.l.google.com:19302" },
-              { urls: "stun:stun1.l.google.com:19302" },
-            ],
-          },
+          config: { iceServers: buildIceServers() },
         });
         peerRef.current = peer;
+
+        dialTimerRef.current = setTimeout(() => {
+          if (statusRef.current === "hosting" && !peer.open) {
+            setErrorMsg("Signaling server timed out. Check internet or try again.");
+            updateStatus("error");
+          }
+        }, 10000);
+
+        peer.on("open", () => {
+          clearTimers();
+        });
+
+        peer.on("disconnected", () => {
+          if (!manualCloseRef.current && !peer.destroyed) {
+            try {
+              peer.reconnect();
+            } catch {
+              // Ignore reconnect failure
+            }
+          }
+        });
 
         peer.on("connection", (incoming) => {
           if (connRef.current && connRef.current.open) {
@@ -262,6 +468,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         });
 
         peer.on("error", (err) => {
+          clearTimers();
           if (statusRef.current === "hosting" || statusRef.current === "connected") {
             setErrorMsg(`Network signaling error (${err.type || "peer"}). Retry or use LOCAL mode.`);
             updateStatus("error");
@@ -272,19 +479,28 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         updateStatus("error");
       }
     },
-    [cleanupTransport, startLocalBroadcastChannel, updateStatus, wirePeerConnection],
+    [
+      cleanupTransport,
+      clearTimers,
+      connectWebSocketRelay,
+      startLocalBroadcastChannel,
+      updateStatus,
+      wirePeerConnection,
+    ],
   );
 
   const joinRoom = useCallback(
     async (rawCode: string) => {
       const code = sanitizeRoomCode(rawCode);
       if (code.length < 4) {
-        setErrorMsg("Enter a valid 5-character room code.");
+        setErrorMsg("Enter a valid room code.");
         updateStatus("error");
         return;
       }
       cleanupTransport();
+      manualCloseRef.current = false;
       roleRef.current = "guest";
+      roomCodeRef.current = code;
       setRole("guest");
       setRoomCode(code);
       setPeerName("");
@@ -297,18 +513,28 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         return;
       }
 
+      if (DEFAULT_RELAY_URL) {
+        connectWebSocketRelay(code, "guest");
+        return;
+      }
+
+      setTransportMode("webrtc");
       try {
         const { default: PeerCtor } = await import("peerjs");
         const peer = new PeerCtor({
           debug: 0,
-          config: {
-            iceServers: [
-              { urls: "stun:stun.l.google.com:19302" },
-              { urls: "stun:stun1.l.google.com:19302" },
-            ],
-          },
+          config: { iceServers: buildIceServers() },
         });
         peerRef.current = peer;
+
+        dialTimerRef.current = setTimeout(() => {
+          if (statusRef.current === "joining") {
+            setErrorMsg(
+              `Timed out reaching room "${code}". Strict NAT/firewall may block P2P without TURN.`,
+            );
+            updateStatus("error");
+          }
+        }, 15000);
 
         peer.on("open", () => {
           const conn = peer.connect(`${PEER_PREFIX}${code}`, { reliable: true });
@@ -316,6 +542,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         });
 
         peer.on("error", (err) => {
+          clearTimers();
           setErrorMsg(`Could not reach room "${code}" (${err.type || "timeout"}).`);
           updateStatus("error");
         });
@@ -324,7 +551,14 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         updateStatus("error");
       }
     },
-    [cleanupTransport, startLocalBroadcastChannel, updateStatus, wirePeerConnection],
+    [
+      cleanupTransport,
+      clearTimers,
+      connectWebSocketRelay,
+      startLocalBroadcastChannel,
+      updateStatus,
+      wirePeerConnection,
+    ],
   );
 
   const subscribePackets = useCallback((cb: (pkt: RemotePacket) => void) => {
@@ -334,20 +568,20 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     };
   }, []);
 
-  const session: RemoteSession | null =
-    role && status !== "idle"
-      ? {
-          role,
-          localSeat: role === "host" ? 1 : 2,
-          roomCode,
-          peerName: peerName || (role === "host" ? "GUEST" : "HOST"),
-          peerId,
-          status,
-          errorMsg,
-          sendPacket,
-          subscribePackets,
-        }
-      : null;
+  const session = useMemo<RemoteSession | null>(() => {
+    if (!role || status === "idle") return null;
+    return {
+      role,
+      localSeat: role === "host" ? 1 : 2,
+      roomCode,
+      peerName: peerName || (role === "host" ? "GUEST" : "HOST"),
+      peerId,
+      status,
+      errorMsg,
+      sendPacket,
+      subscribePackets,
+    };
+  }, [role, status, roomCode, peerName, peerId, errorMsg, sendPacket, subscribePackets]);
 
   return {
     session,
@@ -356,6 +590,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     role,
     peerName,
     errorMsg,
+    transportMode,
     hostRoom,
     joinRoom,
     disconnect,

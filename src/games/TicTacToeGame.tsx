@@ -266,7 +266,7 @@ export function TicTacToeGame({
     onGuestIntent: (act) => {
       if (act.type === "PLAY" && turn === 2) {
         playCellHost(act.idx);
-      } else if (act.type === "NEXT_ROUND") {
+      } else if (act.type === "NEXT_ROUND" && result !== null) {
         setP1Q([]);
         setP2Q([]);
         setTurn(1);

@@ -36,13 +36,26 @@ class SharedAudioBus {
     this.gestureBound = true;
     const handleGesture = () => {
       const n = this.ensureNodes();
-      if (n && n.ctx.state === "suspended") {
-        n.ctx.resume().catch(() => {});
+      if (n) {
+        if ((n.ctx.state as string) !== "running") {
+          n.ctx.resume().catch(() => {});
+        }
+        // Silent 1-sample prime required to unlock Web Audio output reliably on iOS Safari
+        try {
+          const buf = n.ctx.createBuffer(1, 1, n.ctx.sampleRate || 44100);
+          const src = n.ctx.createBufferSource();
+          src.buffer = buf;
+          src.connect(n.ctx.destination);
+          src.start(0);
+        } catch {
+          // Ignore unlock buffer failures
+        }
       }
       this.syncGains();
       this.unlockCallbacks.forEach((cb) => cb());
     };
     window.addEventListener("pointerdown", handleGesture, { passive: true });
+    window.addEventListener("touchend", handleGesture, { passive: true });
     window.addEventListener("keydown", handleGesture, { passive: true });
   }
 
@@ -71,7 +84,7 @@ class SharedAudioBus {
     if (typeof window === "undefined") return null;
     this.ensurePrefsSync();
     if (this.nodes) {
-      if (this.nodes.ctx.state === "suspended") {
+      if ((this.nodes.ctx.state as string) !== "running") {
         this.nodes.ctx.resume().catch(() => {});
       }
       return this.nodes;
@@ -156,7 +169,7 @@ class SharedAudioBus {
 
   unlock() {
     const n = this.ensureNodes();
-    if (n && n.ctx.state === "suspended") {
+    if (n && (n.ctx.state as string) !== "running") {
       n.ctx.resume().catch(() => {});
     }
     this.syncGains();

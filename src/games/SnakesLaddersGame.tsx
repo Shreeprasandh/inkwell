@@ -110,6 +110,7 @@ interface SlSnapshot {
   hasRolled: boolean;
   rolling: boolean;
   moving: boolean;
+  activeJump?: { from: number; to: number; kind: "ladder" | "snake" } | null;
   eventBanner: string;
   winnerIdx: number | null;
 }
@@ -143,9 +144,12 @@ export function SnakesLaddersGame({
   const [winnerIdx, setWinnerIdx] = useState<number | null>(null);
   const stepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const glideRafRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (stepTimerRef.current) clearTimeout(stepTimerRef.current);
       if (glideRafRef.current !== null) cancelAnimationFrame(glideRafRef.current);
     };
@@ -313,7 +317,9 @@ export function SnakesLaddersGame({
               sfx.lose();
               if (!remote) {
                 getOpponentComment(config, "Snakes & Ladders", `${who} reached tile 100!`, "win").then(
-                  onCommentary,
+                  (msg) => {
+                    if (mountedRef.current) onCommentary(msg);
+                  },
                 );
               }
             }
@@ -340,7 +346,9 @@ export function SnakesLaddersGame({
               "Snakes & Ladders",
               `${who} rolled ${rolled} to tile ${finalPos}.`,
               mood,
-            ).then(onCommentary);
+            ).then((msg) => {
+              if (mountedRef.current) onCommentary(msg);
+            });
           }
         };
 
@@ -354,7 +362,8 @@ export function SnakesLaddersGame({
           const startedAt = performance.now();
           setGlide({ from, to, kind, playerIdx: activePlayer, progress: 0 });
           const tickGlide = (now: number) => {
-            const t = Math.min(1, (now - startedAt) / durationMs);
+            if (!mountedRef.current) return;
+            const t = Math.min(1, Math.max(0, (now - startedAt) / durationMs));
             setGlide({ from, to, kind, playerIdx: activePlayer, progress: t });
             if (t < 1) {
               glideRafRef.current = requestAnimationFrame(tickGlide);
@@ -389,10 +398,22 @@ export function SnakesLaddersGame({
           if (LADDERS[cur]) {
             const dest = LADDERS[cur];
             const lb = `${who} ROLLED ${rolled} → LADDER CLIMB ${cur} ↑ ${dest}!${bonusTag}`;
-            setActiveJump({ from: cur, to: dest, kind: "ladder" });
+            const jumpObj = { from: cur, to: dest, kind: "ladder" as const };
+            setActiveJump(jumpObj);
             setEventBanner(lb);
             sfx.powerup();
             emitAsciiFx("powerup", { label: `LADDER ↑ ${dest}` });
+            pushRef.current({
+              positions: [...workingPos],
+              turnIdx: activePlayer,
+              die: rolled,
+              hasRolled: true,
+              rolling: false,
+              moving: true,
+              activeJump: jumpObj,
+              eventBanner: lb,
+              winnerIdx: null,
+            });
             runGlide(cur, dest, "ladder", 500, lb);
             return;
           }
@@ -400,10 +421,22 @@ export function SnakesLaddersGame({
           if (SNAKES[cur]) {
             const dest = SNAKES[cur];
             const sb = `${who} ROLLED ${rolled} → SNAKE SLIDE ${cur} ↓ ${dest}!${bonusTag}`;
-            setActiveJump({ from: cur, to: dest, kind: "snake" });
+            const jumpObj = { from: cur, to: dest, kind: "snake" as const };
+            setActiveJump(jumpObj);
             setEventBanner(sb);
             sfx.explosion();
             emitAsciiFx("damage", { label: `SNAKE ↓ ${dest}`, shake: true });
+            pushRef.current({
+              positions: [...workingPos],
+              turnIdx: activePlayer,
+              die: rolled,
+              hasRolled: true,
+              rolling: false,
+              moving: true,
+              activeJump: jumpObj,
+              eventBanner: sb,
+              winnerIdx: null,
+            });
             runGlide(cur, dest, "snake", 560, sb);
             return;
           }
@@ -445,6 +478,7 @@ export function SnakesLaddersGame({
       hasRolled,
       rolling,
       moving,
+      activeJump,
       eventBanner,
       winnerIdx,
     }),
@@ -455,6 +489,7 @@ export function SnakesLaddersGame({
       setHasRolled(snap.hasRolled);
       setRolling(snap.rolling);
       setMoving(snap.moving);
+      setActiveJump(snap.activeJump ?? null);
       setEventBanner(snap.eventBanner);
       setWinnerIdx(snap.winnerIdx);
       if (snap.rolling) sfx.dice();
@@ -503,9 +538,11 @@ export function SnakesLaddersGame({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"]')) return;
-      if (e.code === "Space" && canLocalAct) {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.code === "Space") {
         e.preventDefault();
-        roll();
+        if (canLocalAct) roll();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -530,7 +567,7 @@ export function SnakesLaddersGame({
                 return (
                   <div
                     key={num}
-                    className="w-[27px] h-[27px] sm:w-10 sm:h-10 md:w-11 md:h-11 border flex flex-col items-center justify-between p-0.5 text-[8px] sm:text-[9px]"
+                    className="relative w-[28px] h-[28px] sm:w-11 sm:h-11 md:w-[50px] md:h-[50px] border flex items-center justify-center p-0.5 text-[8px] sm:text-[9px] overflow-hidden"
                     style={{
                       borderColor: ladderTo ? "#22c55e" : snakeTo ? "#fb7185" : "#16261d",
                       backgroundColor:
@@ -543,17 +580,39 @@ export function SnakesLaddersGame({
                               : "#08100b",
                     }}
                   >
-                    <div className="w-full flex justify-between text-[7px] sm:text-[8px] opacity-75 leading-none">
-                      <span>{num}</span>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-center gap-px text-[8px] sm:text-[10px] font-bold z-20 leading-none">
+                    <span className="pointer-events-none absolute top-0.5 left-1 text-[7px] sm:text-[9px] font-bold opacity-75 leading-none z-10">
+                      {num}
+                    </span>
+                    <div className="relative flex flex-wrap content-center items-center justify-center gap-0.5 pt-1 sm:pt-1.5 z-20 leading-none">
                       {tokensHere.map((pIdx) => {
                         const m = RACER_META[pIdx % 4];
+                        const isMine = pIdx === localIdx;
+                        const isActive = turnIdx === pIdx && winnerIdx === null;
+                        const count = tokensHere.length;
+                        const sizeClass =
+                          count >= 3
+                            ? "w-2.5 h-2.5 sm:w-4 sm:h-4 md:w-[18px] md:h-[18px] text-[6px] sm:text-[9px] md:text-[10px]"
+                            : count === 2
+                              ? "w-3.5 h-3.5 sm:w-5 sm:h-5 md:w-[22px] md:h-[22px] text-[8px] sm:text-[11px] md:text-xs"
+                              : "w-[20px] h-[20px] sm:w-7 sm:h-7 md:w-8 md:h-8 text-[10px] sm:text-sm md:text-base";
                         return (
                           <span
                             key={`p${pIdx}-${positions[pIdx]}`}
-                            className={moving && turnIdx === pIdx ? "animate-token-hop" : ""}
-                            style={{ color: m.hex }}
+                            className={`rounded-full border border-[#070707] sm:border-2 flex items-center justify-center font-black shadow-[0_2px_6px_rgba(0,0,0,0.85)] transition-transform ${sizeClass} ${
+                              moving && isActive
+                                ? "animate-token-hop scale-110"
+                                : isActive
+                                  ? "scale-105"
+                                  : ""
+                            } ${
+                              isMine
+                                ? "ring-1 sm:ring-2 ring-white/90"
+                                : isActive
+                                  ? "ring-1 ring-[#facc15]/80"
+                                  : ""
+                            }`}
+                            style={{ backgroundColor: m.hex, color: "#060606" }}
+                            title={getSeatLabel(pIdx)}
                           >
                             {m.glyph}
                           </span>
@@ -620,13 +679,16 @@ export function SnakesLaddersGame({
               const m = RACER_META[glide.playerIdx % 4];
               return (
                 <g transform={`translate(${pt.x}, ${pt.y})`}>
-                  <circle r={22} fill="rgba(9,9,11,0.85)" stroke={m.hex} strokeWidth={4} />
+                  {glide.playerIdx === localIdx && (
+                    <circle r={31} fill="none" stroke="rgba(255,255,255,0.9)" strokeWidth={3.5} />
+                  )}
+                  <circle r={26} fill={m.hex} stroke="#070707" strokeWidth={4} />
                   <text
                     textAnchor="middle"
                     dominantBaseline="central"
-                    fill={m.hex}
-                    fontSize={24}
-                    fontWeight="bold"
+                    fill="#060606"
+                    fontSize={26}
+                    fontWeight="900"
                   >
                     {m.glyph}
                   </text>

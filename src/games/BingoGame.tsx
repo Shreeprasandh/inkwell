@@ -82,10 +82,12 @@ export function BingoGame({
   config,
   onStatusChange,
   onCommentary,
+  onMatchEnd,
 }: {
   config: MatchConfig;
   onStatusChange: (s: string) => void;
   onCommentary: (t: string) => void;
+  onMatchEnd?: (outcome: { kind: "win" | "lose" | "draw"; score?: number }) => void;
 }) {
   const [p1Card, setP1Card] = useState<number[]>(() => shuffledCard());
   const [p2Card, setP2Card] = useState<number[]>(() => shuffledCard());
@@ -139,12 +141,14 @@ export function BingoGame({
       if (nextP1 >= 5 && nextP2 >= 5) {
         setWinner("DRAW");
         sfx.win();
+        onMatchEnd?.({ kind: "draw", score: nextP1 });
         return;
       }
       if (nextP1 >= 5) {
         setWinner(1);
         emitAsciiFx("win");
         sfx.win();
+        onMatchEnd?.({ kind: "win", score: nextP1 });
         return;
       }
       if (nextP2 >= 5) {
@@ -152,8 +156,10 @@ export function BingoGame({
         if (config.opponent === "friend") {
           emitAsciiFx("win");
           sfx.win();
+          onMatchEnd?.({ kind: "win", score: nextP2 });
         } else {
           sfx.lose();
+          onMatchEnd?.({ kind: "lose", score: nextP1 });
         }
         return;
       }
@@ -164,7 +170,7 @@ export function BingoGame({
         setTurn(turn === 1 ? 2 : 1);
       }
     },
-    [winner, awaitingPass, called, calledList, p1Card, p2Card, p1Lines.count, p2Lines.count, config.opponent, turn],
+    [winner, awaitingPass, called, calledList, p1Card, p2Card, p1Lines.count, p2Lines.count, config.opponent, turn, onMatchEnd],
   );
 
   useEffect(() => {

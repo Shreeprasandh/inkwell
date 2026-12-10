@@ -117,7 +117,7 @@ export function CardTableDesk({
                   <div className="flex items-center gap-1 shrink-0">
                     {opp.uno && (
                       <span className="text-[9px] font-bold px-1.5 py-0.5 border border-[#facc15] bg-[#facc15]/15 text-[#facc15]">
-                        UNO!
+                        LAST!
                       </span>
                     )}
                     {opp.skipped && (
@@ -142,7 +142,7 @@ export function CardTableDesk({
                             : "border-[#2e2e2e] bg-[#0e0e0e] text-[#707070]"
                         }`}
                       >
-                        {cardBackVariant === "uno" ? "U" : "░"}
+                        {cardBackVariant === "uno" ? "LC" : "░"}
                       </div>
                     ))}
                     {seatExtra > 0 && (
@@ -185,7 +185,7 @@ export function CardTableDesk({
             </span>
             {opponentUno && (
               <span className="text-[10px] font-bold px-2 py-0.5 border border-[#facc15] bg-[#facc15]/15 text-[#facc15]">
-                ! UNO !
+                ! LAST CARD !
               </span>
             )}
             {opponentSkipped && (
@@ -224,7 +224,7 @@ export function CardTableDesk({
                     transform: `translateY(${i % 2 === 0 ? 0 : -2}px)`,
                   }}
                 >
-                  {cardBackVariant === "uno" ? "UNO" : "░░"}
+                  {cardBackVariant === "uno" ? "LC" : "░░"}
                 </div>
               ))}
               {extraBacks > 0 && (

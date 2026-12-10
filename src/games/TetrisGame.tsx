@@ -159,11 +159,11 @@ function advancePieceAndLock(s: TetrisSim, simTime: number, cb: TetrisCallbacks)
     if (newLevel > s.level) {
       s.level = newLevel;
       sfx.levelUp();
-      cb.onCommentary(`Tetris Level ${newLevel} reached!`);
+      cb.onCommentary(`Tetrad Level ${newLevel} reached!`);
       emitAsciiFx("stage", { label: `LEVEL ${newLevel} · SPEED UP!` });
     } else if (isTetris) {
       sfx.combo(mult > 1 ? 4 : 3);
-      emitAsciiFx("combo", { label: mult > 1 ? "BACK-TO-BACK TETRIS!" : "TETRIS ×4!" });
+      emitAsciiFx("combo", { label: mult > 1 ? "BACK-TO-BACK QUAD!" : "QUAD ×4!" });
     } else {
       sfx.clear();
       emitAsciiFx("clear", { label: fullRows.length >= 2 ? `${fullRows.length}× LINE CLEAR` : undefined });
@@ -342,6 +342,7 @@ export function TetrisGame({
 }: GameComponentProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<TetrisSim | null>(null);
+  const touchRef = useRef<{ x: number; y: number; startX: number; startY: number; startAt: number; moved: boolean } | null>(null);
   const playerRef = useRef<1 | 2>(1);
   const p1ScoreRef = useRef(0);
 
@@ -360,9 +361,9 @@ export function TetrisGame({
       if (config.opponent === "friend") {
         onStatusChange(
           hud.p1Score > hud.score
-            ? `P1 WINS TETRIS (${hud.p1Score} vs ${hud.score})!`
+            ? `P1 WINS TETRAD (${hud.p1Score} vs ${hud.score})!`
             : hud.score > hud.p1Score
-              ? `P2 WINS TETRIS (${hud.score} vs ${hud.p1Score})!`
+              ? `P2 WINS TETRAD (${hud.score} vs ${hud.p1Score})!`
               : `DRAW (${hud.score} PTS)!`,
         );
       } else {
@@ -567,42 +568,87 @@ export function TetrisGame({
   });
 
   const controls = (
-    <div className="flex flex-wrap items-center justify-center gap-2">
-      <button
-        type="button"
-        onClick={() => tryMove(-1, 0)}
-        className="px-3.5 py-2 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#070707] cursor-pointer active:scale-95"
-      >
-        [ ◀ LEFT ]
-      </button>
-      <button
-        type="button"
-        onClick={() => tryRotate(false)}
-        className="px-3.5 py-2 text-xs font-bold border border-[#c084fc] text-[#c084fc] bg-[#070707] cursor-pointer active:scale-95"
-      >
-        [ ↻ ROTATE ]
-      </button>
-      <button
-        type="button"
-        onClick={hardDrop}
-        className="px-3.5 py-2 text-xs font-bold border border-[#facc15] text-[#facc15] bg-[#070707] cursor-pointer active:scale-95"
-      >
-        [ ⤓ DROP ]
-      </button>
-      <button
-        type="button"
-        onClick={() => tryMove(1, 0)}
-        className="px-3.5 py-2 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#070707] cursor-pointer active:scale-95"
-      >
-        [ RIGHT ▶ ]
-      </button>
-      <button
-        type="button"
-        onClick={holdPiece}
-        className="px-3 py-2 text-xs font-bold border border-[#fb923c] text-[#fb923c] bg-[#070707] cursor-pointer active:scale-95"
-      >
-        [ HOLD (C) ]
-      </button>
+    <div className="flex flex-col items-center gap-2 w-full max-w-[380px] select-none touch-none">
+      <div className="flex items-center justify-between gap-1.5 w-full">
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            tryMove(-1, 0);
+          }}
+          className="touch-none flex-1 py-2.5 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#070707] cursor-pointer active:scale-95"
+        >
+          [ ◀ ]
+        </button>
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            if (simRef.current) simRef.current.softDrop = true;
+          }}
+          onPointerUp={() => {
+            if (simRef.current) simRef.current.softDrop = false;
+          }}
+          onPointerCancel={() => {
+            if (simRef.current) simRef.current.softDrop = false;
+          }}
+          className="touch-none flex-1 py-2.5 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#070707] cursor-pointer active:scale-95"
+        >
+          [ ▼ ]
+        </button>
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            tryMove(1, 0);
+          }}
+          className="touch-none flex-1 py-2.5 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#070707] cursor-pointer active:scale-95"
+        >
+          [ ▶ ]
+        </button>
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            tryRotate(true);
+          }}
+          className="touch-none px-3 py-2.5 text-xs font-bold border border-[#c084fc] text-[#c084fc] bg-[#070707] cursor-pointer active:scale-95"
+        >
+          [ ↺ ]
+        </button>
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            tryRotate(false);
+          }}
+          className="touch-none px-3 py-2.5 text-xs font-bold border border-[#c084fc] text-[#c084fc] bg-[#070707] cursor-pointer active:scale-95"
+        >
+          [ ↻ ]
+        </button>
+      </div>
+      <div className="flex items-center justify-center gap-2 w-full">
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            holdPiece();
+          }}
+          className="touch-none flex-1 py-2 text-xs font-bold border border-[#fb923c] text-[#fb923c] bg-[#070707] cursor-pointer active:scale-95"
+        >
+          [ HOLD ]
+        </button>
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            hardDrop();
+          }}
+          className="touch-none flex-1 py-2 text-xs font-bold border border-[#facc15] text-[#facc15] bg-[#070707] cursor-pointer active:scale-95"
+        >
+          [ ⤓ HARD DROP ]
+        </button>
+      </div>
     </div>
   );
 
@@ -620,11 +666,57 @@ export function TetrisGame({
         setPhase("playing");
       }}
       controls={controls}
-      hint="←/→ Move · ↑ Rotate · ↓ Soft Drop · Space Hard Drop · C Hold · P Pause"
+      hint="Swipe/Tap board or ←/→ Move · ↑/Z Rotate · ↓ Soft Drop · Space Hard Drop · C Hold · P Pause"
     >
       <canvas
         ref={canvasRef}
-        className="w-full max-w-[360px] aspect-[348/400] border-2 border-[#1b2e3a] bg-[#080808]"
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          touchRef.current = {
+            x: t.clientX,
+            y: t.clientY,
+            startX: t.clientX,
+            startY: t.clientY,
+            startAt: performance.now(),
+            moved: false,
+          };
+        }}
+        onTouchMove={(e) => {
+          const tr = touchRef.current;
+          if (!tr) return;
+          const t = e.touches[0];
+          const dx = t.clientX - tr.x;
+          const dy = t.clientY - tr.y;
+          if (Math.abs(dx) >= 24) {
+            tryMove(dx > 0 ? 1 : -1, 0);
+            tr.x = t.clientX;
+            tr.moved = true;
+          }
+          if (dy >= 28 && simRef.current) {
+            simRef.current.softDrop = true;
+            tr.moved = true;
+          }
+        }}
+        onTouchEnd={(e) => {
+          const tr = touchRef.current;
+          touchRef.current = null;
+          if (simRef.current) simRef.current.softDrop = false;
+          if (!tr) return;
+          const t = e.changedTouches[0];
+          const totalDx = t.clientX - tr.startX;
+          const totalDy = t.clientY - tr.startY;
+          const dtMs = performance.now() - tr.startAt;
+          if (totalDy > 75 && Math.abs(totalDy) > Math.abs(totalDx) * 1.4 && dtMs < 260) {
+            hardDrop();
+          } else if (!tr.moved && Math.hypot(totalDx, totalDy) < 14) {
+            tryRotate(false);
+          }
+        }}
+        onTouchCancel={() => {
+          touchRef.current = null;
+          if (simRef.current) simRef.current.softDrop = false;
+        }}
+        className="w-full max-w-[360px] aspect-[348/400] border-2 border-[#242424] bg-[#070707] touch-none"
       />
     </ArcadeStage>
   );

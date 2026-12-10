@@ -431,7 +431,7 @@ export function ChessGame({
   const [pieceMode, setPieceMode] = useState<"ascii" | "glyph">("ascii");
   const rngRef = useRef<(() => number) | null>(null);
   const remoteEndFiredRef = useRef(false);
-  const pushRef = useRef<(s?: ChessSnapshot) => void>(() => {});
+  const guestHandlerRef = useRef<(act: ChessIntent) => void>(() => {});
 
   const moves = useMemo(() => legalMoves(state), [state]);
   const isCheck = useMemo(() => inCheck(state.board, state.turn), [state.board, state.turn]);
@@ -439,6 +439,50 @@ export function ChessGame({
   const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && state.turn === "b" && !gameOver;
   const localColor: Color = remote?.localSeat === 2 ? "b" : "w";
   const canLocalAct = !isAiTurn && !gameOver && !pendingPromo && (!remote || (remote.status === "connected" && state.turn === localColor));
+
+  const { sendIntent, pushState } = useRemoteGameSync<ChessSnapshot, ChessIntent>({
+    gameId: "chess",
+    remote,
+    getSnapshot: () => ({
+      state,
+      posCounts,
+      lastMove,
+      capturedW,
+      capturedB,
+      moveLog,
+      gameOver,
+      winnerColor,
+    }),
+    applySnapshot: (snap) => {
+      setState(snap.state);
+      setPosCounts(snap.posCounts);
+      setLastMove(snap.lastMove);
+      setCapturedW(snap.capturedW);
+      setCapturedB(snap.capturedB);
+      setMoveLog(snap.moveLog);
+      setGameOver(snap.gameOver);
+      setWinnerColor(snap.winnerColor);
+      setSelected(null);
+      setPendingPromo(null);
+      sfx.click();
+      if (snap.gameOver && snap.winnerColor && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        if (snap.winnerColor === "draw") {
+          onMatchEnd?.({ kind: "draw" });
+        } else {
+          const won = snap.winnerColor === localColor;
+          if (won) {
+            emitAsciiFx("win");
+            sfx.win();
+          } else {
+            sfx.lose();
+          }
+          onMatchEnd?.({ kind: won ? "win" : "lose" });
+        }
+      }
+    },
+    onGuestIntent: (act) => guestHandlerRef.current(act),
+  });
 
   useEffect(() => {
     if (gameOver) {
@@ -533,7 +577,7 @@ export function ChessGame({
       if (endMsg) {
         setGameOver(endMsg);
         setWinnerColor(winSide);
-        pushRef.current({
+        pushState({
           state: next,
           posCounts: nextCounts,
           lastMove: nextLast,
@@ -558,7 +602,7 @@ export function ChessGame({
         return endMsg;
       }
 
-      pushRef.current({
+      pushState({
         state: next,
         posCounts: nextCounts,
         lastMove: nextLast,
@@ -572,62 +616,23 @@ export function ChessGame({
       if (captured) return `Captured with ${notation}.`;
       return `Played ${notation}.`;
     },
-    [state, posCounts, capturedW, capturedB, moveLog, config.opponent, remote, localColor, onMatchEnd],
+    [state, posCounts, capturedW, capturedB, moveLog, config.opponent, remote, localColor, onMatchEnd, pushState],
   );
 
-  const { sendIntent, pushState } = useRemoteGameSync<ChessSnapshot, ChessIntent>({
-    gameId: "chess",
-    remote,
-    getSnapshot: () => ({
-      state,
-      posCounts,
-      lastMove,
-      capturedW,
-      capturedB,
-      moveLog,
-      gameOver,
-      winnerColor,
-    }),
-    applySnapshot: (snap) => {
-      setState(snap.state);
-      setPosCounts(snap.posCounts);
-      setLastMove(snap.lastMove);
-      setCapturedW(snap.capturedW);
-      setCapturedB(snap.capturedB);
-      setMoveLog(snap.moveLog);
-      setGameOver(snap.gameOver);
-      setWinnerColor(snap.winnerColor);
-      setSelected(null);
-      setPendingPromo(null);
-      sfx.click();
-      if (snap.gameOver && snap.winnerColor && !remoteEndFiredRef.current) {
-        remoteEndFiredRef.current = true;
-        if (snap.winnerColor === "draw") {
-          onMatchEnd?.({ kind: "draw" });
-        } else {
-          const won = snap.winnerColor === localColor;
-          if (won) {
-            emitAsciiFx("win");
-            sfx.win();
-          } else {
-            sfx.lose();
-          }
-          onMatchEnd?.({ kind: won ? "win" : "lose" });
-        }
-      }
-    },
-    onGuestIntent: (act) => {
+  useEffect(() => {
+    guestHandlerRef.current = (act) => {
       if (state.turn !== "b" || gameOver) return;
       const legal = moves.find(
-        (m) => m.fr === act.fr && m.fc === act.fc && m.tr === act.tr && m.tc === act.tc && m.promo === act.promoChoice,
+        (m) =>
+          m.fr === act.fr &&
+          m.fc === act.fc &&
+          m.tr === act.tr &&
+          m.tc === act.tc &&
+          (m.promo ? Boolean(act.promoChoice) : !act.promoChoice),
       );
       if (legal) commitHostMove(legal, act.promoChoice);
-    },
-  });
-
-  useEffect(() => {
-    pushRef.current = pushState;
-  }, [pushState]);
+    };
+  }, [state.turn, gameOver, moves, commitHostMove]);
 
   const commitMove = useCallback(
     (m: ChessMove, promoChoice?: PieceKind): string => {
@@ -681,6 +686,9 @@ export function ChessGame({
   }, [selected, moves]);
 
   const files = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  const flipBoard = Boolean(remote && remote.localSeat === 2);
+  const rowIndices = flipBoard ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  const colIndices = flipBoard ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
 
   return (
     <div className="flex flex-col lg:flex-row items-center justify-center gap-6 w-full">
@@ -702,14 +710,15 @@ export function ChessGame({
 
         <div className="flex">
           <div className="flex flex-col justify-around pr-1 sm:pr-2 text-[10px] sm:text-[11px] text-[#6b7280] select-none">
-            {Array.from({ length: 8 }).map((_, r) => (
+            {rowIndices.map((r) => (
               <span key={r} className="h-8 sm:h-12 md:h-14 flex items-center">{8 - r}</span>
             ))}
           </div>
           <div>
             <div className="grid grid-cols-8 gap-0.5">
-              {state.board.map((row, r) =>
-                row.map((sq, c) => {
+              {rowIndices.map((r) =>
+                colIndices.map((c) => {
+                  const sq = state.board[r][c];
                   const dark = (r + c) % 2 === 1;
                   const isSel = selected && selected[0] === r && selected[1] === c;
                   const isLast =
@@ -784,14 +793,14 @@ export function ChessGame({
                       )}
                       {sq ? (
                         pieceMode === "ascii" ? (
-                          <pre className="text-[7px] sm:text-[9px] md:text-[10px] leading-[1.05] font-bold whitespace-pre select-none">
+                          <pre className="text-[8px] sm:text-[10px] md:text-[11px] leading-none font-bold whitespace-pre select-none">
                             {ASCII_PIECES[sq.kind].join("\n")}
                           </pre>
                         ) : (
-                          <span className="text-lg sm:text-2xl md:text-3xl">{GLYPHS[sq.color][sq.kind]}</span>
+                          <span className="text-xl sm:text-3xl md:text-4xl leading-none">{GLYPHS[sq.color][sq.kind]}</span>
                         )
                       ) : target ? (
-                        <span className="text-xs font-bold">[·]</span>
+                        <span className="text-xs sm:text-sm font-bold">[·]</span>
                       ) : null}
                     </button>
                   );
@@ -799,8 +808,8 @@ export function ChessGame({
               )}
             </div>
             <div className="grid grid-cols-8 gap-0.5 pt-1 text-[10px] sm:text-[11px] text-[#6b7280] text-center select-none">
-              {files.map((f) => (
-                <span key={f}>{f}</span>
+              {colIndices.map((c) => (
+                <span key={files[c]}>{files[c]}</span>
               ))}
             </div>
           </div>

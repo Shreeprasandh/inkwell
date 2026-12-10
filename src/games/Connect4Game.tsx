@@ -166,6 +166,7 @@ function pickAiCol(b: Cell[][], diff: Difficulty, rng: () => number): number {
 interface Connect4Snapshot {
   board: Cell[][];
   turn: Cell;
+  dropping?: { col: number; row: number; player: Cell } | null;
   winCells: Array<[number, number]> | null;
   isDraw: boolean;
 }
@@ -270,15 +271,15 @@ export function Connect4Game({ config, remote, onStatusChange, onCommentary, onM
             pushRef.current({ board: next, turn: player, winCells: null, isDraw: true });
             onMatchEnd?.({ kind: "draw" });
             if (player === 2 && !remote) {
-              getOpponentComment(config, "Connect 4", "All chutes filled — draw!", "draw").then(onCommentary);
+              getOpponentComment(config, "Four in a Row", "All chutes filled — draw!", "draw").then(onCommentary);
             }
             return;
           }
           const nextTurn: Cell = player === 1 ? 2 : 1;
           setTurn(nextTurn);
-          pushRef.current({ board: next, turn: nextTurn, winCells: null, isDraw: false });
+          pushRef.current({ board: next, turn: nextTurn, dropping: null, winCells: null, isDraw: false });
           if (player === 2 && !remote) {
-            getOpponentComment(config, "Connect 4", `Dropped into column ${col + 1}.`).then(onCommentary);
+            getOpponentComment(config, "Four in a Row", `Dropped into column ${col + 1}.`).then(onCommentary);
           }
         }
       };
@@ -290,10 +291,11 @@ export function Connect4Game({ config, remote, onStatusChange, onCommentary, onM
   const { sendIntent, pushState } = useRemoteGameSync<Connect4Snapshot, { col: number }>({
     gameId: "connect4",
     remote,
-    getSnapshot: () => ({ board, turn, winCells, isDraw }),
+    getSnapshot: () => ({ board, turn, dropping, winCells, isDraw }),
     applySnapshot: (snap) => {
       setBoard(snap.board);
       setTurn(snap.turn);
+      setDropping(snap.dropping ?? null);
       setWinCells(snap.winCells);
       setIsDraw(snap.isDraw);
       sfx.drop();
@@ -314,7 +316,9 @@ export function Connect4Game({ config, remote, onStatusChange, onCommentary, onM
       }
     },
     onGuestIntent: (act) => {
-      if (turn === 2) executeHostDrop(act.col, 2);
+      if (turn === 2 && Number.isInteger(act.col) && act.col >= 0 && act.col < COLS) {
+        executeHostDrop(act.col, 2);
+      }
     },
   });
 
@@ -437,7 +441,16 @@ export function Connect4Game({ config, remote, onStatusChange, onCommentary, onM
                           : "#242424",
                   }}
                 >
-                  {activeVal === 0 ? "·" : "◉"}
+                  {activeVal === 0 ? (
+                    "·"
+                  ) : (
+                    <span
+                      className={`w-6 h-6 sm:w-9 sm:h-9 md:w-10 md:h-10 rounded-full border-2 border-[#070707] shadow-[inset_0_2px_4px_rgba(255,255,255,0.28),0_2px_6px_rgba(0,0,0,0.85)] ${
+                        won ? "ring-2 ring-[#fef08a]" : ""
+                      }`}
+                      style={{ backgroundColor: activeVal === 1 ? "#fb923c" : "#60a5fa" }}
+                    />
+                  )}
                 </button>
               );
             }),

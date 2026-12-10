@@ -41,6 +41,52 @@ export interface InkwellPrefs {
 const STATS_KEY = "inkwell.stats.v1";
 const PREFS_KEY = "inkwell.prefs.v1";
 
+interface InkwellDesktopBridge {
+  isDesktopApp?: boolean;
+  readStore?: () => Record<string, unknown>;
+  writeStore?: (patch: Record<string, unknown>) => void;
+}
+
+function getDesktopBridge(): InkwellDesktopBridge | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as { inkwellDesktop?: InkwellDesktopBridge };
+  return w.inkwellDesktop ?? null;
+}
+
+function readPersistedRaw(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const bridge = getDesktopBridge();
+    if (bridge?.readStore) {
+      const store = bridge.readStore();
+      const val = store?.[key];
+      if (typeof val === "string") return val;
+      if (val && typeof val === "object") return JSON.stringify(val);
+    }
+  } catch {
+    // Fallback to localStorage
+  }
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writePersistedRaw(key: string, value: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    getDesktopBridge()?.writeStore?.({ [key]: value });
+  } catch {
+    // Ignore desktop IPC write errors
+  }
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 const EMPTY_STATS: GameStatsMap = {};
 const DEFAULT_PREFS: InkwellPrefs = {
   playerName: "INK-PLAYER",
@@ -129,7 +175,7 @@ function notify() {
 function safeReadStats(): GameStatsMap {
   if (typeof window === "undefined") return EMPTY_STATS;
   try {
-    const raw = window.localStorage.getItem(STATS_KEY);
+    const raw = readPersistedRaw(STATS_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (!parsed || typeof parsed !== "object") return {};
@@ -158,7 +204,7 @@ function safeReadStats(): GameStatsMap {
 function safeReadPrefs(): { prefs: InkwellPrefs; needsSave: boolean } {
   if (typeof window === "undefined") return { prefs: DEFAULT_PREFS, needsSave: false };
   try {
-    const raw = window.localStorage.getItem(PREFS_KEY);
+    const raw = readPersistedRaw(PREFS_KEY);
     if (!raw) {
       return {
         prefs: {
@@ -224,36 +270,20 @@ function ensureInit() {
   cachedPrefs = prefs;
   syncDocumentMotionAttr(prefs.reducedMotion);
   if (needsSave) {
-    try {
-      window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
-    } catch {
-      // Ignore storage access errors
-    }
+    writePersistedRaw(PREFS_KEY, JSON.stringify(prefs));
   }
 }
 
 function persistStats(next: GameStatsMap) {
   cachedStats = next;
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(STATS_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }
+  writePersistedRaw(STATS_KEY, JSON.stringify(next));
   notify();
 }
 
 function persistPrefs(next: InkwellPrefs) {
   cachedPrefs = next;
   syncDocumentMotionAttr(next.reducedMotion);
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(PREFS_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }
+  writePersistedRaw(PREFS_KEY, JSON.stringify(next));
   notify();
 }
 

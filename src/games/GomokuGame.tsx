@@ -263,7 +263,7 @@ export function GomokuGame({
         <span className="text-[#eab308] font-bold">● P1 GOLD</span>
         <span className="text-[#7a7a7a]">|</span>
         <span className="text-[#f5f5f5] font-bold">
-          ○ {config.opponent === "friend" ? "P2" : "LUNA"} IVORY
+          ○ {remote ? (remote.role === "guest" ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2" : "LUNA"} IVORY
         </span>
       </div>
 
@@ -283,7 +283,7 @@ export function GomokuGame({
                   type="button"
                   disabled={!clickable}
                   onClick={() => clickable && placeStone(r, c)}
-                  className={`w-[21px] h-[21px] sm:w-8 sm:h-8 border flex items-center justify-center text-[11px] sm:text-base font-bold transition-all ${
+                  className={`w-[21px] h-[21px] sm:w-9 sm:h-9 border flex items-center justify-center text-[11px] sm:text-base font-bold transition-all ${
                     clickable ? "cursor-pointer hover:border-[#eab308] hover:scale-110" : "cursor-default"
                   } ${won ? "scale-105 ring-1 ring-[#fde047]" : ""}`}
                   style={{
@@ -292,7 +292,18 @@ export function GomokuGame({
                     color: cell === 1 ? "#eab308" : cell === 2 ? "#f5f5f5" : "#3a3524",
                   }}
                 >
-                  {cell === 1 ? "●" : cell === 2 ? "○" : "┼"}
+                  {cell === 1 || cell === 2 ? (
+                    <span
+                      className={`w-4 h-4 sm:w-6 sm:h-6 md:w-7 md:h-7 rounded-full border border-[#0a0906] shadow-[0_1px_5px_rgba(0,0,0,0.9)] flex items-center justify-center ${
+                        won ? "ring-1 ring-[#fef08a]" : ""
+                      }`}
+                      style={{ backgroundColor: cell === 1 ? "#eab308" : "#f5f5f5" }}
+                    >
+                      {isLast && <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-[#0a0906]" />}
+                    </span>
+                  ) : (
+                    "┼"
+                  )}
                 </button>
               );
             }),

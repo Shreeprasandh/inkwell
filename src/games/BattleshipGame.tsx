@@ -13,7 +13,7 @@ import { sfx } from "@/lib/sound/sfx";
 const N = 10;
 const SHIP_DEFS = [
   { id: 1, name: "Carrier", len: 5 },
-  { id: 2, name: "Battleship", len: 4 },
+  { id: 2, name: "Dreadnought", len: 4 },
   { id: 3, name: "Cruiser", len: 3 },
   { id: 4, name: "Submarine", len: 3 },
   { id: 5, name: "Destroyer", len: 2 },
@@ -504,7 +504,7 @@ export function BattleshipGame({
               {enemyView.map((row, r) =>
                 row.map((cell, c) => {
                   const enemyOwner = viewPlayer === 1 ? 2 : 1;
-                  const isBlast = blastCell === `${viewPlayer}:${r}-${c}` && turn === viewPlayer;
+                  const isBlast = blastCell === `${viewPlayer}:${r}-${c}`;
                   const wave = (r + c + tick) % 5 === 0 ? "≈" : "~";
                   const canFire =
                     canLocalAct && !cell.hit && !cell.miss && enemyOwner !== viewPlayer;

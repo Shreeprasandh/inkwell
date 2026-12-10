@@ -587,7 +587,32 @@ export function StarfighterGame({
     >
       <canvas
         ref={canvasRef}
-        className="w-full max-w-[640px] aspect-[640/420] border border-[#163440] bg-[#05070c]"
+        onPointerDown={(e) => {
+          if (paused || phase !== "playing") return;
+          if (e.pointerType === "touch") {
+            const rect = e.currentTarget.getBoundingClientRect();
+            if (simRef.current) {
+              const relX = ((e.clientX - rect.left) / rect.width) * W;
+              simRef.current.shipX = Math.max(24, Math.min(W - 24, relX));
+            }
+            keysRef.current.Space = true;
+          }
+        }}
+        onPointerMove={(e) => {
+          if (paused || phase !== "playing" || !simRef.current) return;
+          if (e.pointerType === "touch" || e.buttons > 0) {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const relX = ((e.clientX - rect.left) / rect.width) * W;
+            simRef.current.shipX = Math.max(24, Math.min(W - 24, relX));
+          }
+        }}
+        onPointerUp={() => {
+          keysRef.current.Space = false;
+        }}
+        onPointerCancel={() => {
+          keysRef.current.Space = false;
+        }}
+        className="w-full max-w-[640px] aspect-[640/420] border border-[#242424] bg-[#070707] touch-none"
       />
     </ArcadeStage>
   );
