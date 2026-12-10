@@ -54,4 +54,4 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: release-files/*
-          generate_release_notes: true
+          name: Inkwell ${{ github.ref_name }}

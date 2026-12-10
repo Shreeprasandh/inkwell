@@ -35,7 +35,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="h-full antialiased dark">
+    <html lang="en" className="antialiased dark">
       <body className="min-h-dvh bg-[#070707] text-[#ededed] font-mono flex flex-col safe-area-shell">
         <PwaRegistrar />
         {children}
