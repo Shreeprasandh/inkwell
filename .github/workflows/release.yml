@@ -21,9 +21,13 @@ jobs:
       - run: npm ci
       - name: Build macOS DMG & ZIP
         if: runner.os == 'macOS'
+        env:
+          NEXT_PUBLIC_RELAY_URL: ${{ vars.NEXT_PUBLIC_RELAY_URL }}
         run: npm run electron:build:mac
       - name: Build Windows NSIS & Portable
         if: runner.os == 'Windows'
+        env:
+          NEXT_PUBLIC_RELAY_URL: ${{ vars.NEXT_PUBLIC_RELAY_URL }}
         run: npm run electron:build:win
       - uses: actions/upload-artifact@v4
         with:

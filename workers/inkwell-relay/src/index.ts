@@ -16,6 +16,12 @@ const CORS_HEADERS = {
  * without exposing players' IP addresses or failing behind cellular CGNAT/symmetric NAT.
  */
 export class InkwellRoom extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Edge-level heartbeat auto-response avoids waking the Durable Object or billing DO requests.
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("__PING", "__PONG"));
+  }
+
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response("Expected WebSocket upgrade", { status: 426, headers: CORS_HEADERS });

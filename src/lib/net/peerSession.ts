@@ -220,8 +220,9 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         } catch {
           // Ignore
         }
+      } else {
+        sendPacket({ kind: "PING", ts: Date.now() });
       }
-      sendPacket({ kind: "PING", ts: Date.now() });
       if (Date.now() - lastSeenRef.current > 12500) {
         updateStatus("disconnected");
         setErrorMsg("Connection timed out — opponent unreachable.");
