@@ -13,8 +13,8 @@
     "electron": "electron .",
     "electron:prepare": "node scripts/prepare-electron.mjs",
     "electron:build": "npm run electron:prepare && electron-builder --mac dir",
-    "electron:build:mac": "npm run electron:prepare && electron-builder --mac dmg zip",
-    "electron:build:win": "npm run electron:prepare && electron-builder --win nsis portable"
+    "electron:build:mac": "npm run electron:prepare && electron-builder --mac dmg zip --publish never",
+    "electron:build:win": "npm run electron:prepare && electron-builder --win nsis portable --publish never"
   },
   "build": {
     "appId": "in.vanguardz.inkwell",
