@@ -118,6 +118,39 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
                 ))}
               </ul>
             </div>
+
+            <div className="pt-4 border-t border-[#1c1c1c]">
+              <div className="border border-[#2e2e2e] bg-[#070707] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-[10px] tracking-[0.2em] text-[#858585]">
+                    <span className="text-[#f5c451]">◆</span>
+                    <span>VANGUARDZ</span>
+                    <span className="border border-[#242424] px-1.5 py-0.5 text-[#a3a3a3] tracking-wider">
+                      VANGUARDZ.IN
+                    </span>
+                  </div>
+                  <p className="text-xs font-bold text-[#ededed] mt-1">
+                    Explore more games &amp; builds at Vanguardz
+                  </p>
+                  <p className="text-[11px] text-[#858585] mt-0.5">
+                    Home of Inkwell ASCII Arcade · By Shreeprasandh K
+                  </p>
+                </div>
+                <a
+                  href="https://vanguardz.in"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => sfx.click()}
+                  className="group shrink-0 inline-flex items-center justify-center gap-1.5 border border-[#f5c451] bg-[#f5c451]/10 hover:bg-[#f5c451] px-3.5 py-2 text-xs font-bold tracking-wider text-[#f5c451] hover:text-[#070707] transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.98]"
+                >
+                  <span>[ VANGUARDZ.IN · PLAY NOW</span>
+                  <span className="inline-block transition-transform duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5">
+                    ↗
+                  </span>
+                  <span>]</span>
+                </a>
+              </div>
+            </div>
           </div>
         </div>
       </div>

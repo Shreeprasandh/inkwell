@@ -569,7 +569,20 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
       <footer className="relative z-10 border-t border-[#242424] bg-[#0a0a0a]/94 py-4 mt-6">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#858585]">
           <span>MIT LICENSE · &copy; 2026 SHREEPRASANDH K · INKWELL ASCII ARCADE.</span>
-          <div className="flex flex-wrap items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+            <a
+              href="https://vanguardz.in"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => sfx.click()}
+              className="group inline-flex items-center gap-1 border border-[#f5c451]/60 bg-[#f5c451]/10 hover:bg-[#f5c451] hover:border-[#f5c451] px-2.5 py-1 text-[11px] font-bold tracking-wider text-[#f5c451] hover:text-[#070707] transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.98]"
+            >
+              <span>[ VANGUARDZ.IN · PLAY NOW</span>
+              <span className="inline-block transition-transform duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5">
+                ↗
+              </span>
+              <span>]</span>
+            </a>
             <button
               type="button"
               onClick={() => {
