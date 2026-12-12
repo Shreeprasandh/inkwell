@@ -4,6 +4,10 @@ Cross-platform **Next.js 16 + React 19 + Electron + PWA** arcade featuring **32 
 
 MIT License · Copyright (c) 2026 Shreeprasandh K.
 
+- **Play Online / Mobile PWA**: [https://playinkwell.vercel.app](https://playinkwell.vercel.app)
+- **Desktop Installers (macOS & Windows)**: [GitHub Releases](https://github.com/Shreeprasandh/inkwell/releases/latest)
+- **Home**: [Vanguardz](https://vanguardz.in)
+
 ## Highlights
 - **32 Complete Games** across 6 categories:
   - **Board**: Chess, Checkers, Reversi, Gomoku (13×13), Mancala, Ludo (1P–4P), Snakes & Ladders (1P–4P), Liar's Dice (1P–4P)

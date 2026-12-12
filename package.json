@@ -1,6 +1,6 @@
 {
   "name": "inkwell",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Inkwell ASCII Arcade — 32 classic board, card, strategy, paper, puzzle, and 60fps arcade games with Luna AI, local Ollama models, and Pass & Play privacy curtains.",
   "author": "Shreeprasandh K",
   "main": "electron/main.cjs",
@@ -13,7 +13,7 @@
     "electron": "electron .",
     "electron:prepare": "node scripts/prepare-electron.mjs",
     "electron:build": "npm run electron:prepare && electron-builder --mac dir",
-    "electron:build:mac": "npm run electron:prepare && electron-builder --mac dmg zip --publish never",
+    "electron:build:mac": "npm run electron:prepare && electron-builder --mac dmg zip --arm64 --x64 --publish never",
     "electron:build:win": "npm run electron:prepare && electron-builder --win nsis portable --publish never"
   },
   "build": {

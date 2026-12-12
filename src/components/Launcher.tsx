@@ -17,6 +17,7 @@ import { AsciiControllerLogo } from "@/components/AsciiControllerLogo";
 import { CartridgePreview } from "@/components/CartridgePreview";
 import { LauncherBackground } from "@/components/LauncherBackground";
 import { OnlineLobbyBar } from "@/components/OnlineLobbyModal";
+import { DownloadsModal } from "@/components/DownloadsModal";
 import { RulesModal } from "@/components/RulesModal";
 import { SettingsModal } from "@/components/SettingsModal";
 import { LegalModal, type LegalTab } from "@/components/LegalModal";
@@ -45,6 +46,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
   const [activeId, setActiveId] = useState<GameId | null>(null);
   const [showRules, setShowRules] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showDownloads, setShowDownloads] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -64,7 +66,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (showRules || showSettings || legalTab) return;
+      if (showRules || showSettings || showDownloads || legalTab) return;
       const tag = (document.activeElement?.tagName ?? "").toLowerCase();
       if (e.key === "/" && tag !== "input" && tag !== "textarea" && tag !== "select") {
         e.preventDefault();
@@ -76,7 +78,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showRules, showSettings, legalTab]);
+  }, [showRules, showSettings, showDownloads, legalTab]);
 
   const checkOllama = useCallback(() => {
     setRefreshingOllama(true);
@@ -185,8 +187,8 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                 <span className="text-[10px] px-2 py-0.5 border border-[#2e2e2e] text-[#a3a3a3] tracking-widest">
                   ASCII ARCADE v2.0
                 </span>
-                <span className="hidden sm:inline-block text-[10px] px-2 py-0.5 border border-[#242424] text-[#858585] tracking-wider">
-                  LIVE SCATTER ENGINE
+                <span className="inline-block text-[10px] px-2 py-0.5 border border-[#242424] text-[#858585] tracking-wider">
+                  Still in Production
                 </span>
                 {aggregateStats.played > 0 && (
                   <span className="text-[10px] px-2 py-0.5 border border-[#1e3a2e] text-[#4ade80] tabular-nums">
@@ -241,6 +243,16 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
               className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed] cursor-pointer"
             >
               [ ⚙ SETTINGS ]
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                sfx.click();
+                setShowDownloads(true);
+              }}
+              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#f5c451]/60 bg-[#f5c451]/10 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] hover:border-[#f5c451] transition-colors cursor-pointer font-bold"
+            >
+              [ ↓ DOWNLOADS ]
             </button>
             <button
               type="button"
@@ -587,6 +599,16 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
               type="button"
               onClick={() => {
                 sfx.click();
+                setShowDownloads(true);
+              }}
+              className="hover:text-[#ededed] cursor-pointer"
+            >
+              [ ↓ DOWNLOADS ]
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                sfx.click();
                 setShowRules(true);
               }}
               className="hover:text-[#ededed] cursor-pointer"
@@ -617,6 +639,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
         </div>
       </footer>
 
+      {showDownloads && <DownloadsModal onClose={() => setShowDownloads(false)} />}
       {showRules && <RulesModal onClose={() => setShowRules(false)} />}
       {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
       {legalTab && (

@@ -18,11 +18,77 @@ export function isLocalOllamaHost(): boolean {
 const subscribeNoop = () => () => {};
 
 /**
+ * Hydration-safe check for whether Inkwell is running inside the Electron Desktop wrapper.
+ */
+export function useIsDesktopApp(): boolean {
+  return useSyncExternalStore(subscribeNoop, isDesktopApp, () => false);
+}
+
+/**
  * Hydration-safe check for whether local 127.0.0.1 Ollama can be reached
  * (true on Electron Desktop and localhost dev, false on cloud HTTPS web/PWA).
  */
 export function useCanUseLocalOllama(): boolean {
   return useSyncExternalStore(subscribeNoop, isLocalOllamaHost, () => false);
+}
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+}
+
+let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
+let installListenerBound = false;
+const installListeners = new Set<() => void>();
+
+function notifyInstallListeners() {
+  installListeners.forEach((cb) => cb());
+}
+
+function ensureInstallListener() {
+  if (installListenerBound || typeof window === "undefined") return;
+  installListenerBound = true;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e as BeforeInstallPromptEvent;
+    notifyInstallListeners();
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    notifyInstallListeners();
+  });
+}
+
+function subscribeInstall(cb: () => void) {
+  ensureInstallListener();
+  installListeners.add(cb);
+  return () => {
+    installListeners.delete(cb);
+  };
+}
+
+export function usePwaInstallPrompt() {
+  const available = useSyncExternalStore(
+    subscribeInstall,
+    () => Boolean(deferredInstallPrompt),
+    () => false,
+  );
+
+  const promptInstall = async (): Promise<boolean> => {
+    if (!deferredInstallPrompt) return false;
+    const evt = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    notifyInstallListeners();
+    try {
+      await evt.prompt();
+      const choice = await evt.userChoice;
+      return choice.outcome === "accepted";
+    } catch {
+      return false;
+    }
+  };
+
+  return { canInstallPwa: available, promptInstall };
 }
 
 export async function copyTextWithFallback(text: string): Promise<boolean> {
