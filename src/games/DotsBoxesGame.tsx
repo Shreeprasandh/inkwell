@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { MatchConfig } from "@/lib/ai/types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { GameComponentProps, SeatNumber } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
+import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
 
 // 5x5 dots -> 4x4 boxes
@@ -13,19 +14,24 @@ const BOXES = 4;
 
 type Owner = 0 | 1 | 2;
 
+interface DotsBoxesSnapshot {
+  hEdges: Owner[][];
+  vEdges: Owner[][];
+  boxes: Owner[][];
+  turn: 1 | 2;
+  winner: 1 | 2 | "DRAW" | null;
+}
+
+type DotsBoxesIntent = { type: "CLAIM_EDGE"; kind: "h" | "v"; r: number; c: number };
+
 export function DotsBoxesGame({
   config,
+  remote,
   onStatusChange,
   onCommentary,
   onMatchEnd,
   onScoreChange,
-}: {
-  config: MatchConfig;
-  onStatusChange: (s: string) => void;
-  onCommentary: (t: string) => void;
-  onMatchEnd?: (outcome: { kind: "win" | "lose" | "draw"; score?: number }) => void;
-  onScoreChange?: (score: number) => void;
-}) {
+}: GameComponentProps) {
   // hEdges[r][c]: 5 rows x 4 cols; vEdges[r][c]: 4 rows x 5 cols
   const [hEdges, setHEdges] = useState<Owner[][]>(() =>
     Array.from({ length: DOTS }, () => Array<Owner>(BOXES).fill(0)),
@@ -38,6 +44,8 @@ export function DotsBoxesGame({
   );
   const [turn, setTurn] = useState<1 | 2>(1);
   const [winner, setWinner] = useState<1 | 2 | "DRAW" | null>(null);
+  const remoteEndFiredRef = useRef(false);
+  const guestHandlerRef = useRef<(act: DotsBoxesIntent, fromSeat: SeatNumber) => void>(() => {});
 
   const scores = useMemo(() => {
     let p1 = 0;
@@ -51,24 +59,80 @@ export function DotsBoxesGame({
     return { p1, p2 };
   }, [boxes]);
 
-  const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner;
+  const localSeat = remote?.localSeat ?? 1;
+  const isAiTurn = !remote && config.opponent !== "friend" && turn === 2 && !winner;
+  const canLocalAct =
+    !isAiTurn &&
+    !winner &&
+    (!remote || (remote.status === "connected" && localSeat <= 2 && turn === localSeat));
+
+  const { sendIntent, pushState } = useRemoteGameSync<DotsBoxesSnapshot, DotsBoxesIntent>({
+    gameId: "dots-boxes",
+    remote,
+    getSnapshot: () => ({
+      hEdges,
+      vEdges,
+      boxes,
+      turn,
+      winner,
+    }),
+    applySnapshot: (snap) => {
+      setHEdges(snap.hEdges);
+      setVEdges(snap.vEdges);
+      setBoxes(snap.boxes);
+      setTurn(snap.turn);
+      setWinner(snap.winner);
+      let p1 = 0;
+      let p2 = 0;
+      for (const row of snap.boxes) {
+        for (const b of row) {
+          if (b === 1) p1++;
+          else if (b === 2) p2++;
+        }
+      }
+      const myScore = localSeat === 2 ? p2 : p1;
+      onScoreChange?.(myScore);
+      sfx.click();
+      if (snap.winner && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        if (snap.winner === "DRAW") {
+          onMatchEnd?.({ kind: "draw", score: myScore });
+        } else {
+          const won = snap.winner === localSeat;
+          if (won) {
+            emitAsciiFx("win");
+            sfx.win();
+          } else {
+            sfx.lose();
+          }
+          onMatchEnd?.({ kind: won ? "win" : "lose", score: myScore });
+        }
+      }
+    },
+    onGuestIntent: (act, fromSeat) => guestHandlerRef.current(act, fromSeat),
+  });
 
   useEffect(() => {
-    if (winner === 1) onStatusChange(`P1 CYAN WINS (${scores.p1} - ${scores.p2})!`);
-    else if (winner === 2)
-      onStatusChange(
-        `${config.opponent === "friend" ? "P2 AMBER" : "LUNA"} WINS (${scores.p2} - ${scores.p1})!`,
-      );
+    const p1Name = remote ? (localSeat === 1 ? "YOU (CYAN)" : `${remote.peerName} (CYAN)`) : "P1 CYAN";
+    const p2Name = remote
+      ? localSeat === 2
+        ? "YOU (AMBER)"
+        : `${remote.peerName} (AMBER)`
+      : config.opponent === "friend"
+        ? "P2 AMBER"
+        : "LUNA";
+    if (winner === 1) onStatusChange(`${p1Name} WINS (${scores.p1} - ${scores.p2})!`);
+    else if (winner === 2) onStatusChange(`${p2Name} WINS (${scores.p2} - ${scores.p1})!`);
     else if (winner === "DRAW") onStatusChange(`DRAW (${scores.p1} - ${scores.p2})!`);
     else
       onStatusChange(
         turn === 1
-          ? "P1 CYAN TURN · TRACE AN EDGE"
-          : config.opponent === "friend"
-            ? "P2 AMBER TURN · TRACE AN EDGE"
+          ? `${p1Name} TURN · TRACE AN EDGE`
+          : config.opponent === "friend" || remote
+            ? `${p2Name} TURN · TRACE AN EDGE`
             : "LUNA SCANNING CHAINS...",
       );
-  }, [winner, scores, turn, config.opponent, onStatusChange]);
+  }, [winner, scores, turn, config.opponent, remote, localSeat, onStatusChange]);
 
   const countBoxSides = useCallback(
     (h: Owner[][], v: Owner[][], r: number, c: number) =>
@@ -76,11 +140,14 @@ export function DotsBoxesGame({
     [],
   );
 
-  const claimEdge = useCallback(
+  const claimHostEdge = useCallback(
     (kind: "h" | "v", r: number, c: number) => {
-      if (winner || isAiTurn) return;
-      if (kind === "h" && hEdges[r][c] !== 0) return;
-      if (kind === "v" && vEdges[r][c] !== 0) return;
+      if (winner) return;
+      if (kind === "h") {
+        if (r < 0 || r >= DOTS || c < 0 || c >= BOXES || hEdges[r][c] !== 0) return;
+      } else {
+        if (r < 0 || r >= BOXES || c < 0 || c >= DOTS || vEdges[r][c] !== 0) return;
+      }
 
       const nextH = hEdges.map((row) => [...row]);
       const nextV = vEdges.map((row) => [...row]);
@@ -119,28 +186,85 @@ export function DotsBoxesGame({
             else p2++;
           }
         }
-        setWinner(p1 > p2 ? 1 : p2 > p1 ? 2 : "DRAW");
-        onScoreChange?.(p1);
-        if (p1 > p2 || (config.opponent === "friend" && p2 > p1)) {
-          emitAsciiFx("win");
-          sfx.win();
-          onMatchEnd?.({ kind: "win", score: p1 > p2 ? p1 : p2 });
-        } else if (p2 > p1) {
-          sfx.lose();
-          onMatchEnd?.({ kind: "lose", score: p1 });
+        const w: 1 | 2 | "DRAW" = p1 > p2 ? 1 : p2 > p1 ? 2 : "DRAW";
+        setWinner(w);
+        const myScore = remote ? (localSeat === 2 ? p2 : p1) : p1;
+        onScoreChange?.(myScore);
+        pushState({
+          hEdges: nextH,
+          vEdges: nextV,
+          boxes: nextB,
+          turn,
+          winner: w,
+        });
+        if (w === "DRAW") {
+          onMatchEnd?.({ kind: "draw", score: myScore });
         } else {
-          onMatchEnd?.({ kind: "draw", score: p1 });
+          const localWon = remote ? w === localSeat : w === 1 || config.opponent === "friend";
+          if (localWon) {
+            emitAsciiFx("win");
+            sfx.win();
+          } else {
+            sfx.lose();
+          }
+          onMatchEnd?.({ kind: localWon ? "win" : "lose", score: localWon ? Math.max(p1, p2) : myScore });
         }
         return;
       }
 
+      const nextTurn: 1 | 2 = gained === 0 ? (turn === 1 ? 2 : 1) : turn;
       if (gained === 0) {
-        setTurn(turn === 1 ? 2 : 1);
-      } else if (turn === 1 || config.opponent === "friend") {
+        setTurn(nextTurn);
+      } else if (turn === localSeat || config.opponent === "friend") {
         onCommentary(`Box captured! Bonus turn.`);
       }
+      onScoreChange?.(localSeat === 2 ? scores.p2 + (turn === 2 ? gained : 0) : scores.p1 + (turn === 1 ? gained : 0));
+      pushState({
+        hEdges: nextH,
+        vEdges: nextV,
+        boxes: nextB,
+        turn: nextTurn,
+        winner: null,
+      });
     },
-    [winner, isAiTurn, hEdges, vEdges, boxes, turn, countBoxSides, config.opponent, onCommentary, onMatchEnd, onScoreChange],
+    [
+      winner,
+      hEdges,
+      vEdges,
+      boxes,
+      turn,
+      countBoxSides,
+      remote,
+      localSeat,
+      onScoreChange,
+      pushState,
+      onMatchEnd,
+      config.opponent,
+      onCommentary,
+      scores.p1,
+      scores.p2,
+    ],
+  );
+
+  useEffect(() => {
+    guestHandlerRef.current = (act, fromSeat) => {
+      if (fromSeat !== 2 || turn !== 2 || winner) return;
+      if (act.type === "CLAIM_EDGE") {
+        claimHostEdge(act.kind, act.r, act.c);
+      }
+    };
+  }, [turn, winner, claimHostEdge]);
+
+  const handleEdgeClick = useCallback(
+    (kind: "h" | "v", r: number, c: number) => {
+      if (!canLocalAct) return;
+      if (remote?.role === "guest") {
+        sendIntent({ type: "CLAIM_EDGE", kind, r, c });
+        return;
+      }
+      claimHostEdge(kind, r, c);
+    },
+    [canLocalAct, remote?.role, sendIntent, claimHostEdge],
   );
 
   useEffect(() => {
@@ -187,19 +311,21 @@ export function DotsBoxesGame({
           }
         }
       }
-      claimEdge(chosen.kind, chosen.r, chosen.c);
+      claimHostEdge(chosen.kind, chosen.r, chosen.c);
       getOpponentComment(config, "Dots & Boxes", "Edge claimed.", "move").then(onCommentary);
     }, humanThinkMs(config.difficulty, "normal"));
     return () => clearTimeout(t);
-  }, [isAiTurn, hEdges, vEdges, boxes, config, countBoxSides, claimEdge, onCommentary]);
+  }, [isAiTurn, hEdges, vEdges, boxes, config, countBoxSides, claimHostEdge, onCommentary]);
 
   return (
     <div className="flex flex-col items-center gap-5">
       <div className="flex items-center gap-6 text-xs">
-        <span className="text-[#38bdf8] font-bold">[P1] CYAN: {scores.p1}</span>
+        <span className="text-[#38bdf8] font-bold">
+          [{remote ? (localSeat === 1 ? "YOU" : remote.peerName) : "P1"}] CYAN: {scores.p1}
+        </span>
         <span className="text-[#7a7a7a]">|</span>
         <span className="text-[#fb923c] font-bold">
-          [{config.opponent === "friend" ? "P2" : "AI"}] AMBER: {scores.p2}
+          [{remote ? (localSeat === 2 ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2" : "AI"}] AMBER: {scores.p2}
         </span>
       </div>
 
@@ -217,11 +343,11 @@ export function DotsBoxesGame({
                     {c < BOXES && (
                       <button
                         type="button"
-                        disabled={hEdges[r][c] !== 0 || isAiTurn || Boolean(winner)}
-                        onClick={() => claimEdge("h", r, c)}
+                        disabled={hEdges[r][c] !== 0 || !canLocalAct}
+                        onClick={() => handleEdgeClick("h", r, c)}
                         aria-label={`Horizontal edge ${r}-${c}`}
                         className={`w-11 sm:w-16 h-6 sm:h-5 flex items-center justify-center text-xs font-bold transition-colors whitespace-nowrap overflow-hidden ${
-                          hEdges[r][c] === 0 && !isAiTurn && !winner
+                          hEdges[r][c] === 0 && canLocalAct
                             ? turn === 1
                               ? "cursor-pointer text-[#707070] hover:text-[#38bdf8]"
                               : "cursor-pointer text-[#707070] hover:text-[#fb923c]"
@@ -260,11 +386,11 @@ export function DotsBoxesGame({
                     <div key={c} className="flex items-center">
                       <button
                         type="button"
-                        disabled={vEdges[r][c] !== 0 || isAiTurn || Boolean(winner)}
-                        onClick={() => claimEdge("v", r, c)}
+                        disabled={vEdges[r][c] !== 0 || !canLocalAct}
+                        onClick={() => handleEdgeClick("v", r, c)}
                         aria-label={`Vertical edge ${r}-${c}`}
                         className={`w-6 sm:w-5 h-11 sm:h-16 flex items-center justify-center leading-none transition-colors ${
-                          vEdges[r][c] === 0 && !isAiTurn && !winner
+                          vEdges[r][c] === 0 && canLocalAct
                             ? turn === 1
                               ? "cursor-pointer text-[#707070] hover:text-[#38bdf8]"
                               : "cursor-pointer text-[#707070] hover:text-[#fb923c]"
@@ -300,7 +426,7 @@ export function DotsBoxesGame({
                             color: boxes[r][c] === 1 ? "#38bdf8" : "#fb923c",
                           }}
                         >
-                          {boxes[r][c] === 1 ? "P1" : boxes[r][c] === 2 ? (config.opponent === "friend" ? "P2" : "AI") : ""}
+                          {boxes[r][c] === 1 ? "P1" : boxes[r][c] === 2 ? (config.opponent === "friend" || remote ? "P2" : "AI") : ""}
                         </div>
                       )}
                     </div>

@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { GameComponentProps } from "@/lib/ai/types";
+import type { GameComponentProps, SeatNumber } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { getMatchRng } from "@/lib/games/rng";
+import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
 
 type Mark = 0 | 1 | 2;
@@ -29,8 +30,21 @@ function checkMiniWin(cells: Mark[]): Mark | "DRAW" | 0 {
   return cells.every((x) => x !== 0) ? "DRAW" : 0;
 }
 
+interface UltimateTTTSnapshot {
+  boards: Mark[][];
+  macro: Array<Mark | "DRAW">;
+  macroWinLine: number[] | null;
+  activeBoard: number | null;
+  lastCell: [number, number] | null;
+  turn: 1 | 2;
+  winner: Mark | "DRAW" | 0;
+}
+
+type UltimateTTTIntent = { type: "PLAY"; bIdx: number; cIdx: number };
+
 export function UltimateTTTGame({
   config,
+  remote,
   onStatusChange,
   onCommentary,
   onMatchEnd,
@@ -45,25 +59,80 @@ export function UltimateTTTGame({
   const [turn, setTurn] = useState<1 | 2>(1);
   const [winner, setWinner] = useState<Mark | "DRAW" | 0>(0);
   const rngRef = useRef<(() => number) | null>(null);
+  const remoteEndFiredRef = useRef(false);
+  const guestHandlerRef = useRef<(act: UltimateTTTIntent, fromSeat: SeatNumber) => void>(() => {});
 
-  const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner;
+  const localSeat = remote?.localSeat ?? 1;
+  const isAiTurn = !remote && config.opponent !== "friend" && turn === 2 && !winner;
+  const canLocalAct =
+    !isAiTurn &&
+    !winner &&
+    (!remote || (remote.status === "connected" && localSeat <= 2 && turn === localSeat));
+
+  const { sendIntent, pushState } = useRemoteGameSync<UltimateTTTSnapshot, UltimateTTTIntent>({
+    gameId: "ultimate-ttt",
+    remote,
+    getSnapshot: () => ({
+      boards,
+      macro,
+      macroWinLine,
+      activeBoard,
+      lastCell,
+      turn,
+      winner,
+    }),
+    applySnapshot: (snap) => {
+      setBoards(snap.boards);
+      setMacro(snap.macro);
+      setMacroWinLine(snap.macroWinLine);
+      setActiveBoard(snap.activeBoard);
+      setLastCell(snap.lastCell);
+      setTurn(snap.turn);
+      setWinner(snap.winner);
+      sfx.click();
+      if (snap.winner !== 0 && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        if (snap.winner === "DRAW") {
+          onMatchEnd?.({ kind: "draw" });
+        } else {
+          const won = snap.winner === localSeat;
+          if (won) {
+            emitAsciiFx("win");
+            sfx.win();
+          } else {
+            sfx.lose();
+          }
+          onMatchEnd?.({ kind: won ? "win" : "lose" });
+        }
+      }
+    },
+    onGuestIntent: (act, fromSeat) => guestHandlerRef.current(act, fromSeat),
+  });
 
   useEffect(() => {
-    if (winner === 1) onStatusChange("PLAYER 1 (X MINT) WINS THE META-GRID!");
-    else if (winner === 2)
-      onStatusChange(config.opponent === "friend" ? "PLAYER 2 (O ROSE) WINS!" : "LUNA WINS!");
+    const p1Label = remote ? (localSeat === 1 ? "YOU [X]" : `${remote.peerName} [X]`) : "P1 [X]";
+    const p2Label = remote
+      ? localSeat === 2
+        ? "YOU [O]"
+        : `${remote.peerName} [O]`
+      : config.opponent === "friend"
+        ? "P2 [O]"
+        : "LUNA [O]";
+    if (winner === 1) onStatusChange(`${p1Label} WINS THE META-GRID!`);
+    else if (winner === 2) onStatusChange(`${p2Label} WINS THE META-GRID!`);
     else if (winner === "DRAW") onStatusChange("META-GRID DRAW!");
     else
       onStatusChange(
-        `${turn === 1 ? "P1 [X]" : config.opponent === "friend" ? "P2 [O]" : "LUNA [O]"} · ${
+        `${turn === 1 ? p1Label : p2Label} · ${
           activeBoard === null ? "ANY OPEN BOARD" : `LOCKED TO BOARD #${activeBoard + 1}`
         }`,
       );
-  }, [winner, turn, activeBoard, config.opponent, onStatusChange]);
+  }, [winner, turn, activeBoard, config.opponent, remote, localSeat, onStatusChange]);
 
-  const playCell = useCallback(
+  const playHostCell = useCallback(
     (bIdx: number, cIdx: number): Mark | "DRAW" | 0 => {
-      if (winner || macro[bIdx] !== 0 || boards[bIdx][cIdx] !== 0) return 0;
+      if (winner || bIdx < 0 || bIdx >= 9 || cIdx < 0 || cIdx >= 9) return 0;
+      if (macro[bIdx] !== 0 || boards[bIdx][cIdx] !== 0) return 0;
       if (activeBoard !== null && activeBoard !== bIdx) return 0;
 
       const nextBoards = boards.map((b, i) => (i === bIdx ? b.map((c, j) => (j === cIdx ? turn : c)) : b));
@@ -81,35 +150,75 @@ export function UltimateTTTGame({
       const winLine = findMiniWinLine(macroMarks);
       let metaWin: Mark | "DRAW" | 0 = winLine ? macroMarks[winLine[0]] : 0;
       if (metaWin === 0 && nextMacro.every((m) => m !== 0)) metaWin = "DRAW";
+      const nextLast: [number, number] = [bIdx, cIdx];
 
       setBoards(nextBoards);
       setMacro(nextMacro);
-      setLastCell([bIdx, cIdx]);
+      setLastCell(nextLast);
       if (metaWin !== 0) {
         setWinner(metaWin);
         setMacroWinLine(winLine);
-        if (metaWin === 1 || (config.opponent === "friend" && metaWin === 2)) {
-          emitAsciiFx("win");
-          sfx.win();
-        } else if (metaWin === 2) {
-          sfx.lose();
-        }
-        onMatchEnd?.({
-          kind:
-            metaWin === "DRAW"
-              ? "draw"
-              : metaWin === 1 || config.opponent === "friend"
-                ? "win"
-                : "lose",
+        pushState({
+          boards: nextBoards,
+          macro: nextMacro,
+          macroWinLine: winLine,
+          activeBoard: null,
+          lastCell: nextLast,
+          turn,
+          winner: metaWin,
         });
+        if (metaWin === "DRAW") {
+          onMatchEnd?.({ kind: "draw" });
+        } else {
+          const localWon = remote ? metaWin === localSeat : metaWin === 1 || config.opponent === "friend";
+          if (localWon) {
+            emitAsciiFx("win");
+            sfx.win();
+          } else {
+            sfx.lose();
+          }
+          onMatchEnd?.({ kind: localWon ? "win" : "lose" });
+        }
         return metaWin;
       }
 
-      setActiveBoard(nextMacro[cIdx] === 0 ? cIdx : null);
-      setTurn(turn === 1 ? 2 : 1);
+      const nextActive = nextMacro[cIdx] === 0 ? cIdx : null;
+      const nextTurn: 1 | 2 = turn === 1 ? 2 : 1;
+      setActiveBoard(nextActive);
+      setTurn(nextTurn);
+      pushState({
+        boards: nextBoards,
+        macro: nextMacro,
+        macroWinLine: null,
+        activeBoard: nextActive,
+        lastCell: nextLast,
+        turn: nextTurn,
+        winner: 0,
+      });
       return 0;
     },
-    [boards, macro, activeBoard, turn, winner, config.opponent, onMatchEnd],
+    [boards, macro, activeBoard, turn, winner, remote, localSeat, config.opponent, onMatchEnd, pushState],
+  );
+
+  useEffect(() => {
+    guestHandlerRef.current = (act, fromSeat) => {
+      if (fromSeat !== 2 || turn !== 2 || winner) return;
+      if (act.type === "PLAY") {
+        playHostCell(act.bIdx, act.cIdx);
+      }
+    };
+  }, [turn, winner, playHostCell]);
+
+  const handleCellClick = useCallback(
+    (bIdx: number, cIdx: number) => {
+      if (!canLocalAct) return;
+      if (remote?.role === "guest") {
+        sendIntent({ type: "PLAY", bIdx, cIdx });
+        return;
+      }
+      playHostCell(bIdx, cIdx);
+    },
+    [canLocalAct, remote?.role, sendIntent, playHostCell],
   );
 
   useEffect(() => {
@@ -148,7 +257,7 @@ export function UltimateTTTGame({
           }
         }
       }
-      const res = playCell(chosen[0], chosen[1]);
+      const res = playHostCell(chosen[0], chosen[1]);
       if (res === 2) {
         getOpponentComment(config, "Ultimate Tic-Tac-Toe", "Three meta-boards aligned!", "win").then(onCommentary);
       } else if (res === "DRAW") {
@@ -161,7 +270,7 @@ export function UltimateTTTGame({
     }, humanThinkMs(config.difficulty, "normal"));
 
     return () => clearTimeout(timer);
-  }, [isAiTurn, boards, macro, activeBoard, config, playCell, onCommentary]);
+  }, [isAiTurn, boards, macro, activeBoard, config, playHostCell, onCommentary]);
 
   return (
     <div className="flex flex-col items-center gap-4">
@@ -198,14 +307,14 @@ export function UltimateTTTGame({
               ) : (
                 <div className="grid grid-cols-3 gap-0.5 sm:gap-1 pt-2">
                   {mini.map((cell, cIdx) => {
-                    const clickable = isTarget && cell === 0 && !isAiTurn;
+                    const clickable = isTarget && cell === 0 && canLocalAct;
                     const isLast = lastCell && lastCell[0] === bIdx && lastCell[1] === cIdx;
                     return (
                       <button
                         key={cIdx}
                         type="button"
                         disabled={!clickable}
-                        onClick={() => clickable && playCell(bIdx, cIdx)}
+                        onClick={() => clickable && handleCellClick(bIdx, cIdx)}
                         className={`w-6 h-6 sm:w-9 sm:h-9 border text-[11px] sm:text-sm font-bold flex items-center justify-center transition-colors ${
                           clickable ? "cursor-pointer hover:bg-emerald-500/15" : "cursor-default"
                         }`}

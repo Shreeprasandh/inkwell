@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { GameComponentProps } from "@/lib/ai/types";
+import type { GameComponentProps, SeatNumber } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { getMatchRng } from "@/lib/games/rng";
@@ -164,17 +164,108 @@ export function BattleshipGame({
 
   const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !winner;
   const localSeat = remote?.localSeat ?? 1;
-  const canLocalAct = !isAiTurn && !winner && !awaitingPass && (!remote || (remote.status === "connected" && turn === localSeat));
+  const isRemote = Boolean(remote);
+  const isSpectator = isRemote && localSeat > 2;
+  const p1Name = remote?.seats?.[1]?.name || (isRemote ? "HOST" : "P1");
+  const p2Name = remote?.seats?.[2]?.name || (isRemote ? remote?.peerName || "PLAYER 2" : config.opponent === "friend" ? "P2" : "LUNA");
+  const canLocalAct =
+    !isAiTurn &&
+    !winner &&
+    !awaitingPass &&
+    !isSpectator &&
+    (!remote || (remote.status === "connected" && turn === localSeat));
   const remoteEndFiredRef = useRef(false);
-  const pushRef = useRef<(s?: BattleshipRedactedForGuest) => void>(() => {});
+  const guestHandlerRef = useRef<(act: BattleshipIntent, fromSeat: SeatNumber) => void>(() => {});
+
+  const buildSnapshotForSeat = useCallback(
+    (
+      seat: SeatNumber | "spectator",
+      nextP1: CellState[][] = p1Board,
+      nextP2: CellState[][] = p2Board,
+      nextTurn: 1 | 2 = turn,
+      nextP1Shots: number = p1Shots,
+      nextP2Shots: number = p2Shots,
+      nextWinner: 1 | 2 | null = winner,
+      nextShotSummary: string | null = shotSummary,
+      nextBlast: string | null = blastCell,
+    ): BattleshipRedactedForGuest => {
+      const revealAll = nextWinner !== null;
+      if (seat === "spectator") {
+        return {
+          myOwnBoard: revealAll ? nextP2 : redactBoardForAttacker(nextP2),
+          enemyRadarBoard: revealAll ? nextP1 : redactBoardForAttacker(nextP1),
+          turn: nextTurn,
+          p1Shots: nextP1Shots,
+          p2Shots: nextP2Shots,
+          winner: nextWinner,
+          shotSummary: nextShotSummary,
+          blastCell: nextBlast,
+        };
+      }
+      if (seat === 2) {
+        return {
+          myOwnBoard: nextP2,
+          enemyRadarBoard: revealAll ? nextP1 : redactBoardForAttacker(nextP1),
+          turn: nextTurn,
+          p1Shots: nextP1Shots,
+          p2Shots: nextP2Shots,
+          winner: nextWinner,
+          shotSummary: nextShotSummary,
+          blastCell: nextBlast,
+        };
+      }
+      return {
+        myOwnBoard: nextP1,
+        enemyRadarBoard: revealAll ? nextP2 : redactBoardForAttacker(nextP2),
+        turn: nextTurn,
+        p1Shots: nextP1Shots,
+        p2Shots: nextP2Shots,
+        winner: nextWinner,
+        shotSummary: nextShotSummary,
+        blastCell: nextBlast,
+      };
+    },
+    [p1Board, p2Board, turn, p1Shots, p2Shots, winner, shotSummary, blastCell],
+  );
+
+  const { sendIntent, pushState } = useRemoteGameSync<BattleshipRedactedForGuest, BattleshipIntent>({
+    gameId: "battleship",
+    remote,
+    getSnapshot: () => buildSnapshotForSeat(2),
+    getSnapshotForSeat: (seat) => buildSnapshotForSeat(seat),
+    applySnapshot: (snap) => {
+      // Guest holds own fleet (or redacted P2 fleet for spectator) + redacted P1 grid
+      setP2Board(snap.myOwnBoard);
+      setP1Board(snap.enemyRadarBoard);
+      setTurn(snap.turn);
+      setP1Shots(snap.p1Shots);
+      setP2Shots(snap.p2Shots);
+      setWinner(snap.winner);
+      setShotSummary(snap.shotSummary);
+      setBlastCell(snap.blastCell);
+      if (snap.blastCell) sfx.sonar();
+      if (snap.winner && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        if (!isSpectator) {
+          const won = snap.winner === localSeat;
+          if (won) sfx.win();
+          else sfx.lose();
+          onMatchEnd?.({ kind: won ? "win" : "lose" });
+        }
+      }
+    },
+    onGuestIntent: (act, fromSeat) => guestHandlerRef.current(act, fromSeat),
+  });
 
   useEffect(() => {
     if (winner) {
       onStatusChange(
         remote
-          ? winner === localSeat
-            ? "FLEET VICTORY — YOU WIN!"
-            : `${remote.peerName} SUNK YOUR FLEET!`
+          ? isSpectator
+            ? `${winner === 1 ? p1Name : p2Name} SUNK THE ENEMY FLEET!`
+            : winner === localSeat
+              ? "FLEET VICTORY — YOU WIN!"
+              : `${remote.peerName} SUNK YOUR FLEET!`
           : winner === 1
             ? "FLEET VICTORY — PLAYER 1 WINS!"
             : config.opponent === "friend"
@@ -188,9 +279,11 @@ export function BattleshipGame({
     } else {
       onStatusChange(
         remote
-          ? turn === localSeat
-            ? "YOUR RADAR — SELECT TARGET COORDINATES"
-            : `WAITING FOR ${remote.peerName}'S SALVO...`
+          ? isSpectator
+            ? `SPECTATING · ${turn === 1 ? p1Name : p2Name} TARGETING`
+            : turn === localSeat
+              ? "YOUR RADAR — SELECT TARGET COORDINATES"
+              : `WAITING FOR ${remote.peerName}'S SALVO...`
           : turn === 1
             ? "P1 RADAR — SELECT TARGET COORDINATES"
             : config.opponent === "friend"
@@ -198,7 +291,7 @@ export function BattleshipGame({
               : "LUNA LOCKING TORPEDO...",
       );
     }
-  }, [winner, awaitingPass, shotSummary, turn, config.opponent, remote, localSeat, onStatusChange]);
+  }, [winner, awaitingPass, shotSummary, turn, config.opponent, remote, localSeat, isSpectator, p1Name, p2Name, onStatusChange]);
 
   const fireHostAt = useCallback(
     (r: number, c: number) => {
@@ -227,7 +320,7 @@ export function BattleshipGame({
       if (blastTimerRef.current) clearTimeout(blastTimerRef.current);
       blastTimerRef.current = setTimeout(() => setBlastCell(null), 420);
 
-      const shooterLabel = turn === 1 ? "P1" : remote ? remote.peerName : config.opponent === "friend" ? "P2" : "LUNA";
+      const shooterLabel = turn === 1 ? (remote ? p1Name : "P1") : remote ? p2Name : config.opponent === "friend" ? "P2" : "LUNA";
       let summary = `${shooterLabel} FIRED AT ${coord} — MISS`;
       if (hit) {
         sfx.explosion();
@@ -245,16 +338,19 @@ export function BattleshipGame({
 
       if (allSunk(next)) {
         setWinner(turn);
-        pushRef.current({
-          myOwnBoard: nextP2Board,
-          enemyRadarBoard: redactBoardForAttacker(nextP1Board),
-          turn,
-          p1Shots: nextP1Shots,
-          p2Shots: nextP2Shots,
-          winner: turn,
-          shotSummary: summary,
-          blastCell: nextBlast,
-        });
+        pushState((seat) =>
+          buildSnapshotForSeat(
+            seat,
+            nextP1Board,
+            nextP2Board,
+            turn,
+            nextP1Shots,
+            nextP2Shots,
+            turn,
+            summary,
+            nextBlast,
+          ),
+        );
         const localWon = remote ? turn === localSeat : turn === 1 || config.opponent === "friend";
         if (localWon) sfx.win();
         else sfx.lose();
@@ -269,91 +365,61 @@ export function BattleshipGame({
         setTurn(nextTurn);
       }
 
-      pushRef.current({
-        myOwnBoard: nextP2Board,
-        enemyRadarBoard: redactBoardForAttacker(nextP1Board),
-        turn: nextTurn,
-        p1Shots: nextP1Shots,
-        p2Shots: nextP2Shots,
-        winner: null,
-        shotSummary: summary,
-        blastCell: nextBlast,
-      });
+      pushState((seat) =>
+        buildSnapshotForSeat(
+          seat,
+          nextP1Board,
+          nextP2Board,
+          nextTurn,
+          nextP1Shots,
+          nextP2Shots,
+          null,
+          summary,
+          nextBlast,
+        ),
+      );
     },
-    [winner, awaitingPass, turn, p1Board, p2Board, p1Shots, p2Shots, config.opponent, remote, localSeat, onMatchEnd],
-  );
-
-  const { sendIntent, pushState } = useRemoteGameSync<BattleshipRedactedForGuest, BattleshipIntent>({
-    gameId: "battleship",
-    remote,
-    getSnapshot: () => ({
-      myOwnBoard: p2Board,
-      enemyRadarBoard: redactBoardForAttacker(p1Board),
+    [
+      winner,
+      awaitingPass,
       turn,
+      p1Board,
+      p2Board,
       p1Shots,
       p2Shots,
-      winner,
-      shotSummary,
-      blastCell,
-    }),
-    applySnapshot: (snap) => {
-      // Guest holds redacted enemy grid + own ship placements ONLY
-      setP2Board(snap.myOwnBoard);
-      setP1Board(snap.enemyRadarBoard);
-      setTurn(snap.turn);
-      setP1Shots(snap.p1Shots);
-      setP2Shots(snap.p2Shots);
-      setWinner(snap.winner);
-      setShotSummary(snap.shotSummary);
-      setBlastCell(snap.blastCell);
-      if (snap.blastCell) sfx.sonar();
-      if (snap.winner && !remoteEndFiredRef.current) {
-        remoteEndFiredRef.current = true;
-        const won = snap.winner === localSeat;
-        if (won) sfx.win();
-        else sfx.lose();
-        onMatchEnd?.({ kind: won ? "win" : "lose" });
-      }
-    },
-    onGuestIntent: (act) => {
-      if (winner) return;
+      remote,
+      p1Name,
+      p2Name,
+      config.opponent,
+      pushState,
+      buildSnapshotForSeat,
+      localSeat,
+      onMatchEnd,
+    ],
+  );
+
+  useEffect(() => {
+    guestHandlerRef.current = (act, fromSeat) => {
+      if (winner || fromSeat !== 2) return;
       if (act.type === "FIRE" && turn === 2) {
         fireHostAt(act.r, act.c);
       } else if (act.type === "SHUFFLE_OWN" && p2Shots === 0 && p1Shots === 0) {
         const shuffled = randomFleet();
         setP2Board(shuffled);
-        pushRef.current({
-          myOwnBoard: shuffled,
-          enemyRadarBoard: redactBoardForAttacker(p1Board),
-          turn,
-          p1Shots,
-          p2Shots,
-          winner: null,
-          shotSummary,
-          blastCell: null,
-        });
+        pushState((seat) =>
+          buildSnapshotForSeat(seat, p1Board, shuffled, turn, p1Shots, p2Shots, null, shotSummary, null),
+        );
       } else if (act.type === "ROTATE_OWN" && p2Shots === 0 && p1Shots === 0) {
         const rotated = tryRotateOrRelocateShip(p2Board, act.shipId);
         if (rotated) {
           setP2Board(rotated);
-          pushRef.current({
-            myOwnBoard: rotated,
-            enemyRadarBoard: redactBoardForAttacker(p1Board),
-            turn,
-            p1Shots,
-            p2Shots,
-            winner: null,
-            shotSummary,
-            blastCell: null,
-          });
+          pushState((seat) =>
+            buildSnapshotForSeat(seat, p1Board, rotated, turn, p1Shots, p2Shots, null, shotSummary, null),
+          );
         }
       }
-    },
-  });
-
-  useEffect(() => {
-    pushRef.current = pushState;
-  }, [pushState]);
+    };
+  }, [winner, turn, p1Shots, p2Shots, p1Board, p2Board, shotSummary, fireHostAt, pushState, buildSnapshotForSeat]);
 
   const fireAt = useCallback(
     (r: number, c: number) => {
@@ -437,13 +503,13 @@ export function BattleshipGame({
   }
 
   const isFriend = config.opponent === "friend" && !remote;
-  const viewPlayer = remote ? localSeat : isFriend ? turn : 1;
+  const viewPlayer = remote ? (isSpectator ? 1 : localSeat) : isFriend ? turn : 1;
   const enemyView = viewPlayer === 1 ? p2Board : p1Board;
   const ownView = viewPlayer === 1 ? p1Board : p2Board;
   const setOwnView = viewPlayer === 1 ? setP1Board : setP2Board;
   const curShotsFired = viewPlayer === 1 ? p1Shots : p2Shots;
   const canAdjustOwn = remote
-    ? p1Shots === 0 && p2Shots === 0 && !winner && remote.status === "connected"
+    ? !isSpectator && p1Shots === 0 && p2Shots === 0 && !winner && remote.status === "connected"
     : curShotsFired === 0 && !isAiTurn && !winner;
   const cols = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
 
@@ -452,7 +518,7 @@ export function BattleshipGame({
       {/* Primary Targeting Radar */}
       <div className="flex flex-col items-center gap-2 max-w-full">
         <div className="flex flex-wrap items-center justify-between gap-2 w-full text-xs text-[#38bdf8]">
-          <span className="font-bold">⌖ ENEMY RADAR</span>
+          <span className="font-bold">⌖ {isSpectator ? `${p2Name} RADAR (SHIPS HIDDEN)` : "ENEMY RADAR"}</span>
           {canAdjustOwn && (
             <button
               type="button"
@@ -465,16 +531,9 @@ export function BattleshipGame({
                 const nextFleet = randomFleet();
                 setOwnView(nextFleet);
                 if (remote?.role === "host") {
-                  pushRef.current({
-                    myOwnBoard: p2Board,
-                    enemyRadarBoard: redactBoardForAttacker(nextFleet),
-                    turn,
-                    p1Shots,
-                    p2Shots,
-                    winner,
-                    shotSummary,
-                    blastCell,
-                  });
+                  pushState((seat) =>
+                    buildSnapshotForSeat(seat, nextFleet, p2Board, turn, p1Shots, p2Shots, winner, shotSummary, blastCell),
+                  );
                 }
               }}
               className="text-[10px] border border-[#1e3a5f] px-2 py-0.5 hover:bg-sky-500/10 cursor-pointer"
@@ -555,7 +614,7 @@ export function BattleshipGame({
       {/* Own Fleet Status */}
       <div className="flex flex-col items-center gap-2">
         <span className="text-xs text-[#a3a3a3] font-bold text-center">
-          ■ {remote ? `YOUR FLEET (P${localSeat})` : isFriend ? `PLAYER ${viewPlayer} FLEET` : "YOUR FLEET"}
+          ■ {remote ? (isSpectator ? `${p1Name} RADAR (SHIPS HIDDEN)` : `YOUR FLEET (P${localSeat})`) : isFriend ? `PLAYER ${viewPlayer} FLEET` : "YOUR FLEET"}
           {canAdjustOwn ? " (CLICK SHIP TO ROTATE)" : ""}
         </span>
         <div className="border border-[#1b2838] bg-[#050b12] p-1.5 sm:p-2">
@@ -580,16 +639,9 @@ export function BattleshipGame({
                         sfx.click();
                         setOwnView(rotated);
                         if (remote?.role === "host") {
-                          pushRef.current({
-                            myOwnBoard: p2Board,
-                            enemyRadarBoard: redactBoardForAttacker(rotated),
-                            turn,
-                            p1Shots,
-                            p2Shots,
-                            winner,
-                            shotSummary,
-                            blastCell,
-                          });
+                          pushState((seat) =>
+                            buildSnapshotForSeat(seat, rotated, p2Board, turn, p1Shots, p2Shots, winner, shotSummary, blastCell),
+                          );
                         }
                       }
                     }}

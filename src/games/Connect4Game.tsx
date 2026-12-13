@@ -188,8 +188,18 @@ export function Connect4Game({ config, remote, onStatusChange, onCommentary, onM
   }, []);
 
   const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !winCells && !isDraw;
-  const localSeat: Cell = remote?.localSeat === 2 ? 2 : 1;
-  const canLocalAct = !isAiTurn && !winCells && !isDraw && !dropping && (!remote || (remote.status === "connected" && turn === localSeat));
+  const rawSeat = remote?.localSeat ?? 1;
+  const isSpectator = Boolean(remote && rawSeat > 2);
+  const localSeat: Cell = rawSeat === 2 ? 2 : 1;
+  const p1Name = remote?.seats?.[1]?.name || (remote?.role === "host" ? "YOU" : remote?.peerName || "P1");
+  const p2Name = remote?.seats?.[2]?.name || (remote ? (rawSeat === 2 ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2 COBALT" : "LUNA COBALT");
+  const canLocalAct =
+    !isAiTurn &&
+    !winCells &&
+    !isDraw &&
+    !dropping &&
+    !isSpectator &&
+    (!remote || (remote.status === "connected" && turn === localSeat));
   const remoteEndFiredRef = useRef(false);
   const pushRef = useRef<(s?: Connect4Snapshot) => void>(() => {});
 
@@ -198,9 +208,11 @@ export function Connect4Game({ config, remote, onStatusChange, onCommentary, onM
       const w = board[winCells[0][0]][winCells[0][1]];
       onStatusChange(
         remote
-          ? w === localSeat
-            ? "YOU CONNECTED FOUR — VICTORY!"
-            : `${remote.peerName} CONNECTED FOUR!`
+          ? isSpectator
+            ? `${w === 1 ? p1Name : p2Name} CONNECTED FOUR!`
+            : w === localSeat
+              ? "YOU CONNECTED FOUR — VICTORY!"
+              : `${remote.peerName} CONNECTED FOUR!`
           : w === 1
             ? "PLAYER 1 (AMBER) WINS!"
             : config.opponent === "friend"
@@ -212,9 +224,11 @@ export function Connect4Game({ config, remote, onStatusChange, onCommentary, onM
     } else {
       onStatusChange(
         remote
-          ? turn === localSeat
-            ? `YOUR TURN [ ${localSeat === 1 ? "◉ AMBER" : "◉ COBALT"} ]`
-            : `WAITING FOR ${remote.peerName}...`
+          ? isSpectator
+            ? `SPECTATING · ${turn === 1 ? p1Name : p2Name} TURN`
+            : turn === localSeat
+              ? `YOUR TURN [ ${localSeat === 1 ? "◉ AMBER" : "◉ COBALT"} ]`
+              : `WAITING FOR ${remote.peerName}...`
           : turn === 1
             ? "PLAYER 1 TURN [ ◉ AMBER ]"
             : config.opponent === "friend"
@@ -222,7 +236,7 @@ export function Connect4Game({ config, remote, onStatusChange, onCommentary, onM
               : "LUNA THINKING...",
       );
     }
-  }, [turn, winCells, isDraw, board, config.opponent, remote, localSeat, onStatusChange]);
+  }, [turn, winCells, isDraw, board, config.opponent, remote, localSeat, isSpectator, p1Name, p2Name, onStatusChange]);
 
   const executeHostDrop = useCallback(
     (col: number, player: Cell) => {
@@ -301,22 +315,24 @@ export function Connect4Game({ config, remote, onStatusChange, onCommentary, onM
       sfx.drop();
       if (snap.winCells && !remoteEndFiredRef.current) {
         remoteEndFiredRef.current = true;
-        const winner = snap.board[snap.winCells[0][0]][snap.winCells[0][1]];
-        const won = winner === localSeat;
-        if (won) {
-          emitAsciiFx("win");
-          sfx.win();
-        } else {
-          sfx.lose();
+        if (!isSpectator) {
+          const winner = snap.board[snap.winCells[0][0]][snap.winCells[0][1]];
+          const won = winner === localSeat;
+          if (won) {
+            emitAsciiFx("win");
+            sfx.win();
+          } else {
+            sfx.lose();
+          }
+          onMatchEnd?.({ kind: won ? "win" : "lose" });
         }
-        onMatchEnd?.({ kind: won ? "win" : "lose" });
       } else if (snap.isDraw && !remoteEndFiredRef.current) {
         remoteEndFiredRef.current = true;
-        onMatchEnd?.({ kind: "draw" });
+        if (!isSpectator) onMatchEnd?.({ kind: "draw" });
       }
     },
-    onGuestIntent: (act) => {
-      if (turn === 2 && Number.isInteger(act.col) && act.col >= 0 && act.col < COLS) {
+    onGuestIntent: (act, fromSeat) => {
+      if (fromSeat === 2 && turn === 2 && Number.isInteger(act.col) && act.col >= 0 && act.col < COLS) {
         executeHostDrop(act.col, 2);
       }
     },
@@ -367,10 +383,10 @@ export function Connect4Game({ config, remote, onStatusChange, onCommentary, onM
   return (
     <div className="flex flex-col items-center gap-5">
       <div className="flex items-center gap-6 text-xs text-[#a3a3a3]">
-        <span className="text-[#fb923c] font-bold">◉ P1 {remote?.role === "host" ? "YOU" : remote?.role === "guest" ? remote.peerName : "AMBER"}</span>
+        <span className="text-[#fb923c] font-bold">◉ P1 {remote ? p1Name : "AMBER"}</span>
         <span>vs</span>
         <span className="text-[#60a5fa] font-bold">
-          ◉ {remote ? (remote.role === "guest" ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2 COBALT" : "LUNA COBALT"}
+          ◉ {remote ? p2Name : config.opponent === "friend" ? "P2 COBALT" : "LUNA COBALT"}
         </span>
       </div>
 

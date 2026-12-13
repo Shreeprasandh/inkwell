@@ -11,6 +11,7 @@ export interface TableOpponentSeat {
   uno?: boolean;
   skipped?: boolean;
   out?: boolean;
+  disconnected?: boolean;
   accentColor: string;
 }
 
@@ -115,6 +116,11 @@ export function CardTableDesk({
                     </span>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
+                    {opp.disconnected && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 border border-[#7f1d1d] text-[#f87171]">
+                        OFFLINE
+                      </span>
+                    )}
                     {opp.uno && (
                       <span className="text-[9px] font-bold px-1.5 py-0.5 border border-[#facc15] bg-[#facc15]/15 text-[#facc15]">
                         LAST!

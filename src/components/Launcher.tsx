@@ -1,7 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isRemoteDuelSupported, type Difficulty, type GameId, type MatchConfig, type OpponentType } from "@/lib/ai/types";
+import {
+  getMaxRemoteSeats,
+  isRemoteDuelSupported,
+  type Difficulty,
+  type GameId,
+  type MatchConfig,
+  type OpponentType,
+} from "@/lib/ai/types";
 import { fetchOllamaStatus, type OllamaStatus } from "@/lib/ai/ollamaClient";
 import { GAMES, getGameMeta } from "@/lib/games/registry";
 import type { PeerRoomController } from "@/lib/net/peerSession";
@@ -531,7 +538,11 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                             {game.glyph} {game.title}
                           </span>
                           <span className="text-[10px] text-[#858585] border border-[#242424] px-1.5 py-0.5 tabular-nums">
-                            {isRemoteDuelSupported(game.id) && config.opponent === "remote" ? "P2P" : `#${game.code}`}
+                            {isRemoteDuelSupported(game.id) && config.opponent === "remote"
+                              ? getMaxRemoteSeats(game.id) === 4
+                                ? "2–4P"
+                                : "2P"
+                              : `#${game.code}`}
                           </span>
                         </div>
                         <p className="text-xs text-[#a3a3a3] mt-1">{game.subtitle}</p>
@@ -566,7 +577,10 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                               ? "[ LINK FIRST ]"
                               : config.opponent === "remote" && peerRoom.role === "guest"
                                 ? "[ HOST PICKS ]"
-                                : "[ PLAY → ]"}
+                                : config.opponent === "remote" &&
+                                    peerRoom.seats.filter((s) => s.connected).length > getMaxRemoteSeats(game.id)
+                                  ? "[ 2P · P3+ WATCH ]"
+                                  : "[ PLAY → ]"}
                         </span>
                       </div>
                     </div>

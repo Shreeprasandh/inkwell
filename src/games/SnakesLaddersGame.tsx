@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { GameComponentProps } from "@/lib/ai/types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { GameComponentProps, SeatNumber } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
@@ -104,6 +104,7 @@ function pointOnGlidePath(from: number, to: number, kind: "ladder" | "snake", t:
 }
 
 interface SlSnapshot {
+  seatCount?: 2 | 3 | 4;
   positions: number[];
   turnIdx: number;
   die: number;
@@ -123,7 +124,14 @@ export function SnakesLaddersGame({
   onMatchEnd,
   onScoreChange,
 }: GameComponentProps) {
-  const defaultCount: 2 | 3 | 4 = remote ? 2 : config.opponent === "friend" ? 2 : 4;
+  const remoteConnectedCount = remote
+    ? Math.min(4, Math.max(2, remote.seats.filter((s) => s.connected).length || 2))
+    : 2;
+  const defaultCount: 2 | 3 | 4 = remote
+    ? (remoteConnectedCount as 2 | 3 | 4)
+    : config.opponent === "friend"
+      ? 2
+      : 4;
   const [seatCount, setSeatCount] = useState<2 | 3 | 4>(defaultCount);
   const [positions, setPositions] = useState<number[]>([1, 1, 1, 1]);
   const [turnIdx, setTurnIdx] = useState(0);
@@ -155,13 +163,19 @@ export function SnakesLaddersGame({
     };
   }, []);
 
-  const effectiveCount: 2 | 3 | 4 = remote ? 2 : seatCount;
+  const effectiveCount: 2 | 3 | 4 = seatCount;
   const localSeat = remote?.localSeat ?? 1;
   const localIdx = localSeat - 1;
+
+  const isSeatOfflineFallback = useMemo(() => {
+    if (!remote || remote.role !== "host" || turnIdx <= 0) return false;
+    const entry = remote.seats.find((s) => s.seat === turnIdx + 1);
+    return !entry || !entry.connected;
+  }, [remote, turnIdx]);
+
   const isAiTurn =
-    !remote &&
-    (config.opponent === "luna" || config.opponent === "ollama") &&
-    turnIdx > 0 &&
+    ((!remote && (config.opponent === "luna" || config.opponent === "ollama") && turnIdx > 0) ||
+      isSeatOfflineFallback) &&
     winnerIdx === null &&
     !moving &&
     !rolling;
@@ -170,23 +184,72 @@ export function SnakesLaddersGame({
     winnerIdx === null &&
     !moving &&
     !rolling &&
-    (!remote || (remote.status === "connected" && turnIdx === localIdx));
+    (!remote ||
+      (remote.status === "connected" && localIdx < effectiveCount && turnIdx === localIdx));
 
   const remoteEndFiredRef = useRef(false);
-  const pushRef = useRef<(s?: SlSnapshot) => void>(() => {});
+  const guestHandlerRef = useRef<(act: { type: "ROLL" }, fromSeat: SeatNumber) => void>(() => {});
 
   const getSeatLabel = useCallback(
     (idx: number) => {
       if (remote) {
-        if (idx === 0) return remote.role === "host" ? "YOU" : remote.peerName;
-        return remote.role === "guest" ? "YOU" : remote.peerName;
+        if (idx + 1 === localSeat) return "YOU";
+        const entry = remote.seats.find((s) => s.seat === idx + 1);
+        if (entry) return `${entry.name}${entry.connected ? "" : " OFF"}`;
+        return `BOT P${idx + 1}`;
       }
       if (config.opponent === "friend") return `P${idx + 1}`;
       if (idx === 0) return "YOU (P1)";
       return RACER_META[idx % 4].bot;
     },
-    [remote, config.opponent],
+    [remote, localSeat, config.opponent],
   );
+
+  const { sendIntent, pushState } = useRemoteGameSync<SlSnapshot, { type: "ROLL" }>({
+    gameId: "snakes-ladders",
+    remote,
+    getSnapshot: () => ({
+      seatCount,
+      positions,
+      turnIdx,
+      die,
+      hasRolled,
+      rolling,
+      moving,
+      activeJump,
+      eventBanner,
+      winnerIdx,
+    }),
+    applySnapshot: (snap) => {
+      if (snap.seatCount === 2 || snap.seatCount === 3 || snap.seatCount === 4) {
+        setSeatCount(snap.seatCount);
+      }
+      setPositions(snap.positions);
+      setTurnIdx(snap.turnIdx);
+      setDie(snap.die);
+      setHasRolled(snap.hasRolled);
+      setRolling(snap.rolling);
+      setMoving(snap.moving);
+      setActiveJump(snap.activeJump ?? null);
+      setEventBanner(snap.eventBanner);
+      setWinnerIdx(snap.winnerIdx);
+      if (snap.rolling) sfx.dice();
+      else if (snap.moving) sfx.click();
+      onScoreChange?.(snap.positions[localIdx] ?? 1);
+      if (snap.winnerIdx !== null && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        const won = snap.winnerIdx === localIdx;
+        if (won) {
+          emitAsciiFx("win");
+          sfx.win();
+        } else {
+          sfx.lose();
+        }
+        onMatchEnd?.({ kind: won ? "win" : "lose", score: snap.positions[localIdx] ?? 1 });
+      }
+    },
+    onGuestIntent: (act, fromSeat) => guestHandlerRef.current(act, fromSeat),
+  });
 
   useEffect(() => {
     if (winnerIdx !== null) {
@@ -198,16 +261,31 @@ export function SnakesLaddersGame({
 
   const changeSeatCount = useCallback(
     (n: 2 | 3 | 4) => {
-      if (remote || hasRolled || moving || rolling) return;
+      if ((remote && remote.role !== "host") || hasRolled || moving || rolling) return;
+      const nextBanner = `${n}P CLIMB READY — ROLL DIE TO START`;
       setSeatCount(n);
       setPositions([1, 1, 1, 1]);
       setTurnIdx(0);
       setDie(1);
       setWinnerIdx(null);
-      setEventBanner(`${n}P CLIMB READY — ROLL DIE TO START`);
+      setEventBanner(nextBanner);
       sfx.click();
+      if (remote?.role === "host") {
+        pushState({
+          seatCount: n,
+          positions: [1, 1, 1, 1],
+          turnIdx: 0,
+          die: 1,
+          hasRolled: false,
+          rolling: false,
+          moving: false,
+          activeJump: null,
+          eventBanner: nextBanner,
+          winnerIdx: null,
+        });
+      }
     },
-    [remote, hasRolled, moving, rolling],
+    [remote, hasRolled, moving, rolling, pushState],
   );
 
   const rollHost = useCallback(() => {
@@ -217,7 +295,8 @@ export function SnakesLaddersGame({
     const who = getSeatLabel(activePlayer);
     const startBanner = `${who} ROLLING THE DIE...`;
     setEventBanner(startBanner);
-    pushRef.current({
+    pushState({
+      seatCount: effectiveCount,
       positions,
       turnIdx,
       die,
@@ -244,7 +323,8 @@ export function SnakesLaddersGame({
           const b = `${who} ROLLED ${rolled} — NEED EXACT ${100 - startPos} TO FINISH${bonusTag}`;
           setEventBanner(b);
           sfx.drop();
-          pushRef.current({
+          pushState({
+            seatCount: effectiveCount,
             positions,
             turnIdx: activePlayer,
             die: rolled,
@@ -257,7 +337,8 @@ export function SnakesLaddersGame({
           stepTimerRef.current = setTimeout(() => {
             setMoving(false);
             if (rolled !== 6) setTurnIdx(nextTurn);
-            pushRef.current({
+            pushState({
+              seatCount: effectiveCount,
               positions,
               turnIdx: nextTurn,
               die: rolled,
@@ -276,7 +357,8 @@ export function SnakesLaddersGame({
         const workingPos = [...positions];
         const stepBanner = `${who} ROLLED ${rolled} → STEPPING FORWARD`;
         setEventBanner(stepBanner);
-        pushRef.current({
+        pushState({
+          seatCount: effectiveCount,
           positions: workingPos,
           turnIdx: activePlayer,
           die: rolled,
@@ -297,7 +379,8 @@ export function SnakesLaddersGame({
 
           if (finalPos === 100) {
             setWinnerIdx(activePlayer);
-            pushRef.current({
+            pushState({
+              seatCount: effectiveCount,
               positions: [...workingPos],
               turnIdx: activePlayer,
               die: rolled,
@@ -329,7 +412,8 @@ export function SnakesLaddersGame({
 
           const nextTurn = rolled !== 6 ? (activePlayer + 1) % effectiveCount : activePlayer;
           if (rolled !== 6) setTurnIdx(nextTurn);
-          pushRef.current({
+          pushState({
+            seatCount: effectiveCount,
             positions: [...workingPos],
             turnIdx: nextTurn,
             die: rolled,
@@ -381,7 +465,8 @@ export function SnakesLaddersGame({
             workingPos[activePlayer] = cur;
             setPositions([...workingPos]);
             sfx.click();
-            pushRef.current({
+            pushState({
+              seatCount: effectiveCount,
               positions: [...workingPos],
               turnIdx: activePlayer,
               die: rolled,
@@ -403,7 +488,8 @@ export function SnakesLaddersGame({
             setEventBanner(lb);
             sfx.powerup();
             emitAsciiFx("powerup", { label: `LADDER ↑ ${dest}` });
-            pushRef.current({
+            pushState({
+              seatCount: effectiveCount,
               positions: [...workingPos],
               turnIdx: activePlayer,
               die: rolled,
@@ -426,7 +512,8 @@ export function SnakesLaddersGame({
             setEventBanner(sb);
             sfx.explosion();
             emitAsciiFx("damage", { label: `SNAKE ↓ ${dest}`, shake: true });
-            pushRef.current({
+            pushState({
+              seatCount: effectiveCount,
               positions: [...workingPos],
               turnIdx: activePlayer,
               die: rolled,
@@ -466,55 +553,14 @@ export function SnakesLaddersGame({
     onScoreChange,
     onMatchEnd,
     onCommentary,
+    pushState,
   ]);
 
-  const { sendIntent, pushState } = useRemoteGameSync<SlSnapshot, { type: "ROLL" }>({
-    gameId: "snakes-ladders",
-    remote,
-    getSnapshot: () => ({
-      positions,
-      turnIdx,
-      die,
-      hasRolled,
-      rolling,
-      moving,
-      activeJump,
-      eventBanner,
-      winnerIdx,
-    }),
-    applySnapshot: (snap) => {
-      setPositions(snap.positions);
-      setTurnIdx(snap.turnIdx);
-      setDie(snap.die);
-      setHasRolled(snap.hasRolled);
-      setRolling(snap.rolling);
-      setMoving(snap.moving);
-      setActiveJump(snap.activeJump ?? null);
-      setEventBanner(snap.eventBanner);
-      setWinnerIdx(snap.winnerIdx);
-      if (snap.rolling) sfx.dice();
-      else if (snap.moving) sfx.click();
-      onScoreChange?.(snap.positions[localIdx] ?? 1);
-      if (snap.winnerIdx !== null && !remoteEndFiredRef.current) {
-        remoteEndFiredRef.current = true;
-        const won = snap.winnerIdx === localIdx;
-        if (won) {
-          emitAsciiFx("win");
-          sfx.win();
-        } else {
-          sfx.lose();
-        }
-        onMatchEnd?.({ kind: won ? "win" : "lose", score: snap.positions[localIdx] ?? 1 });
-      }
-    },
-    onGuestIntent: (act) => {
-      if (turnIdx === 1 && act.type === "ROLL") rollHost();
-    },
-  });
-
   useEffect(() => {
-    pushRef.current = pushState;
-  }, [pushState]);
+    guestHandlerRef.current = (act, fromSeat) => {
+      if (turnIdx === fromSeat - 1 && act.type === "ROLL") rollHost();
+    };
+  }, [turnIdx, rollHost]);
 
   const roll = useCallback(() => {
     if (!canLocalAct) return;
@@ -701,7 +747,7 @@ export function SnakesLaddersGame({
 
       {/* Controls & Multi-Seat Legend */}
       <div className="border border-[#242424] bg-[#070a08]/90 p-3.5 sm:p-5 flex flex-col items-center gap-3.5 w-full max-w-[280px] sm:w-auto sm:min-w-[244px]">
-        {!remote && !hasRolled && (
+        {(!remote || remote.role === "host") && !hasRolled && (
           <div className="flex flex-wrap items-center justify-center gap-1 text-[10px]">
             <span className="text-[#858585] mr-1">SEATS:</span>
             {([2, 3, 4] as const).map((n) => (

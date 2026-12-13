@@ -76,7 +76,15 @@ export function ArenaDuelGame({
 
   const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !winner;
   const localSeat = remote?.localSeat ?? 1;
-  const canLocalAct = !isAiTurn && !winner && !anim && (!remote || (remote.status === "connected" && turn === localSeat));
+  const isSpectator = Boolean(remote && localSeat > 2);
+  const p1Name = remote?.seats?.[1]?.name || (remote?.role === "host" ? "YOU" : remote?.peerName || "P1");
+  const p2Name = remote?.seats?.[2]?.name || (remote ? (localSeat === 2 ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2" : "LUNA");
+  const canLocalAct =
+    !isAiTurn &&
+    !winner &&
+    !anim &&
+    !isSpectator &&
+    (!remote || (remote.status === "connected" && turn === localSeat));
   const remoteEndFiredRef = useRef(false);
   const pushRef = useRef<(s?: ArenaSnapshot) => void>(() => {});
 
@@ -84,9 +92,11 @@ export function ArenaDuelGame({
     if (winner) {
       onStatusChange(
         remote
-          ? winner === localSeat
-            ? "YOU WIN — K.O.!"
-            : `${remote.peerName} K.O.'D YOU!`
+          ? isSpectator
+            ? `${winner === 1 ? p1Name : p2Name} WINS — K.O.!`
+            : winner === localSeat
+              ? "YOU WIN — K.O.!"
+              : `${remote.peerName} K.O.'D YOU!`
           : winner === 1
             ? "P1 VICTORY — K.O.!"
             : config.opponent === "friend"
@@ -96,9 +106,11 @@ export function ArenaDuelGame({
     } else {
       onStatusChange(
         remote
-          ? turn === localSeat
-            ? "YOUR TURN — CHOOSE COMBAT ACTION"
-            : `WAITING FOR ${remote.peerName}...`
+          ? isSpectator
+            ? `SPECTATING · ${turn === 1 ? p1Name : p2Name} COMBAT TURN`
+            : turn === localSeat
+              ? "YOUR TURN — CHOOSE COMBAT ACTION"
+              : `WAITING FOR ${remote.peerName}...`
           : turn === 1
             ? "P1 TURN — CHOOSE COMBAT ACTION"
             : config.opponent === "friend"
@@ -106,7 +118,7 @@ export function ArenaDuelGame({
               : "LUNA PREPARING STRIKE...",
       );
     }
-  }, [winner, turn, config.opponent, remote, localSeat, onStatusChange]);
+  }, [winner, turn, config.opponent, remote, localSeat, isSpectator, p1Name, p2Name, onStatusChange]);
 
   const actHost = useCallback(
     (action: ActionType, by: 1 | 2): boolean => {
@@ -235,18 +247,20 @@ export function ArenaDuelGame({
       });
       if (snap.winner && !remoteEndFiredRef.current) {
         remoteEndFiredRef.current = true;
-        const won = snap.winner === localSeat;
-        if (won) {
-          emitAsciiFx("win");
-          sfx.win();
-        } else {
-          sfx.lose();
+        if (!isSpectator) {
+          const won = snap.winner === localSeat;
+          if (won) {
+            emitAsciiFx("win");
+            sfx.win();
+          } else {
+            sfx.lose();
+          }
+          onMatchEnd?.({ kind: won ? "win" : "lose", score: localSeat === 1 ? snap.p1.hp : snap.p2.hp });
         }
-        onMatchEnd?.({ kind: won ? "win" : "lose", score: localSeat === 1 ? snap.p1.hp : snap.p2.hp });
       }
     },
-    onGuestIntent: (act) => {
-      if (turn === 2) actHost(act.action, 2);
+    onGuestIntent: (act, fromSeat) => {
+      if (fromSeat === 2 && turn === 2) actHost(act.action, 2);
     },
   });
 
@@ -356,7 +370,7 @@ export function ArenaDuelGame({
           <div>
             <div className="flex justify-between font-bold text-[#22d3ee]">
               <span>
-                {remote ? (remote.role === "guest" ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2" : "LUNA"} {p2.guarding ? "[GUARD]" : ""}
+                {remote ? p2Name : config.opponent === "friend" ? "P2" : "LUNA"} {p2.guarding ? "[GUARD]" : ""}
               </span>
               <span>{p2.hp}/100 HP</span>
             </div>

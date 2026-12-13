@@ -132,18 +132,25 @@ export function TicTacToeGame({
   const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !result;
   const started = p1Q.length > 0 || p2Q.length > 0;
   const localSeat = remote?.localSeat ?? 1;
-  const canLocalInput = !isAiTurn && !result && (!remote || (remote.status === "connected" && turn === localSeat));
+  const isSpectator = Boolean(remote && localSeat > 2);
+  const p1Name = remote?.seats?.[1]?.name || (remote?.role === "host" ? "YOU" : remote?.peerName || "P1");
+  const p2Name = remote?.seats?.[2]?.name || (remote ? (localSeat === 2 ? "YOU" : remote.peerName) : config.opponent === "friend" ? "PLAYER 2" : "LUNA");
+  const canLocalInput =
+    !isAiTurn &&
+    !result &&
+    !isSpectator &&
+    (!remote || (remote.status === "connected" && turn === localSeat));
   const remoteEndFiredRef = useRef(false);
   const pushRef = useRef<(snap?: TttSnapshot) => void>(() => {});
 
   useEffect(() => {
     if (result) {
       if (result.winner === 1) {
-        onStatusChange(remote ? `${remote.role === "host" ? "YOU" : remote.peerName} (X) WIN X & O!` : "PLAYER 1 (X) WINS X & O!");
+        onStatusChange(remote ? `${remote.role === "host" ? "YOU" : p1Name} (X) WIN X & O!` : "PLAYER 1 (X) WINS X & O!");
       } else if (result.winner === 2) {
         onStatusChange(
           remote
-            ? `${remote.role === "guest" ? "YOU" : remote.peerName} (O) WIN X & O!`
+            ? `${localSeat === 2 ? "YOU" : p2Name} (O) WIN X & O!`
             : config.opponent === "friend"
               ? "PLAYER 2 (O) WINS X & O!"
               : "LUNA (O) WINS X & O!",
@@ -156,9 +163,11 @@ export function TicTacToeGame({
       onStatusChange(
         `${modeTag} · ${
           remote
-            ? turn === localSeat
-              ? `YOUR TURN [${localSeat === 1 ? "X" : "O"}]`
-              : `WAITING FOR ${remote.peerName} [${turn === 1 ? "X" : "O"}]...`
+            ? isSpectator
+              ? `SPECTATING · ${turn === 1 ? p1Name : p2Name} [${turn === 1 ? "X" : "O"}]`
+              : turn === localSeat
+                ? `YOUR TURN [${localSeat === 1 ? "X" : "O"}]`
+                : `WAITING FOR ${remote.peerName} [${turn === 1 ? "X" : "O"}]...`
             : turn === 1
               ? "P1 [X] TURN (KEYS 1-9)"
               : config.opponent === "friend"
@@ -167,7 +176,7 @@ export function TicTacToeGame({
         }`,
       );
     }
-  }, [result, variant, turn, config.opponent, remote, localSeat, onStatusChange]);
+  }, [result, variant, turn, config.opponent, remote, localSeat, isSpectator, p1Name, p2Name, onStatusChange]);
 
   const playCellHost = useCallback(
     (idx: number): 1 | 2 | "DRAW" | null => {
@@ -248,22 +257,25 @@ export function TicTacToeGame({
         sfx.click();
       } else if (!remoteEndFiredRef.current) {
         remoteEndFiredRef.current = true;
-        if (snap.result.winner === "DRAW") {
-          sfx.drop();
-          onMatchEnd?.({ kind: "draw", score: 50 });
-        } else {
-          const won = snap.result.winner === localSeat;
-          if (won) {
-            emitAsciiFx("win");
-            sfx.win();
+        if (!isSpectator) {
+          if (snap.result.winner === "DRAW") {
+            sfx.drop();
+            onMatchEnd?.({ kind: "draw", score: 50 });
           } else {
-            sfx.lose();
+            const won = snap.result.winner === localSeat;
+            if (won) {
+              emitAsciiFx("win");
+              sfx.win();
+            } else {
+              sfx.lose();
+            }
+            onMatchEnd?.({ kind: won ? "win" : "lose", score: won ? 100 : 0 });
           }
-          onMatchEnd?.({ kind: won ? "win" : "lose", score: won ? 100 : 0 });
         }
       }
     },
-    onGuestIntent: (act) => {
+    onGuestIntent: (act, fromSeat) => {
+      if (fromSeat !== 2) return;
       if (act.type === "PLAY" && turn === 2) {
         playCellHost(act.idx);
       } else if (act.type === "NEXT_ROUND" && result !== null) {
@@ -355,6 +367,7 @@ export function TicTacToeGame({
   }, [canLocalInput, playCell]);
 
   const nextSeriesRound = () => {
+    if (isSpectator) return;
     sfx.click();
     if (remote && remote.role === "guest") {
       sendIntent({ type: "NEXT_ROUND" });
@@ -467,7 +480,7 @@ export function TicTacToeGame({
         )}
       </div>
 
-      {result && (
+      {result && !isSpectator && (
         <button
           type="button"
           onClick={nextSeriesRound}

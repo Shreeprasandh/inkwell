@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { GameComponentProps } from "@/lib/ai/types";
+import type { GameComponentProps, SeatNumber } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { nextCardId, refillStockFromDiscard } from "@/lib/games/cards";
@@ -86,21 +86,76 @@ function createDeal(seatCount: number) {
   };
 }
 
-interface UnoRedactedForGuest {
+interface UnoRedactedForSeat {
+  seatCount: 2 | 3 | 4;
+  mySeat: SeatNumber;
   myHand: UnoCard[];
-  oppCount: number;
+  seatCounts: number[];
+  seatActions: Record<number, string>;
+  skippedSeat: number | null;
   deckCount: number;
   topCard: UnoCard;
   recentDiscards: UnoCard[];
   activeColor: UnoColor;
-  turn: 1 | 2;
-  winner: 1 | 2 | null;
+  turn: SeatNumber;
+  winner: SeatNumber | null;
   reversed: boolean;
   playSeq: number;
   lastPlayBy: number;
   oppAction: string;
   actionLog: string[];
   callout: { id: number; text: string; color: string } | null;
+}
+
+interface UnoCoreState {
+  seatCount: 2 | 3 | 4;
+  hands: UnoCard[][];
+  deckCount: number;
+  topCard: UnoCard;
+  discardPile: UnoCard[];
+  activeColor: UnoColor;
+  turnSeat: number;
+  winnerSeat: number | null;
+  direction: 1 | -1;
+  playSeq: number;
+  lastPlayBy: number;
+  skippedSeat: number | null;
+  seatActions: Record<number, string>;
+  oppAction: string;
+  actionLog: string[];
+  callout: { id: number; text: string; color: string } | null;
+}
+
+function buildUnoSnapshotForSeat(
+  targetSeat: SeatNumber | "spectator",
+  core: UnoCoreState,
+): UnoRedactedForSeat {
+  const seatNum: SeatNumber = targetSeat === "spectator" ? 1 : targetSeat;
+  const myHand =
+    targetSeat === "spectator" ? [] : (core.hands[targetSeat - 1] ?? []);
+  return {
+    seatCount: core.seatCount,
+    mySeat: seatNum,
+    myHand,
+    seatCounts: core.hands.slice(0, core.seatCount).map((h) => h.length),
+    seatActions: core.seatActions,
+    skippedSeat: core.skippedSeat,
+    deckCount: core.deckCount,
+    topCard: core.topCard,
+    recentDiscards: core.discardPile.slice(
+      Math.max(0, core.discardPile.length - 4),
+      Math.max(0, core.discardPile.length - 1),
+    ),
+    activeColor: core.activeColor,
+    turn: (core.turnSeat + 1) as SeatNumber,
+    winner: core.winnerSeat === null ? null : ((core.winnerSeat + 1) as SeatNumber),
+    reversed: core.direction === -1,
+    playSeq: core.playSeq,
+    lastPlayBy: core.lastPlayBy,
+    oppAction: core.oppAction,
+    actionLog: core.actionLog,
+    callout: core.callout,
+  };
 }
 
 type UnoIntent =
@@ -114,7 +169,14 @@ export function UnoGame({
   onCommentary,
   onMatchEnd,
 }: GameComponentProps) {
-  const defaultSeats = remote ? 2 : config.opponent === "friend" ? 2 : 4;
+  const remoteConnectedCount = remote
+    ? Math.min(4, Math.max(2, remote.seats.filter((s) => s.connected).length || 2))
+    : 2;
+  const defaultSeats = remote
+    ? (remoteConnectedCount as 2 | 3 | 4)
+    : config.opponent === "friend"
+      ? 2
+      : 4;
   const [seatCount, setSeatCount] = useState<2 | 3 | 4>(defaultSeats);
   const [init] = useState(() => createDeal(defaultSeats));
 
@@ -139,14 +201,16 @@ export function UnoGame({
   const [callout, setCallout] = useState<{ id: number; text: string; color: string } | null>(null);
   const [beatBusy, setBeatBusy] = useState(false);
 
-  // Remote Guest projection state (strictly 2P)
-  const [guestOppCount, setGuestOppCount] = useState(7);
+  // Remote Guest projection state (per-seat)
+  const [guestSeatCounts, setGuestSeatCounts] = useState<number[]>(() =>
+    Array.from({ length: defaultSeats }, () => 7),
+  );
   const [guestDeckCount, setGuestDeckCount] = useState(init.deck.length);
   const [guestRecentDiscards, setGuestRecentDiscards] = useState<UnoCard[]>([]);
 
   const beatTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const remoteEndFiredRef = useRef(false);
-  const pushRef = useRef<(s?: UnoRedactedForGuest) => void>(() => {});
+  const guestHandlerRef = useRef<(act: UnoIntent, fromSeat: SeatNumber) => void>(() => {});
 
   useEffect(() => {
     return () => {
@@ -154,31 +218,120 @@ export function UnoGame({
     };
   }, []);
 
-  const effectiveSeats: 2 | 3 | 4 = remote ? 2 : seatCount;
+  const effectiveSeats: 2 | 3 | 4 = seatCount;
+  const localSeatIdx = remote ? (remote.localSeat ?? 1) - 1 : 0;
 
   const getSeatName = useCallback(
     (seatIdx: number): string => {
       if (remote) {
-        if (seatIdx === 0) return remote.role === "host" ? "YOU (P1)" : remote.peerName;
-        return remote.role === "guest" ? "YOU (P2)" : remote.peerName;
+        if (seatIdx === localSeatIdx) return `YOU (P${seatIdx + 1})`;
+        const entry = remote.seats.find((s) => s.seat === seatIdx + 1);
+        if (entry) return `${entry.name}${entry.connected ? "" : " OFF"}`;
+        return `BOT P${seatIdx + 1}`;
       }
       if (config.opponent === "friend") return `P${seatIdx + 1}`;
       if (seatIdx === 0) return "YOU (P1)";
       return BOT_NAMES[(seatIdx - 1) % BOT_NAMES.length];
     },
-    [remote, config.opponent],
+    [remote, localSeatIdx, config.opponent],
   );
 
-  const localSeatIdx = remote ? (remote.localSeat ?? 1) - 1 : 0;
+  const isSeatOfflineFallback = useMemo(() => {
+    if (!remote || remote.role !== "host" || turnSeat <= 0) return false;
+    const entry = remote.seats.find((s) => s.seat === turnSeat + 1);
+    return !entry || !entry.connected;
+  }, [remote, turnSeat]);
+
   const isAiTurn =
-    !remote &&
-    (config.opponent === "luna" || config.opponent === "ollama") &&
-    turnSeat > 0 &&
+    ((!remote && (config.opponent === "luna" || config.opponent === "ollama") && turnSeat > 0) ||
+      isSeatOfflineFallback) &&
     winnerSeat === null;
   const canLocalAct =
     !isAiTurn &&
     winnerSeat === null &&
-    (!remote || (remote.status === "connected" && turnSeat === localSeatIdx));
+    (!remote ||
+      (remote.status === "connected" && localSeatIdx < effectiveSeats && turnSeat === localSeatIdx));
+
+  const { sendIntent, pushState } = useRemoteGameSync<UnoRedactedForSeat, UnoIntent>({
+    gameId: "uno",
+    remote,
+    getSnapshot: () =>
+      buildUnoSnapshotForSeat(2, {
+        seatCount: effectiveSeats,
+        hands,
+        deckCount: deck.length,
+        topCard,
+        discardPile,
+        activeColor,
+        turnSeat,
+        winnerSeat,
+        direction,
+        playSeq,
+        lastPlayBy,
+        skippedSeat,
+        seatActions,
+        oppAction,
+        actionLog,
+        callout,
+      }),
+    getSnapshotForSeat: (targetSeat) =>
+      buildUnoSnapshotForSeat(targetSeat, {
+        seatCount: effectiveSeats,
+        hands,
+        deckCount: deck.length,
+        topCard,
+        discardPile,
+        activeColor,
+        turnSeat,
+        winnerSeat,
+        direction,
+        playSeq,
+        lastPlayBy,
+        skippedSeat,
+        seatActions,
+        oppAction,
+        actionLog,
+        callout,
+      }),
+    applySnapshot: (snap) => {
+      setSeatCount(snap.seatCount);
+      setHands(
+        Array.from({ length: snap.seatCount }, (_, i) => (i === localSeatIdx ? snap.myHand : [])),
+      );
+      setGuestSeatCounts(snap.seatCounts);
+      setSeatActions(snap.seatActions);
+      setSkippedSeat(snap.skippedSeat);
+      setGuestDeckCount(snap.deckCount);
+      setTopCard(snap.topCard);
+      setGuestRecentDiscards(snap.recentDiscards);
+      setActiveColor(snap.activeColor);
+      setTurnSeat(snap.turn - 1);
+      setWinnerSeat(snap.winner === null ? null : snap.winner - 1);
+      setDirection(snap.reversed ? -1 : 1);
+      setPlaySeq(snap.playSeq);
+      setLastPlayBy(snap.lastPlayBy);
+      setOppAction(snap.oppAction);
+      setActionLog(snap.actionLog);
+      setCallout(snap.callout);
+      setPendingWild(null);
+      if (snap.myHand.length !== 2 || snap.turn - 1 !== localSeatIdx) {
+        setUnoCalled(false);
+      }
+      sfx.cardFlip();
+      if (snap.winner && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        const won = snap.winner - 1 === localSeatIdx;
+        if (won) {
+          emitAsciiFx("win");
+          sfx.win();
+        } else {
+          sfx.lose();
+        }
+        onMatchEnd?.({ kind: won ? "win" : "lose" });
+      }
+    },
+    onGuestIntent: (act, fromSeat) => guestHandlerRef.current(act, fromSeat),
+  });
 
   const appendLog = useCallback((entry: string, existing?: string[]) => {
     const base = existing ?? [];
@@ -206,7 +359,7 @@ export function UnoGame({
 
   const changeSeatCount = useCallback(
     (nextCount: 2 | 3 | 4) => {
-      if (remote || playSeq > 0) return;
+      if ((remote && remote.role !== "host") || playSeq > 0) return;
       if (beatTimerRef.current) clearTimeout(beatTimerRef.current);
       const fresh = createDeal(nextCount);
       setSeatCount(nextCount);
@@ -226,8 +379,30 @@ export function UnoGame({
       setActionLog([]);
       setCallout(null);
       sfx.click();
+      if (remote?.role === "host") {
+        pushState((targetSeat) =>
+          buildUnoSnapshotForSeat(targetSeat, {
+            seatCount: nextCount,
+            hands: fresh.hands,
+            deckCount: fresh.deck.length,
+            topCard: fresh.top,
+            discardPile: fresh.discard,
+            activeColor: fresh.color,
+            turnSeat: 0,
+            winnerSeat: null,
+            direction: 1,
+            playSeq: 0,
+            lastPlayBy: 0,
+            skippedSeat: null,
+            seatActions: {},
+            oppAction: "",
+            actionLog: [],
+            callout: null,
+          }),
+        );
+      }
     },
-    [remote, playSeq],
+    [remote, playSeq, pushState],
   );
 
   const drawFromDeck = useCallback(
@@ -265,7 +440,7 @@ export function UnoGame({
 
       const actor = getSeatName(curSeat);
       let forgotUno = false;
-      const unoWasCalled = remote && curSeat === 1 ? Boolean(remoteUnoCalled) : unoCalled;
+      const unoWasCalled = remote && curSeat > 0 ? Boolean(remoteUnoCalled) : unoCalled;
 
       if (curHand.length === 2) {
         const isHuman = curSeat === 0 || config.opponent === "friend" || Boolean(remote);
@@ -370,31 +545,33 @@ export function UnoGame({
       setSkippedSeat(nextSkipped);
       setCallout(nextCallout);
       setActionLog(nextLog);
-      setSeatActions((prev) => ({ ...prev, [curSeat]: actionTag }));
-      if (curSeat === 1 || remote) setOppAction(`${actor} ${actionTag}`);
-
-      const p1Arr = nextHands[0] ?? [];
-      const p2Arr = nextHands[1] ?? [];
-      const recent3 = nextDiscard.slice(Math.max(0, nextDiscard.length - 4), Math.max(0, nextDiscard.length - 1));
+      const nextSeatActions = { ...seatActions, [curSeat]: actionTag };
+      const nextOppAction = curSeat > 0 || remote ? `${actor} ${actionTag}` : oppAction;
+      setSeatActions(nextSeatActions);
+      if (curSeat > 0 || remote) setOppAction(nextOppAction);
 
       if (nextCur.length === 0) {
         setWinnerSeat(curSeat);
-        pushRef.current({
-          myHand: p2Arr,
-          oppCount: p1Arr.length,
-          deckCount: nextDeck.length,
-          topCard: card,
-          recentDiscards: recent3,
-          activeColor: nextColor,
-          turn: (curSeat + 1) as 1 | 2,
-          winner: (curSeat + 1) as 1 | 2,
-          reversed: nextDir === -1,
-          playSeq: nextSeq,
-          lastPlayBy: curSeat,
-          oppAction: `${actor} ${actionTag}`,
-          actionLog: nextLog,
-          callout: nextCallout,
-        });
+        pushState((targetSeat) =>
+          buildUnoSnapshotForSeat(targetSeat, {
+            seatCount: effectiveSeats,
+            hands: nextHands,
+            deckCount: nextDeck.length,
+            topCard: card,
+            discardPile: nextDiscard,
+            activeColor: nextColor,
+            turnSeat: curSeat,
+            winnerSeat: curSeat,
+            direction: nextDir,
+            playSeq: nextSeq,
+            lastPlayBy: curSeat,
+            skippedSeat: nextSkipped,
+            seatActions: nextSeatActions,
+            oppAction: nextOppAction,
+            actionLog: nextLog,
+            callout: nextCallout,
+          }),
+        );
         const localWon = remote ? curSeat === localSeatIdx : curSeat === 0 || config.opponent === "friend";
         if (localWon) {
           emitAsciiFx("win");
@@ -417,22 +594,26 @@ export function UnoGame({
         scheduleChoreographyPause(beatMs);
       }
 
-      pushRef.current({
-        myHand: p2Arr,
-        oppCount: p1Arr.length,
-        deckCount: nextDeck.length,
-        topCard: card,
-        recentDiscards: recent3,
-        activeColor: nextColor,
-        turn: (nextSeatIdx + 1) as 1 | 2,
-        winner: null,
-        reversed: nextDir === -1,
-        playSeq: nextSeq,
-        lastPlayBy: curSeat,
-        oppAction: `${actor} ${actionTag}`,
-        actionLog: nextLog,
-        callout: nextCallout,
-      });
+      pushState((targetSeat) =>
+        buildUnoSnapshotForSeat(targetSeat, {
+          seatCount: effectiveSeats,
+          hands: nextHands,
+          deckCount: nextDeck.length,
+          topCard: card,
+          discardPile: nextDiscard,
+          activeColor: nextColor,
+          turnSeat: nextSeatIdx,
+          winnerSeat: null,
+          direction: nextDir,
+          playSeq: nextSeq,
+          lastPlayBy: curSeat,
+          skippedSeat: nextSkipped,
+          seatActions: nextSeatActions,
+          oppAction: nextOppAction,
+          actionLog: nextLog,
+          callout: nextCallout,
+        }),
+      );
     },
     [
       winnerSeat,
@@ -457,6 +638,9 @@ export function UnoGame({
       localSeatIdx,
       onMatchEnd,
       scheduleChoreographyPause,
+      seatActions,
+      oppAction,
+      pushState,
     ],
   );
 
@@ -485,9 +669,11 @@ export function UnoGame({
     };
     setCallout(drawCallout);
     const nextLog = appendLog(`${actor} DREW 1 CARD FROM DECK`, actionLog);
+    const nextSeatActions = { ...seatActions, [curSeat]: "DREW 1 CARD" };
+    const nextOppAction = curSeat > 0 || remote ? `${actor} DREW FROM DECK` : oppAction;
     setActionLog(nextLog);
-    setSeatActions((prev) => ({ ...prev, [curSeat]: "DREW 1 CARD" }));
-    if (curSeat === 1 || remote) setOppAction(`${actor} DREW FROM DECK`);
+    setSeatActions(nextSeatActions);
+    if (curSeat > 0 || remote) setOppAction(nextOppAction);
 
     setTurnSeat(nextSeatIdx);
     if (config.opponent === "friend" && !remote && nextSeatIdx !== curSeat) {
@@ -498,25 +684,26 @@ export function UnoGame({
       scheduleChoreographyPause(720);
     }
 
-    const p1Arr = nextHands[0] ?? [];
-    const p2Arr = nextHands[1] ?? [];
-    const recent3 = nextDiscard.slice(Math.max(0, nextDiscard.length - 4), Math.max(0, nextDiscard.length - 1));
-    pushRef.current({
-      myHand: p2Arr,
-      oppCount: p1Arr.length,
-      deckCount: rest.length,
-      topCard,
-      recentDiscards: recent3,
-      activeColor,
-      turn: (nextSeatIdx + 1) as 1 | 2,
-      winner: null,
-      reversed: direction === -1,
-      playSeq,
-      lastPlayBy,
-      oppAction: `${actor} DREW FROM DECK`,
-      actionLog: nextLog,
-      callout: drawCallout,
-    });
+    pushState((targetSeat) =>
+      buildUnoSnapshotForSeat(targetSeat, {
+        seatCount: effectiveSeats,
+        hands: nextHands,
+        deckCount: rest.length,
+        topCard,
+        discardPile: nextDiscard,
+        activeColor,
+        turnSeat: nextSeatIdx,
+        winnerSeat: null,
+        direction,
+        playSeq,
+        lastPlayBy,
+        skippedSeat: null,
+        seatActions: nextSeatActions,
+        oppAction: nextOppAction,
+        actionLog: nextLog,
+        callout: drawCallout,
+      }),
+    );
   }, [
     winnerSeat,
     turnSeat,
@@ -536,74 +723,23 @@ export function UnoGame({
     activeColor,
     playSeq,
     lastPlayBy,
+    seatActions,
+    oppAction,
+    pushState,
   ]);
 
-  const { sendIntent, pushState } = useRemoteGameSync<UnoRedactedForGuest, UnoIntent>({
-    gameId: "uno",
-    remote,
-    getSnapshot: () => ({
-      myHand: hands[1] ?? [],
-      oppCount: (hands[0] ?? []).length,
-      deckCount: deck.length,
-      topCard,
-      recentDiscards: discardPile.slice(Math.max(0, discardPile.length - 4), Math.max(0, discardPile.length - 1)),
-      activeColor,
-      turn: (turnSeat + 1) as 1 | 2,
-      winner: winnerSeat === null ? null : ((winnerSeat + 1) as 1 | 2),
-      reversed: direction === -1,
-      playSeq,
-      lastPlayBy,
-      oppAction,
-      actionLog,
-      callout,
-    }),
-    applySnapshot: (snap) => {
-      // Guest receives ONLY its own hand (`hands[1]`), never Host's hand or hidden stock order
-      setHands([[], snap.myHand]);
-      setGuestOppCount(snap.oppCount);
-      setGuestDeckCount(snap.deckCount);
-      setTopCard(snap.topCard);
-      setGuestRecentDiscards(snap.recentDiscards);
-      setActiveColor(snap.activeColor);
-      setTurnSeat(snap.turn - 1);
-      setWinnerSeat(snap.winner === null ? null : snap.winner - 1);
-      setDirection(snap.reversed ? -1 : 1);
-      setPlaySeq(snap.playSeq);
-      setLastPlayBy(snap.lastPlayBy);
-      setOppAction(snap.oppAction);
-      setActionLog(snap.actionLog);
-      setCallout(snap.callout);
-      setPendingWild(null);
-      if (snap.myHand.length !== 2 || snap.turn - 1 !== localSeatIdx) {
-        setUnoCalled(false);
-      }
-      sfx.cardFlip();
-      if (snap.winner && !remoteEndFiredRef.current) {
-        remoteEndFiredRef.current = true;
-        const won = snap.winner - 1 === localSeatIdx;
-        if (won) {
-          emitAsciiFx("win");
-          sfx.win();
-        } else {
-          sfx.lose();
-        }
-        onMatchEnd?.({ kind: won ? "win" : "lose" });
-      }
-    },
-    onGuestIntent: (act) => {
-      if (turnSeat !== 1 || winnerSeat !== null) return;
+  useEffect(() => {
+    guestHandlerRef.current = (act, fromSeat) => {
+      const seatIdx = fromSeat - 1;
+      if (turnSeat !== seatIdx || winnerSeat !== null) return;
       if (act.type === "DRAW") {
         handleHostDraw();
       } else if (act.type === "PLAY") {
-        const card = (hands[1] ?? []).find((c) => c.id === act.cardId);
+        const card = (hands[seatIdx] ?? []).find((c) => c.id === act.cardId);
         if (card) playHostCard(card, act.wildColor, act.unoCalled);
       }
-    },
-  });
-
-  useEffect(() => {
-    pushRef.current = pushState;
-  }, [pushState]);
+    };
+  }, [turnSeat, winnerSeat, hands, handleHostDraw, playHostCard]);
 
   const playCard = useCallback(
     (card: UnoCard, chosenWildColor?: UnoColor) => {
@@ -662,25 +798,42 @@ export function UnoGame({
     return () => clearTimeout(t);
   }, [isAiTurn, beatBusy, hands, turnSeat, topCard, activeColor, config, playHostCard, handleHostDraw, onCommentary]);
 
+  const isGuestView = remote?.role === "guest";
+  const viewedSeat = remote ? localSeatIdx : config.opponent === "friend" ? turnSeat : 0;
+
   const opponentsList: TableOpponentSeat[] | undefined = useMemo(() => {
-    if (remote || effectiveSeats <= 2) return undefined;
-    const viewedFromSeat = config.opponent === "friend" ? turnSeat : 0;
+    if (effectiveSeats <= 2) return undefined;
     const list: TableOpponentSeat[] = [];
     for (let offset = 1; offset < effectiveSeats; offset++) {
-      const idx = (viewedFromSeat + offset) % effectiveSeats;
+      const idx = (viewedSeat + offset) % effectiveSeats;
+      const count = isGuestView ? (guestSeatCounts[idx] ?? 0) : (hands[idx] ?? []).length;
+      const seatEntry = remote?.seats.find((s) => s.seat === idx + 1);
       list.push({
         id: `seat-${idx}`,
         label: getSeatName(idx),
-        count: (hands[idx] ?? []).length,
+        count,
         isTurn: turnSeat === idx && winnerSeat === null,
         action: seatActions[idx],
-        uno: (hands[idx] ?? []).length === 1,
+        uno: count === 1,
         skipped: skippedSeat === idx,
+        disconnected: Boolean(remote && seatEntry && !seatEntry.connected),
         accentColor: SEAT_ACCENTS[idx % 4],
       });
     }
     return list;
-  }, [remote, effectiveSeats, config.opponent, turnSeat, winnerSeat, hands, seatActions, skippedSeat, getSeatName]);
+  }, [
+    effectiveSeats,
+    viewedSeat,
+    isGuestView,
+    guestSeatCounts,
+    hands,
+    remote,
+    turnSeat,
+    winnerSeat,
+    seatActions,
+    skippedSeat,
+    getSeatName,
+  ]);
 
   if (config.opponent === "friend" && !remote && !curtainOpen && winnerSeat === null) {
     return (
@@ -692,11 +845,9 @@ export function UnoGame({
     );
   }
 
-  const isGuestView = remote?.role === "guest";
-  const viewedSeat = remote ? localSeatIdx : config.opponent === "friend" ? turnSeat : 0;
   const activeHand = hands[viewedSeat] ?? [];
   const oppSeat2P = viewedSeat === 0 ? 1 : 0;
-  const oppCount2P = isGuestView ? guestOppCount : (hands[oppSeat2P] ?? []).length;
+  const oppCount2P = isGuestView ? (guestSeatCounts[oppSeat2P] ?? 0) : (hands[oppSeat2P] ?? []).length;
   const visibleDeckCount = isGuestView ? guestDeckCount : deck.length;
   const recentDiscards = isGuestView
     ? guestRecentDiscards
@@ -730,7 +881,7 @@ export function UnoGame({
       callout={callout}
       centerContent={
         <div className="flex flex-col items-center gap-3 py-1 w-full">
-          {!remote && playSeq === 0 && (
+          {(!remote || remote.role === "host") && playSeq === 0 && (
             <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px]">
               <span className="text-[#858585] tracking-wider mr-1">PLAYERS:</span>
               {([2, 3, 4] as const).map((n) => (
@@ -744,7 +895,11 @@ export function UnoGame({
                       : "border-[#2e2e2e] text-[#858585] hover:text-[#ededed]"
                   }`}
                 >
-                  {config.opponent === "friend" ? `${n}P` : `${n}P (${n - 1} ${n - 1 === 1 ? "BOT" : "BOTS"})`}
+                  {remote
+                    ? `${n}P`
+                    : config.opponent === "friend"
+                      ? `${n}P`
+                      : `${n}P (${n - 1} ${n - 1 === 1 ? "BOT" : "BOTS"})`}
                 </button>
               ))}
             </div>

@@ -90,7 +90,15 @@ export function GomokuGame({
 
   const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !winLine && !isDraw;
   const localSeat = remote?.localSeat ?? 1;
-  const canLocalAct = !isAiTurn && !winLine && !isDraw && (!remote || (remote.status === "connected" && turn === localSeat));
+  const isSpectator = Boolean(remote && localSeat > 2);
+  const p1Name = remote?.seats?.[1]?.name || (remote?.role === "host" ? "YOU" : remote?.peerName || "P1");
+  const p2Name = remote?.seats?.[2]?.name || (remote ? (localSeat === 2 ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2" : "LUNA");
+  const canLocalAct =
+    !isAiTurn &&
+    !winLine &&
+    !isDraw &&
+    !isSpectator &&
+    (!remote || (remote.status === "connected" && turn === localSeat));
   const remoteEndFiredRef = useRef(false);
   const pushRef = useRef<(s?: GomokuSnapshot) => void>(() => {});
 
@@ -99,9 +107,11 @@ export function GomokuGame({
       const w = board[winLine[0][0]][winLine[0][1]];
       onStatusChange(
         remote
-          ? w === localSeat
-            ? "YOU CONNECT FIVE — VICTORY!"
-            : `${remote.peerName} CONNECTS FIVE!`
+          ? isSpectator
+            ? `${w === 1 ? p1Name : p2Name} CONNECTS FIVE!`
+            : w === localSeat
+              ? "YOU CONNECT FIVE — VICTORY!"
+              : `${remote.peerName} CONNECTS FIVE!`
           : w === 1
             ? "P1 GOLD CONNECTS FIVE!"
             : config.opponent === "friend"
@@ -113,9 +123,11 @@ export function GomokuGame({
     } else {
       onStatusChange(
         remote
-          ? turn === localSeat
-            ? "YOUR TURN — PLACE STONE"
-            : `WAITING FOR ${remote.peerName}...`
+          ? isSpectator
+            ? `SPECTATING · ${turn === 1 ? p1Name : p2Name} TURN`
+            : turn === localSeat
+              ? "YOUR TURN — PLACE STONE"
+              : `WAITING FOR ${remote.peerName}...`
           : turn === 1
             ? "P1 GOLD TURN — PLACE STONE"
             : config.opponent === "friend"
@@ -123,7 +135,7 @@ export function GomokuGame({
               : "LUNA READING INTERSECTIONS...",
       );
     }
-  }, [winLine, isDraw, board, turn, config.opponent, remote, localSeat, onStatusChange]);
+  }, [winLine, isDraw, board, turn, config.opponent, remote, localSeat, isSpectator, p1Name, p2Name, onStatusChange]);
 
   const placeHostStone = useCallback(
     (r: number, c: number): "win" | "draw" | "continue" | "noop" => {
@@ -176,22 +188,24 @@ export function GomokuGame({
       sfx.drop();
       if (snap.winLine && !remoteEndFiredRef.current) {
         remoteEndFiredRef.current = true;
-        const winner = snap.board[snap.winLine[0][0]][snap.winLine[0][1]];
-        const won = winner === localSeat;
-        if (won) {
-          emitAsciiFx("win");
-          sfx.win();
-        } else {
-          sfx.lose();
+        if (!isSpectator) {
+          const winner = snap.board[snap.winLine[0][0]][snap.winLine[0][1]];
+          const won = winner === localSeat;
+          if (won) {
+            emitAsciiFx("win");
+            sfx.win();
+          } else {
+            sfx.lose();
+          }
+          onMatchEnd?.({ kind: won ? "win" : "lose" });
         }
-        onMatchEnd?.({ kind: won ? "win" : "lose" });
       } else if (snap.isDraw && !remoteEndFiredRef.current) {
         remoteEndFiredRef.current = true;
-        onMatchEnd?.({ kind: "draw" });
+        if (!isSpectator) onMatchEnd?.({ kind: "draw" });
       }
     },
-    onGuestIntent: (act) => {
-      if (turn === 2) placeHostStone(act.r, act.c);
+    onGuestIntent: (act, fromSeat) => {
+      if (fromSeat === 2 && turn === 2) placeHostStone(act.r, act.c);
     },
   });
 
@@ -263,7 +277,7 @@ export function GomokuGame({
         <span className="text-[#eab308] font-bold">● P1 GOLD</span>
         <span className="text-[#7a7a7a]">|</span>
         <span className="text-[#f5f5f5] font-bold">
-          ○ {remote ? (remote.role === "guest" ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2" : "LUNA"} IVORY
+          ○ {remote ? p2Name : config.opponent === "friend" ? "P2" : "LUNA"} IVORY
         </span>
       </div>
 

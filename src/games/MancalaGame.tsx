@@ -70,7 +70,15 @@ export function MancalaGame({
 
   const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !gameOver && !sowing;
   const localSeat = remote?.localSeat ?? 1;
-  const canLocalAct = !isAiTurn && !gameOver && !sowing && (!remote || (remote.status === "connected" && turn === localSeat));
+  const isSpectator = Boolean(remote && localSeat > 2);
+  const p1Name = remote?.seats?.[1]?.name || (remote?.role === "host" ? "YOU" : remote?.peerName || "P1");
+  const p2Name = remote?.seats?.[2]?.name || (remote ? (localSeat === 2 ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2" : "LUNA");
+  const canLocalAct =
+    !isAiTurn &&
+    !gameOver &&
+    !sowing &&
+    !isSpectator &&
+    (!remote || (remote.status === "connected" && turn === localSeat));
   const remoteEndFiredRef = useRef(false);
   const pushRef = useRef<(s?: MancalaSnapshot) => void>(() => {});
 
@@ -78,17 +86,17 @@ export function MancalaGame({
     if (gameOver) {
       const p1 = pits[6];
       const p2 = pits[13];
-      const p2Name = remote ? (remote.role === "guest" ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2" : "LUNA";
-      const p1Name = remote ? (remote.role === "host" ? "YOU" : remote.peerName) : "P1";
       onStatusChange(
         p1 > p2 ? `${p1Name} WINS (${p1} - ${p2})` : p2 > p1 ? `${p2Name} WINS (${p2} - ${p1})` : `DRAW (${p1} - ${p2})`,
       );
     } else {
       onStatusChange(
         remote
-          ? turn === localSeat
-            ? `YOUR TURN · PICK YOUR ${localSeat === 1 ? "BOTTOM (→)" : "TOP (←)"} PIT`
-            : `WAITING FOR ${remote.peerName}...`
+          ? isSpectator
+            ? `SPECTATING · ${turn === 1 ? p1Name : p2Name} SOWING`
+            : turn === localSeat
+              ? `YOUR TURN · PICK YOUR ${localSeat === 1 ? "BOTTOM (→)" : "TOP (←)"} PIT`
+              : `WAITING FOR ${remote.peerName}...`
           : turn === 1
             ? "P1 TERRACOTTA TURN — PICK A BOTTOM PIT (→)"
             : config.opponent === "friend"
@@ -96,7 +104,7 @@ export function MancalaGame({
               : "LUNA SOWING SEEDS...",
       );
     }
-  }, [gameOver, pits, turn, config.opponent, remote, localSeat, onStatusChange]);
+  }, [gameOver, pits, turn, config.opponent, remote, localSeat, isSpectator, p1Name, p2Name, onStatusChange]);
 
   const sowHost = useCallback(
     (pitIdx: number) => {
@@ -222,27 +230,29 @@ export function MancalaGame({
       setSowing(Boolean(snap.sowing));
       setGameOver(snap.gameOver);
       if (snap.activePit !== null) sfx.drop();
-      onScoreChange?.(localSeat === 1 ? snap.pits[6] : snap.pits[13]);
+      onScoreChange?.(isSpectator ? snap.pits[6] : localSeat === 1 ? snap.pits[6] : snap.pits[13]);
       if (snap.gameOver && !remoteEndFiredRef.current) {
         remoteEndFiredRef.current = true;
-        const p1 = snap.pits[6];
-        const p2 = snap.pits[13];
-        const won = localSeat === 1 ? p1 > p2 : p2 > p1;
-        if (p1 === p2) {
-          onMatchEnd?.({ kind: "draw", score: p1 });
-        } else {
-          if (won) {
-            emitAsciiFx("win");
-            sfx.win();
+        if (!isSpectator) {
+          const p1 = snap.pits[6];
+          const p2 = snap.pits[13];
+          const won = localSeat === 1 ? p1 > p2 : p2 > p1;
+          if (p1 === p2) {
+            onMatchEnd?.({ kind: "draw", score: p1 });
           } else {
-            sfx.lose();
+            if (won) {
+              emitAsciiFx("win");
+              sfx.win();
+            } else {
+              sfx.lose();
+            }
+            onMatchEnd?.({ kind: won ? "win" : "lose", score: localSeat === 1 ? p1 : p2 });
           }
-          onMatchEnd?.({ kind: won ? "win" : "lose", score: localSeat === 1 ? p1 : p2 });
         }
       }
     },
-    onGuestIntent: (act) => {
-      if (turn === 2 && act.pitIdx >= 7 && act.pitIdx <= 12) {
+    onGuestIntent: (act, fromSeat) => {
+      if (fromSeat === 2 && turn === 2 && act.pitIdx >= 7 && act.pitIdx <= 12) {
         sowHost(act.pitIdx);
       }
     },
@@ -307,7 +317,7 @@ export function MancalaGame({
   return (
     <div className="flex flex-col items-center gap-4">
       <div className="text-[10px] text-[#a3e635]/70 tracking-widest">
-        ← {remote ? (remote.role === "guest" ? "YOU" : remote.peerName) : config.opponent === "friend" ? "PLAYER 2" : "LUNA"} SOWS LEFT
+        ← {remote ? p2Name : config.opponent === "friend" ? "PLAYER 2" : "LUNA"} SOWS LEFT
       </div>
 
       <div className="border-2 border-[#3b2820] bg-[#0b0806]/90 p-3 sm:p-5 w-full max-w-3xl">
@@ -324,7 +334,7 @@ export function MancalaGame({
             }}
           >
             <span className="text-[9px] sm:text-[10px] opacity-70">
-              {remote ? (remote.role === "guest" ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2" : "LUNA"}
+              {remote ? p2Name : config.opponent === "friend" ? "P2" : "LUNA"}
             </span>
             <span className="text-xl sm:text-2xl font-bold">{pits[13]}</span>
           </div>
@@ -366,7 +376,7 @@ export function MancalaGame({
               color: "#e87949",
             }}
           >
-            <span className="text-[9px] sm:text-[10px] opacity-70">P1</span>
+            <span className="text-[9px] sm:text-[10px] opacity-70">{remote ? p1Name : "P1"}</span>
             <span className="text-xl sm:text-2xl font-bold">{pits[6]}</span>
           </div>
 

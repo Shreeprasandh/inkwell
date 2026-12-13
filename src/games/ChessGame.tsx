@@ -437,8 +437,17 @@ export function ChessGame({
   const isCheck = useMemo(() => inCheck(state.board, state.turn), [state.board, state.turn]);
   const kingSquare = useMemo(() => (isCheck ? findKing(state.board, state.turn) : null), [isCheck, state.board, state.turn]);
   const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && state.turn === "b" && !gameOver;
-  const localColor: Color = remote?.localSeat === 2 ? "b" : "w";
-  const canLocalAct = !isAiTurn && !gameOver && !pendingPromo && (!remote || (remote.status === "connected" && state.turn === localColor));
+  const rawSeat = remote?.localSeat ?? 1;
+  const isSpectator = Boolean(remote && rawSeat > 2);
+  const localColor: Color = rawSeat === 2 ? "b" : "w";
+  const p1Name = remote?.seats?.[1]?.name || (remote?.role === "host" ? "YOU" : remote?.peerName || "HOST");
+  const p2Name = remote?.seats?.[2]?.name || (remote ? (rawSeat === 2 ? "YOU" : remote.peerName) : config.opponent === "friend" ? "BLACK" : "LUNA");
+  const canLocalAct =
+    !isAiTurn &&
+    !gameOver &&
+    !pendingPromo &&
+    !isSpectator &&
+    (!remote || (remote.status === "connected" && state.turn === localColor));
 
   const { sendIntent, pushState } = useRemoteGameSync<ChessSnapshot, ChessIntent>({
     gameId: "chess",
@@ -467,21 +476,26 @@ export function ChessGame({
       sfx.click();
       if (snap.gameOver && snap.winnerColor && !remoteEndFiredRef.current) {
         remoteEndFiredRef.current = true;
-        if (snap.winnerColor === "draw") {
-          onMatchEnd?.({ kind: "draw" });
-        } else {
-          const won = snap.winnerColor === localColor;
-          if (won) {
-            emitAsciiFx("win");
-            sfx.win();
+        if (!isSpectator) {
+          if (snap.winnerColor === "draw") {
+            onMatchEnd?.({ kind: "draw" });
           } else {
-            sfx.lose();
+            const won = snap.winnerColor === localColor;
+            if (won) {
+              emitAsciiFx("win");
+              sfx.win();
+            } else {
+              sfx.lose();
+            }
+            onMatchEnd?.({ kind: won ? "win" : "lose" });
           }
-          onMatchEnd?.({ kind: won ? "win" : "lose" });
         }
       }
     },
-    onGuestIntent: (act) => guestHandlerRef.current(act),
+    onGuestIntent: (act, fromSeat) => {
+      if (fromSeat !== 2) return;
+      guestHandlerRef.current(act);
+    },
   });
 
   useEffect(() => {
@@ -490,11 +504,13 @@ export function ChessGame({
     } else {
       onStatusChange(
         remote
-          ? `${state.turn === localColor ? "YOUR TURN" : `WAITING FOR ${remote.peerName}`} (${state.turn === "w" ? "WHITE" : "BLACK"})${isCheck ? " · CHECK!" : ""}`
+          ? isSpectator
+            ? `SPECTATING · ${state.turn === "w" ? p1Name : p2Name} (${state.turn === "w" ? "WHITE" : "BLACK"})${isCheck ? " · CHECK!" : ""}`
+            : `${state.turn === localColor ? "YOUR TURN" : `WAITING FOR ${remote.peerName}`} (${state.turn === "w" ? "WHITE" : "BLACK"})${isCheck ? " · CHECK!" : ""}`
           : `${state.turn === "w" ? "WHITE (GOLD)" : config.opponent === "friend" ? "BLACK (IVORY)" : "LUNA (BLACK)"} TO MOVE${isCheck ? " · CHECK!" : ""}`,
       );
     }
-  }, [gameOver, state.turn, isCheck, config.opponent, remote, localColor, onStatusChange]);
+  }, [gameOver, state.turn, isCheck, config.opponent, remote, isSpectator, p1Name, p2Name, localColor, onStatusChange]);
 
   const commitHostMove = useCallback(
     (m: ChessMove, promoChoice?: PieceKind): string => {
@@ -548,10 +564,10 @@ export function ChessGame({
               ? state.turn === "w"
                 ? remote.role === "host"
                   ? "WHITE (YOU)"
-                  : `WHITE (${remote.peerName})`
-                : remote.role === "guest"
+                  : `WHITE (${p1Name})`
+                : rawSeat === 2
                   ? "BLACK (YOU)"
-                  : `BLACK (${remote.peerName})`
+                  : `BLACK (${p2Name})`
               : state.turn === "w"
                 ? "WHITE"
                 : config.opponent === "friend"
@@ -616,7 +632,7 @@ export function ChessGame({
       if (captured) return `Captured with ${notation}.`;
       return `Played ${notation}.`;
     },
-    [state, posCounts, capturedW, capturedB, moveLog, config.opponent, remote, localColor, onMatchEnd, pushState],
+    [state, posCounts, capturedW, capturedB, moveLog, config.opponent, remote, p1Name, p2Name, rawSeat, localColor, onMatchEnd, pushState],
   );
 
   useEffect(() => {

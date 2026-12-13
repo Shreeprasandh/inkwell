@@ -63,6 +63,7 @@ const GAME_COMPONENTS: Record<GameId, ComponentType<GameComponentProps>> = {
 export default function Home() {
   const [activeGame, setActiveGame] = useState<GameId | null>(null);
   const [matchKey, setMatchKey] = useState(0);
+  const [roundIndex, setRoundIndex] = useState(0);
   const [statusLine, setStatusLine] = useState("READY");
   const [commentary, setCommentary] = useState("");
   const [explicitOutcome, setExplicitOutcome] = useState<{ kind: MatchEndOutcome; score?: number } | null>(null);
@@ -74,22 +75,44 @@ export default function Home() {
   });
 
   const activeGameRef = useRef<GameId | null>(null);
+  const roundIndexRef = useRef(0);
+  const sendToSeatRef = useRef<(seat: 1 | 2 | 3 | 4, pkt: RemotePacket) => void>(() => {});
+  const roleRef = useRef<"host" | "guest" | null>(null);
+
   useEffect(() => {
     activeGameRef.current = activeGame;
-  }, [activeGame]);
+    roundIndexRef.current = roundIndex;
+  }, [activeGame, roundIndex]);
 
   const handleGlobalRemotePacket = useCallback((pkt: RemotePacket) => {
+    if (pkt.kind === "HELLO" && roleRef.current === "host" && pkt.fromSeat && activeGameRef.current) {
+      sendToSeatRef.current(pkt.fromSeat, {
+        kind: "LAUNCH",
+        gameId: activeGameRef.current,
+        roundIndex: roundIndexRef.current,
+        midMatch: true,
+        fromSeat: 1,
+      });
+      return;
+    }
+
+    const senderSeat = "fromSeat" in pkt ? pkt.fromSeat : undefined;
+    const fromHost = !senderSeat || senderSeat === 1;
+    if (!fromHost) return;
+
     if (pkt.kind === "LAUNCH" && isRemoteDuelSupported(pkt.gameId)) {
       recordRecentGame(pkt.gameId);
       setConfig((prev) => ({ ...prev, opponent: "remote" }));
       setActiveGame(pkt.gameId);
       setMatchKey((k) => k + 1);
-      setStatusLine("CONNECTED TO HOST — MATCH LIVE");
+      setRoundIndex(pkt.roundIndex ?? 0);
+      setStatusLine(pkt.midMatch ? "REJOINED LIVE MATCH" : "CONNECTED TO HOST — MATCH LIVE");
       setCommentary("");
       setExplicitOutcome(null);
       setExplicitScore(null);
     } else if (pkt.kind === "RESET" && activeGameRef.current) {
       setMatchKey((k) => k + 1);
+      setRoundIndex(pkt.roundIndex ?? roundIndexRef.current + 1);
       setStatusLine("REMATCH STARTED");
       setCommentary("");
       setExplicitOutcome(null);
@@ -106,6 +129,11 @@ export default function Home() {
   const peerRoom = usePeerRoom(handleGlobalRemotePacket);
   useWakeLock(Boolean(activeGame) || peerRoom.status === "connected");
 
+  useEffect(() => {
+    roleRef.current = peerRoom.role;
+    sendToSeatRef.current = peerRoom.session?.sendPacketToSeat ?? (() => {});
+  }, [peerRoom.role, peerRoom.session]);
+
   const launchGame = useCallback(
     (id: GameId) => {
       if (config.opponent === "remote" && !isRemoteDuelSupported(id)) {
@@ -117,11 +145,17 @@ export default function Home() {
         peerRoom.session.status === "connected" &&
         peerRoom.session.role === "host"
       ) {
-        peerRoom.session.sendPacket({ kind: "LAUNCH", gameId: id });
+        peerRoom.session.sendPacket({
+          kind: "LAUNCH",
+          gameId: id,
+          roundIndex: 0,
+          fromSeat: 1,
+        });
       }
       recordRecentGame(id);
       setActiveGame(id);
       setMatchKey((k) => k + 1);
+      setRoundIndex(0);
       setStatusLine("READY");
       setCommentary("");
       setExplicitOutcome(null);
@@ -160,7 +194,11 @@ export default function Home() {
       explicitScore={explicitScore}
       onBack={() => {
         if (remoteForGame && remoteForGame.status === "connected") {
-          remoteForGame.sendPacket({ kind: "LOBBY_RETURN" });
+          if (remoteForGame.role === "host") {
+            remoteForGame.sendPacket({ kind: "LOBBY_RETURN", fromSeat: 1 });
+          } else {
+            peerRoom.disconnect();
+          }
         }
         setActiveGame(null);
         setStatusLine("READY");
@@ -169,10 +207,13 @@ export default function Home() {
         setExplicitScore(null);
       }}
       onReset={() => {
+        if (remoteForGame && remoteForGame.role !== "host") return;
+        const nextRound = roundIndex + 1;
         if (remoteForGame && remoteForGame.status === "connected") {
-          remoteForGame.sendPacket({ kind: "RESET" });
+          remoteForGame.sendPacket({ kind: "RESET", roundIndex: nextRound, fromSeat: 1 });
         }
         setMatchKey((k) => k + 1);
+        setRoundIndex(nextRound);
         setStatusLine("READY");
         setCommentary("");
         setExplicitOutcome(null);
@@ -183,6 +224,7 @@ export default function Home() {
         key={matchKey}
         config={config}
         remote={remoteForGame}
+        roundIndex={roundIndex}
         onStatusChange={setStatusLine}
         onCommentary={setCommentary}
         onMatchEnd={setExplicitOutcome}

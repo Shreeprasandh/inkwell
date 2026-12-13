@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import type { MatchConfig } from "@/lib/ai/types";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { GameComponentProps, SeatNumber } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import { emitAsciiFx } from "@/lib/ascii/fx";
+import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
 
 const N = 6;
@@ -44,19 +45,25 @@ function countNewSos(board: Letter[][], r: number, c: number, ch: "S" | "O"): Ar
   return hits;
 }
 
+interface SosSnapshot {
+  board: Letter[][];
+  owners: Array<Array<0 | 1 | 2>>;
+  lit: string[];
+  scores: { p1: number; p2: number };
+  turn: 1 | 2;
+  winner: 1 | 2 | "DRAW" | null;
+}
+
+type SosIntent = { type: "PLACE"; r: number; c: number; ch: "S" | "O" };
+
 export function SosGame({
   config,
+  remote,
   onStatusChange,
   onCommentary,
   onMatchEnd,
   onScoreChange,
-}: {
-  config: MatchConfig;
-  onStatusChange: (s: string) => void;
-  onCommentary: (t: string) => void;
-  onMatchEnd?: (outcome: { kind: "win" | "lose" | "draw"; score?: number }) => void;
-  onScoreChange?: (score: number) => void;
-}) {
+}: GameComponentProps) {
   const [board, setBoard] = useState<Letter[][]>(() =>
     Array.from({ length: N }, () => Array<Letter>(N).fill("")),
   );
@@ -68,29 +75,82 @@ export function SosGame({
   const [scores, setScores] = useState<{ p1: number; p2: number }>({ p1: 0, p2: 0 });
   const [turn, setTurn] = useState<1 | 2>(1);
   const [winner, setWinner] = useState<1 | 2 | "DRAW" | null>(null);
+  const remoteEndFiredRef = useRef(false);
+  const guestHandlerRef = useRef<(act: SosIntent, fromSeat: SeatNumber) => void>(() => {});
 
-  const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner;
+  const localSeat = remote?.localSeat ?? 1;
+  const isAiTurn = !remote && config.opponent !== "friend" && turn === 2 && !winner;
+  const canLocalAct =
+    !isAiTurn &&
+    !winner &&
+    (!remote || (remote.status === "connected" && localSeat <= 2 && turn === localSeat));
+
+  const { sendIntent, pushState } = useRemoteGameSync<SosSnapshot, SosIntent>({
+    gameId: "sos",
+    remote,
+    getSnapshot: () => ({
+      board,
+      owners,
+      lit: Array.from(lit),
+      scores,
+      turn,
+      winner,
+    }),
+    applySnapshot: (snap) => {
+      setBoard(snap.board);
+      setOwners(snap.owners);
+      setLit(new Set(snap.lit));
+      setScores(snap.scores);
+      setTurn(snap.turn);
+      setWinner(snap.winner);
+      const myScore = localSeat === 2 ? snap.scores.p2 : snap.scores.p1;
+      onScoreChange?.(myScore);
+      sfx.click();
+      if (snap.winner && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        if (snap.winner === "DRAW") {
+          onMatchEnd?.({ kind: "draw", score: myScore });
+        } else {
+          const won = snap.winner === localSeat;
+          if (won) {
+            emitAsciiFx("win");
+            sfx.win();
+          } else {
+            sfx.lose();
+          }
+          onMatchEnd?.({ kind: won ? "win" : "lose", score: myScore });
+        }
+      }
+    },
+    onGuestIntent: (act, fromSeat) => guestHandlerRef.current(act, fromSeat),
+  });
 
   useEffect(() => {
-    if (winner === 1) onStatusChange(`P1 VIOLET WINS (${scores.p1} - ${scores.p2})!`);
-    else if (winner === 2)
-      onStatusChange(
-        `${config.opponent === "friend" ? "P2 MINT" : "LUNA"} WINS (${scores.p2} - ${scores.p1})!`,
-      );
+    const p1Label = remote ? (localSeat === 1 ? "YOU (VIOLET)" : `${remote.peerName} (VIOLET)`) : "P1 VIOLET";
+    const p2Label = remote
+      ? localSeat === 2
+        ? "YOU (MINT)"
+        : `${remote.peerName} (MINT)`
+      : config.opponent === "friend"
+        ? "P2 MINT"
+        : "LUNA";
+    if (winner === 1) onStatusChange(`${p1Label} WINS (${scores.p1} - ${scores.p2})!`);
+    else if (winner === 2) onStatusChange(`${p2Label} WINS (${scores.p2} - ${scores.p1})!`);
     else if (winner === "DRAW") onStatusChange(`DRAW (${scores.p1} - ${scores.p2})!`);
     else
       onStatusChange(
         turn === 1
-          ? `P1 TURN [${letter}] — FORM S-O-S`
-          : config.opponent === "friend"
-            ? `P2 TURN [${letter}] — FORM S-O-S`
+          ? `${p1Label} [${letter}] — FORM S-O-S`
+          : config.opponent === "friend" || remote
+            ? `${p2Label} [${letter}] — FORM S-O-S`
             : "LUNA SCANNING S-O-S LINES...",
       );
-  }, [winner, scores, turn, letter, config.opponent, onStatusChange]);
+  }, [winner, scores, turn, letter, config.opponent, remote, localSeat, onStatusChange]);
 
-  const place = useCallback(
+  const placeHost = useCallback(
     (r: number, c: number, ch: "S" | "O") => {
-      if (winner || board[r][c] !== "") return;
+      if (winner || r < 0 || r >= N || c < 0 || c >= N || board[r][c] !== "") return;
+      if (ch !== "S" && ch !== "O") return;
       const next = board.map((row) => [...row]);
       next[r][c] = ch;
       const nextOwn = owners.map((row) => [...row]);
@@ -98,16 +158,11 @@ export function SosGame({
 
       const hits = countNewSos(next, r, c, ch);
       const pts = Math.floor(hits.length / 3);
-
-      setBoard(next);
-      setOwners(nextOwn);
-
+      const nextLit = new Set(lit);
       if (pts > 0) {
         sfx.capture();
         emitAsciiFx("capture");
-        const nextLit = new Set(lit);
         hits.forEach(([hr, hc]) => nextLit.add(`${hr}-${hc}`));
-        setLit(nextLit);
       } else {
         sfx.click();
       }
@@ -116,33 +171,94 @@ export function SosGame({
         p1: scores.p1 + (turn === 1 ? pts : 0),
         p2: scores.p2 + (turn === 2 ? pts : 0),
       };
+
+      setBoard(next);
+      setOwners(nextOwn);
+      setLit(nextLit);
       setScores(nextScores);
+
+      const myScore = localSeat === 2 ? nextScores.p2 : nextScores.p1;
+      onScoreChange?.(myScore);
 
       const full = next.every((row) => row.every((cell) => cell !== ""));
       if (full) {
-        const w = nextScores.p1 > nextScores.p2 ? 1 : nextScores.p2 > nextScores.p1 ? 2 : "DRAW";
+        const w: 1 | 2 | "DRAW" =
+          nextScores.p1 > nextScores.p2 ? 1 : nextScores.p2 > nextScores.p1 ? 2 : "DRAW";
         setWinner(w);
-        onScoreChange?.(nextScores.p1);
-        if (w === 1 || (config.opponent === "friend" && w === 2)) {
-          emitAsciiFx("win");
-          sfx.win();
-          onMatchEnd?.({ kind: "win", score: Math.max(nextScores.p1, nextScores.p2) });
-        } else if (w === 2) {
-          sfx.lose();
-          onMatchEnd?.({ kind: "lose", score: nextScores.p1 });
+        pushState({
+          board: next,
+          owners: nextOwn,
+          lit: Array.from(nextLit),
+          scores: nextScores,
+          turn,
+          winner: w,
+        });
+        if (w === "DRAW") {
+          onMatchEnd?.({ kind: "draw", score: myScore });
         } else {
-          onMatchEnd?.({ kind: "draw", score: nextScores.p1 });
+          const localWon = remote ? w === localSeat : w === 1 || config.opponent === "friend";
+          if (localWon) {
+            emitAsciiFx("win");
+            sfx.win();
+          } else {
+            sfx.lose();
+          }
+          onMatchEnd?.({ kind: localWon ? "win" : "lose", score: localWon ? Math.max(nextScores.p1, nextScores.p2) : myScore });
         }
         return;
       }
 
+      const nextTurn: 1 | 2 = pts === 0 ? (turn === 1 ? 2 : 1) : turn;
       if (pts === 0) {
-        setTurn(turn === 1 ? 2 : 1);
-      } else if (turn === 1 || config.opponent === "friend") {
+        setTurn(nextTurn);
+      } else if (turn === localSeat || config.opponent === "friend") {
         onCommentary(`+${pts} SOS! Bonus turn.`);
       }
+      pushState({
+        board: next,
+        owners: nextOwn,
+        lit: Array.from(nextLit),
+        scores: nextScores,
+        turn: nextTurn,
+        winner: null,
+      });
     },
-    [winner, board, owners, turn, lit, scores, config.opponent, onCommentary, onMatchEnd, onScoreChange],
+    [
+      winner,
+      board,
+      owners,
+      turn,
+      lit,
+      scores,
+      localSeat,
+      onScoreChange,
+      pushState,
+      remote,
+      config.opponent,
+      onMatchEnd,
+      onCommentary,
+    ],
+  );
+
+  useEffect(() => {
+    guestHandlerRef.current = (act, fromSeat) => {
+      if (fromSeat !== 2 || turn !== 2 || winner) return;
+      if (act.type === "PLACE") {
+        placeHost(act.r, act.c, act.ch);
+      }
+    };
+  }, [turn, winner, placeHost]);
+
+  const handleCellClick = useCallback(
+    (r: number, c: number) => {
+      if (!canLocalAct) return;
+      if (remote?.role === "guest") {
+        sendIntent({ type: "PLACE", r, c, ch: letter });
+        return;
+      }
+      placeHost(r, c, letter);
+    },
+    [canLocalAct, remote?.role, sendIntent, letter, placeHost],
   );
 
   useEffect(() => {
@@ -174,7 +290,6 @@ export function SosGame({
             const pts = countNewSos(sim, r, c, ch).length / 3;
             let risk = 0;
             if (config.difficulty === "ruthless" && pts === 0) {
-              // Avoid giving opponent easy SOS next turn
               for (const [er, ec] of empty) {
                 if (er === r && ec === c) continue;
                 for (const och of ["S", "O"] as const) {
@@ -192,24 +307,26 @@ export function SosGame({
           }
         }
       }
-      place(chosen.r, chosen.c, chosen.ch);
+      placeHost(chosen.r, chosen.c, chosen.ch);
       getOpponentComment(config, "SOS", `Placed ${chosen.ch}.`, "move").then(onCommentary);
     }, humanThinkMs(config.difficulty, "normal"));
 
     return () => clearTimeout(t);
-  }, [isAiTurn, board, config, place, onCommentary]);
+  }, [isAiTurn, board, config, placeHost, onCommentary]);
 
   return (
     <div className="flex flex-col items-center gap-5">
       <div className="flex items-center gap-6 text-xs">
-        <span className="text-[#c084fc] font-bold">P1 VIOLET: {scores.p1}</span>
+        <span className="text-[#c084fc] font-bold">
+          {remote ? (localSeat === 1 ? "YOU" : remote.peerName) : "P1 VIOLET"}: {scores.p1}
+        </span>
         <span className="text-[#7a7a7a]">|</span>
         <span className="text-[#34d399] font-bold">
-          {config.opponent === "friend" ? "P2 MINT" : "LUNA"}: {scores.p2}
+          {remote ? (localSeat === 2 ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2 MINT" : "LUNA"}: {scores.p2}
         </span>
       </div>
 
-      {!winner && !isAiTurn && (
+      {canLocalAct && (
         <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
           <span className="text-[#858585]">SELECT LETTER:</span>
           {(["S", "O"] as const).map((ch) => {
@@ -241,13 +358,13 @@ export function SosGame({
           {board.map((row, r) =>
             row.map((cell, c) => {
               const isLit = lit.has(`${r}-${c}`);
-              const canPlay = !isAiTurn && !winner && cell === "";
+              const canPlay = canLocalAct && cell === "";
               return (
                 <button
                   key={`${r}-${c}`}
                   type="button"
                   disabled={!canPlay}
-                  onClick={() => canPlay && place(r, c, letter)}
+                  onClick={() => canPlay && handleCellClick(r, c)}
                   className={`w-10 h-10 sm:w-12 sm:h-12 border text-base sm:text-lg font-bold flex items-center justify-center transition-colors ${
                     canPlay
                       ? turn === 1

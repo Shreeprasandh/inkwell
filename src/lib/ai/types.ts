@@ -44,17 +44,52 @@ export const REMOTE_DUEL_GAMES: readonly GameId[] = [
   "mancala",
   "ludo",
   "snakes-ladders",
+  "liars-dice",
+  "uno",
+  "rummy",
+  "ace",
+  "bluff",
   "tictactoe",
   "connect4",
-  "arena",
-  "uno",
+  "ultimate-ttt",
   "battleship",
+  "arena",
+  "bingo",
+  "dots-boxes",
+  "sos",
+  "hangman",
+  "wordcrack",
+  "twenty-q",
+] as const;
+
+export const PARTY_4P_GAMES: readonly GameId[] = [
+  "ludo",
+  "snakes-ladders",
+  "liars-dice",
+  "uno",
+  "ace",
+  "bluff",
 ] as const;
 
 const REMOTE_DUEL_SET = new Set<GameId>(REMOTE_DUEL_GAMES);
+const PARTY_4P_SET = new Set<GameId>(PARTY_4P_GAMES);
 
 export function isRemoteDuelSupported(id: GameId): boolean {
   return REMOTE_DUEL_SET.has(id);
+}
+
+export function getMaxRemoteSeats(id: GameId): 2 | 4 {
+  return PARTY_4P_SET.has(id) ? 4 : 2;
+}
+
+export type SeatNumber = 1 | 2 | 3 | 4;
+
+export interface RemoteSeat {
+  seat: SeatNumber;
+  role: "host" | "guest";
+  playerId: string;
+  name: string;
+  connected: boolean;
 }
 
 export type RemoteStatus =
@@ -66,26 +101,46 @@ export type RemoteStatus =
   | "disconnected";
 
 export type RemotePacket =
-  | { kind: "HELLO"; name: string; playerId: string }
-  | { kind: "PING"; ts: number }
-  | { kind: "PONG"; ts: number }
-  | { kind: "LAUNCH"; gameId: GameId }
-  | { kind: "RESET" }
-  | { kind: "LOBBY_RETURN" }
-  | { kind: "LEAVE" }
-  | { kind: "SYNC_REQ"; gameId: GameId }
-  | { kind: "GAME_STATE"; gameId: GameId; seq: number; state: unknown }
-  | { kind: "GUEST_INTENT"; gameId: GameId; action: unknown };
+  | { kind: "HELLO"; name: string; playerId: string; fromSeat?: SeatNumber; seat?: SeatNumber }
+  | { kind: "SEATS_UPDATE"; seats: RemoteSeat[]; maxSeats: 2 | 3 | 4 }
+  | { kind: "PING"; ts: number; fromSeat?: SeatNumber; toSeat?: SeatNumber }
+  | { kind: "PONG"; ts: number; fromSeat?: SeatNumber; toSeat?: SeatNumber }
+  | {
+      kind: "LAUNCH";
+      gameId: GameId;
+      matchEpoch?: string;
+      roundIndex?: number;
+      seatCount?: 2 | 3 | 4;
+      midMatch?: boolean;
+      fromSeat?: SeatNumber;
+      toSeat?: SeatNumber;
+    }
+  | { kind: "RESET"; matchEpoch?: string; roundIndex?: number; fromSeat?: SeatNumber }
+  | { kind: "LOBBY_RETURN"; fromSeat?: SeatNumber }
+  | { kind: "LEAVE"; seat?: SeatNumber; playerId?: string }
+  | { kind: "SYNC_REQ"; gameId: GameId; fromSeat?: SeatNumber; matchEpoch?: string }
+  | {
+      kind: "GAME_STATE";
+      gameId: GameId;
+      seq: number;
+      matchEpoch?: string;
+      state: unknown;
+      toSeat?: SeatNumber;
+    }
+  | { kind: "GUEST_INTENT"; gameId: GameId; fromSeat?: SeatNumber; action: unknown };
 
 export interface RemoteSession {
   role: "host" | "guest";
-  localSeat: 1 | 2;
+  localSeat: SeatNumber;
+  seats: RemoteSeat[];
+  maxSeats: 2 | 3 | 4;
   roomCode: string;
   peerName: string;
   peerId: string;
   status: RemoteStatus;
   errorMsg: string | null;
   sendPacket: (packet: RemotePacket) => void;
+  sendPacketToSeat: (seat: SeatNumber, packet: RemotePacket) => void;
   subscribePackets: (cb: (packet: RemotePacket) => void) => () => void;
 }
 
@@ -118,6 +173,7 @@ export interface GameMeta {
   subtitle: string;
   category: "BOARD" | "CARD" | "PAPER" | "STRATEGY" | "ARCADE" | "MIND";
   players: string;
+  maxRemoteSeats?: 2 | 4;
   hasPrivacyCurtain?: boolean;
   capabilities: GameCapabilities;
   controlsHint?: string;
@@ -130,6 +186,7 @@ export type MatchEndOutcome = "win" | "lose" | "draw";
 export interface GameComponentProps {
   config: MatchConfig;
   remote?: RemoteSession;
+  roundIndex?: number;
   onStatusChange: (s: string) => void;
   onCommentary: (t: string) => void;
   onMatchEnd?: (res: { kind: MatchEndOutcome; score?: number }) => void;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { MatchConfig } from "@/lib/ai/types";
+import type { GameComponentProps, SeatNumber } from "@/lib/ai/types";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
 import { humanThinkMs } from "@/lib/ai/timing";
 import {
@@ -16,7 +16,100 @@ import { emitAsciiFx } from "@/lib/ascii/fx";
 import { PlayingCardView } from "@/components/AsciiCard";
 import { CardTableDesk } from "@/components/CardTableDesk";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
+import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
+
+interface RummyRedactedSnapshot {
+  myHand: PlayingCard[];
+  oppCount: number;
+  deckCount: number;
+  wildRank: Rank;
+  topDiscard: PlayingCard | null;
+  recentDiscards: PlayingCard[];
+  discardCount: number;
+  turn: 1 | 2;
+  phase: "draw" | "discard";
+  winner: 1 | 2 | null;
+  winningHand: PlayingCard[] | null;
+  discardSeq: number;
+  discardBy: 1 | 2;
+  lastDrawnId: number | null;
+  oppAction: string;
+  actionLog: string[];
+  callout: { id: number; text: string; color: string } | null;
+}
+
+type RummyIntent =
+  | { type: "DRAW"; source: "deck" | "discard" }
+  | { type: "DISCARD"; cardId: number }
+  | { type: "DECLARE_SHOW"; finalDiscardId: number };
+
+function buildRummySnapshotForSeat(
+  targetSeat: SeatNumber | "spectator",
+  src: {
+    p1Hand: PlayingCard[];
+    p2Hand: PlayingCard[];
+    deckCount: number;
+    wildRank: Rank;
+    discard: PlayingCard[];
+    turn: 1 | 2;
+    phase: "draw" | "discard";
+    winner: 1 | 2 | null;
+    discardSeq: number;
+    discardBy: 1 | 2;
+    lastDrawnId: number | null;
+    oppAction: string;
+    actionLog: string[];
+    callout: { id: number; text: string; color: string } | null;
+  },
+): RummyRedactedSnapshot {
+  const isP2 = targetSeat === 2;
+  const myHand = targetSeat === "spectator" ? [] : isP2 ? src.p2Hand : src.p1Hand;
+  const oppCount =
+    targetSeat === "spectator" ? src.p1Hand.length : isP2 ? src.p1Hand.length : src.p2Hand.length;
+  const topDiscard = src.discard[src.discard.length - 1] ?? null;
+  const recentDiscards = src.discard.slice(
+    Math.max(0, src.discard.length - 4),
+    Math.max(0, src.discard.length - 1),
+  );
+  const winningHand = src.winner ? (src.winner === 1 ? src.p1Hand : src.p2Hand) : null;
+  return {
+    myHand,
+    oppCount,
+    deckCount: src.deckCount,
+    wildRank: src.wildRank,
+    topDiscard,
+    recentDiscards,
+    discardCount: src.discard.length,
+    turn: src.turn,
+    phase: src.phase,
+    winner: src.winner,
+    winningHand,
+    discardSeq: src.discardSeq,
+    discardBy: src.discardBy,
+    lastDrawnId: targetSeat === src.turn ? src.lastDrawnId : null,
+    oppAction: src.oppAction,
+    actionLog: src.actionLog,
+    callout: src.callout,
+  };
+}
+
+function reconcileHandOrder(prev: PlayingCard[], next: PlayingCard[]): PlayingCard[] {
+  const byId = new Map(next.map((c) => [c.id, c]));
+  const kept: PlayingCard[] = [];
+  const seen = new Set<number>();
+  for (const c of prev) {
+    const match = byId.get(c.id);
+    if (match) {
+      kept.push(match);
+      seen.add(c.id);
+    }
+  }
+  for (const c of next) {
+    if (!seen.has(c.id)) kept.push(c);
+  }
+  return kept;
+}
 
 const RANKS_LOW = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"] as const;
 
@@ -161,15 +254,11 @@ function isValidRummyHand(cards: PlayingCard[], wildRank: Rank): {
 
 export function RummyGame({
   config,
+  remote,
   onStatusChange,
   onCommentary,
   onMatchEnd,
-}: {
-  config: MatchConfig;
-  onStatusChange: (s: string) => void;
-  onCommentary: (t: string) => void;
-  onMatchEnd?: (outcome: { kind: "win" | "lose" | "draw"; score?: number }) => void;
-}) {
+}: GameComponentProps) {
   const [init] = useState(() => {
     const shoe = createStandardDeck({ decks: 2, aceHigh: false, rng: getMatchRng("rummy") });
     const wildCard = shoe.pop()!;
@@ -183,10 +272,16 @@ export function RummyGame({
   const [discard, setDiscard] = useState<PlayingCard[]>(init.discard);
   const [p1Hand, setP1Hand] = useState<PlayingCard[]>(init.p1);
   const [p2Hand, setP2Hand] = useState<PlayingCard[]>(init.p2);
+  const [guestOppCount, setGuestOppCount] = useState(13);
+  const [guestDeckCount, setGuestDeckCount] = useState(init.deck.length);
+  const [guestDiscardCount, setGuestDiscardCount] = useState(init.discard.length);
+  const [guestRecentDiscards, setGuestRecentDiscards] = useState<PlayingCard[]>([]);
+  const [guestTopDiscard, setGuestTopDiscard] = useState<PlayingCard | null>(init.discard[0] ?? null);
+  const [guestWildRank, setGuestWildRank] = useState<Rank>(init.wildRank);
   const [turn, setTurn] = useState<1 | 2>(1);
   const [phase, setPhase] = useState<"draw" | "discard">("draw");
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [curtainOpen, setCurtainOpen] = useState(config.opponent !== "friend");
+  const [curtainOpen, setCurtainOpen] = useState(Boolean(remote) || config.opponent !== "friend");
   const [winner, setWinner] = useState<1 | 2 | null>(null);
   const [discardSeq, setDiscardSeq] = useState(0);
   const [discardBy, setDiscardBy] = useState<1 | 2>(1);
@@ -196,6 +291,8 @@ export function RummyGame({
   const [actionLog, setActionLog] = useState<string[]>([]);
   const [callout, setCallout] = useState<{ id: number; text: string; color: string } | null>(null);
   const aiBeatTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const remoteEndFiredRef = useRef(false);
+  const guestHandlerRef = useRef<(act: RummyIntent, fromSeat: SeatNumber) => void>(() => {});
 
   useEffect(() => {
     return () => {
@@ -203,143 +300,437 @@ export function RummyGame({
     };
   }, []);
 
-  const pushLog = useCallback((line: string) => {
-    setActionLog((prev) => [line, ...prev].slice(0, 4));
-  }, []);
+  const isGuestView = remote?.role === "guest";
+  const localSeat = remote?.localSeat ?? 1;
+  const isAiTurn = !remote && config.opponent !== "friend" && turn === 2 && !winner;
+  const canLocalAct =
+    !isAiTurn &&
+    !winner &&
+    (!remote || (remote.status === "connected" && localSeat <= 2 && turn === localSeat));
+  const viewedSeat: 1 | 2 = remote ? (localSeat === 2 ? 2 : 1) : config.opponent === "friend" ? turn : 1;
+  const activeHand = isGuestView ? p2Hand : viewedSeat === 1 ? p1Hand : p2Hand;
+  const activeWildRank = isGuestView ? guestWildRank : init.wildRank;
+  const handEval = useMemo(() => isValidRummyHand(activeHand, activeWildRank), [activeHand, activeWildRank]);
 
-  const isAiTurn = config.opponent !== "friend" && turn === 2 && !winner;
-  const activeHand = turn === 1 || config.opponent !== "friend" ? p1Hand : p2Hand;
-  const handEval = useMemo(() => isValidRummyHand(activeHand, init.wildRank), [activeHand, init.wildRank]);
+  const { sendIntent, pushState } = useRemoteGameSync<RummyRedactedSnapshot, RummyIntent>({
+    gameId: "rummy",
+    remote,
+    getSnapshot: () =>
+      buildRummySnapshotForSeat(2, {
+        p1Hand,
+        p2Hand,
+        deckCount: deck.length,
+        wildRank: init.wildRank,
+        discard,
+        turn,
+        phase,
+        winner,
+        discardSeq,
+        discardBy,
+        lastDrawnId,
+        oppAction,
+        actionLog,
+        callout,
+      }),
+    getSnapshotForSeat: (targetSeat) =>
+      buildRummySnapshotForSeat(targetSeat, {
+        p1Hand,
+        p2Hand,
+        deckCount: deck.length,
+        wildRank: init.wildRank,
+        discard,
+        turn,
+        phase,
+        winner,
+        discardSeq,
+        discardBy,
+        lastDrawnId,
+        oppAction,
+        actionLog,
+        callout,
+      }),
+    applySnapshot: (snap) => {
+      setP2Hand((prev) => reconcileHandOrder(prev, snap.myHand));
+      setGuestOppCount(snap.oppCount);
+      setGuestDeckCount(snap.deckCount);
+      setGuestWildRank(snap.wildRank);
+      setGuestTopDiscard(snap.topDiscard);
+      setGuestRecentDiscards(snap.recentDiscards);
+      setGuestDiscardCount(snap.discardCount);
+      setTurn(snap.turn);
+      setPhase(snap.phase);
+      setWinner(snap.winner);
+      setDiscardSeq(snap.discardSeq);
+      setDiscardBy(snap.discardBy);
+      setLastDrawnId(snap.lastDrawnId);
+      setOppAction(snap.oppAction);
+      setActionLog(snap.actionLog);
+      setCallout(snap.callout);
+      if (snap.turn !== localSeat) setSelectedId(null);
+      sfx.cardFlip();
+      if (snap.winner && !remoteEndFiredRef.current) {
+        remoteEndFiredRef.current = true;
+        const won = snap.winner === localSeat;
+        if (won) {
+          emitAsciiFx("win");
+          sfx.win();
+        } else {
+          sfx.lose();
+        }
+        onMatchEnd?.({ kind: won ? "win" : "lose" });
+      }
+    },
+    onGuestIntent: (act, fromSeat) => guestHandlerRef.current(act, fromSeat),
+  });
 
   useEffect(() => {
-    if (winner === 1) onStatusChange("RUMMY SHOW! PLAYER 1 WINS!");
-    else if (winner === 2)
-      onStatusChange(config.opponent === "friend" ? "RUMMY SHOW! PLAYER 2 WINS!" : "LUNA DECLARED RUMMY SHOW!");
+    const p1Label = remote ? (localSeat === 1 ? "YOU (P1)" : remote.peerName) : "PLAYER 1";
+    const p2Label = remote
+      ? localSeat === 2
+        ? "YOU (P2)"
+        : remote.peerName
+      : config.opponent === "friend"
+        ? "PLAYER 2"
+        : "LUNA";
+    if (winner === 1) onStatusChange(`RUMMY SHOW! ${p1Label} WINS!`);
+    else if (winner === 2) onStatusChange(`RUMMY SHOW! ${p2Label} WINS!`);
     else
       onStatusChange(
         turn === 1
-          ? `P1 TURN (${phase.toUpperCase()}) · WILD: ${init.wildRank}`
-          : config.opponent === "friend"
-            ? `P2 TURN (${phase.toUpperCase()}) · WILD: ${init.wildRank}`
+          ? `${p1Label} TURN (${phase.toUpperCase()}) · WILD: ${activeWildRank}`
+          : config.opponent === "friend" || remote
+            ? `${p2Label} TURN (${phase.toUpperCase()}) · WILD: ${activeWildRank}`
             : "LUNA SORTING MELDS...",
       );
-  }, [winner, turn, phase, init.wildRank, config.opponent, onStatusChange]);
+  }, [winner, turn, phase, activeWildRank, config.opponent, remote, localSeat, onStatusChange]);
 
-  const drawCard = useCallback(
-    (source: "deck" | "discard") => {
-      if (winner || phase !== "draw") return;
+  const drawHostCard = useCallback(
+    (source: "deck" | "discard", bySeat: 1 | 2 = turn) => {
+      if (winner || phase !== "draw" || bySeat !== turn) return;
+      if (source === "discard" && discard.length === 0) return;
+
       let drawn: PlayingCard | undefined;
-      if (source === "discard" && discard.length > 0) {
-        const nextD = [...discard];
-        drawn = nextD.pop();
-        setDiscard(nextD);
+      let nextDeck = deck;
+      let nextDiscard = discard;
+      if (source === "discard") {
+        const copyD = [...discard];
+        drawn = copyD.pop();
+        nextDiscard = copyD;
+        setDiscard(copyD);
       } else {
         let pool = [...deck];
         if (pool.length === 0 && discard.length > 1) {
           const recycled = refillStockFromDiscard(discard, getMatchRng("rummy"));
           pool = recycled.stock;
+          nextDiscard = recycled.keptTop;
           setDiscard(recycled.keptTop);
         } else if (pool.length === 0) {
           pool = createStandardDeck({ decks: 1, aceHigh: false, rng: getMatchRng("rummy") });
         }
         drawn = pool.pop();
+        nextDeck = pool;
         setDeck(pool);
       }
       if (!drawn) return;
       sfx.cardFlip();
-      setCallout(null);
-      setLastDrawnId(drawn.id);
-      const actor = turn === 1 ? "P1" : config.opponent === "friend" ? "P2" : "LUNA";
-      if (source === "discard") {
-        setCallout({
-          id: nextCalloutId(),
-          text: `${actor} PICKED ${drawn.rank}${drawn.suit} FROM DISCARD`,
-          color: "#facc15",
-        });
-      }
-      pushLog(
+      const drawnId = drawn.id;
+      const actor =
+        remote
+          ? bySeat === 1
+            ? "P1"
+            : remote.seats.find((s) => s.seat === 2)?.name ?? "P2"
+          : bySeat === 1
+            ? "P1"
+            : config.opponent === "friend"
+              ? "P2"
+              : "LUNA";
+      const nextCallout =
+        source === "discard"
+          ? {
+              id: nextCalloutId(),
+              text: `${actor} PICKED ${drawn.rank}${drawn.suit} FROM DISCARD`,
+              color: "#facc15",
+            }
+          : null;
+      const logEntry =
         source === "discard"
           ? `${actor} PICKED ${drawn.rank}${drawn.suit} FROM DISCARD`
-          : `${actor} DREW FROM STOCK`,
-      );
-      if (turn === 2) {
-        setOppAction(
-          source === "discard"
-            ? `${config.opponent === "friend" ? "P2" : "LUNA"} TOOK ${drawn.rank}${drawn.suit}`
-            : `${config.opponent === "friend" ? "P2" : "LUNA"} DREW STOCK`,
-        );
-        if (source === "discard" && config.opponent !== "friend") {
-          setAiPausedBeat(true);
-          if (aiBeatTimerRef.current) clearTimeout(aiBeatTimerRef.current);
-          aiBeatTimerRef.current = setTimeout(() => setAiPausedBeat(false), 750);
-        }
+          : `${actor} DREW FROM STOCK`;
+      const nextLog = [logEntry, ...actionLog].slice(0, 4);
+      const nextOppAction =
+        bySeat === 2 || remote
+          ? source === "discard"
+            ? `${actor} TOOK ${drawn.rank}${drawn.suit}`
+            : `${actor} DREW STOCK`
+          : oppAction;
+
+      setCallout(nextCallout);
+      setLastDrawnId(drawnId);
+      setActionLog(nextLog);
+      if (bySeat === 2 || remote) setOppAction(nextOppAction);
+      if (bySeat === 2 && source === "discard" && !remote && config.opponent !== "friend") {
+        setAiPausedBeat(true);
+        if (aiBeatTimerRef.current) clearTimeout(aiBeatTimerRef.current);
+        aiBeatTimerRef.current = setTimeout(() => setAiPausedBeat(false), 750);
       }
-      if (turn === 1) setP1Hand((h) => [...h, drawn]);
-      else setP2Hand((h) => [...h, drawn]);
+
+      const nextP1 = bySeat === 1 ? [...p1Hand, drawn] : p1Hand;
+      const nextP2 = bySeat === 2 ? [...p2Hand, drawn] : p2Hand;
+      setP1Hand(nextP1);
+      setP2Hand(nextP2);
       setPhase("discard");
+
+      pushState((targetSeat) =>
+        buildRummySnapshotForSeat(targetSeat, {
+          p1Hand: nextP1,
+          p2Hand: nextP2,
+          deckCount: nextDeck.length,
+          wildRank: init.wildRank,
+          discard: nextDiscard,
+          turn: bySeat,
+          phase: "discard",
+          winner: null,
+          discardSeq,
+          discardBy,
+          lastDrawnId: drawnId,
+          oppAction: nextOppAction,
+          actionLog: nextLog,
+          callout: nextCallout,
+        }),
+      );
     },
-    [winner, phase, discard, deck, turn, config.opponent, pushLog],
+    [
+      winner,
+      phase,
+      turn,
+      discard,
+      deck,
+      remote,
+      config.opponent,
+      actionLog,
+      oppAction,
+      p1Hand,
+      p2Hand,
+      pushState,
+      init.wildRank,
+      discardSeq,
+      discardBy,
+    ],
   );
 
-  const discardCard = useCallback(
-    (cardId: number) => {
-      if (winner || phase !== "discard") return;
-      const cur = turn === 1 ? p1Hand : p2Hand;
+  const discardHostCard = useCallback(
+    (cardId: number, bySeat: 1 | 2 = turn) => {
+      if (winner || phase !== "discard" || bySeat !== turn) return;
+      const cur = bySeat === 1 ? p1Hand : p2Hand;
       const card = cur.find((c) => c.id === cardId);
       if (!card) return;
       const nextHand = cur.filter((c) => c.id !== cardId);
-      if (turn === 1) setP1Hand(nextHand);
-      else setP2Hand(nextHand);
+      const nextP1 = bySeat === 1 ? nextHand : p1Hand;
+      const nextP2 = bySeat === 2 ? nextHand : p2Hand;
+      const nextDiscard = [...discard, card];
+      const nextSeq = discardSeq + 1;
+      const nextTurn: 1 | 2 = bySeat === 1 ? 2 : 1;
 
-      setDiscard((d) => [...d, card]);
-      setDiscardBy(turn);
-      setDiscardSeq((n) => n + 1);
+      setP1Hand(nextP1);
+      setP2Hand(nextP2);
+      setDiscard(nextDiscard);
+      setDiscardBy(bySeat);
+      setDiscardSeq(nextSeq);
       setSelectedId(null);
       setLastDrawnId(null);
       setCallout(null);
       setPhase("draw");
       sfx.cardSlap();
 
-      const actor = turn === 1 ? "P1" : config.opponent === "friend" ? "P2" : "LUNA";
-      pushLog(`${actor} DISCARDED ${card.rank}${card.suit}`);
-      if (turn === 2) {
-        setOppAction(`${config.opponent === "friend" ? "P2" : "LUNA"} DISCARDED ${card.rank}${card.suit}`);
+      const actor =
+        remote
+          ? bySeat === 1
+            ? "P1"
+            : remote.seats.find((s) => s.seat === 2)?.name ?? "P2"
+          : bySeat === 1
+            ? "P1"
+            : config.opponent === "friend"
+              ? "P2"
+              : "LUNA";
+      const nextLog = [`${actor} DISCARDED ${card.rank}${card.suit}`, ...actionLog].slice(0, 4);
+      const nextOppAction = bySeat === 2 || remote ? `${actor} DISCARDED ${card.rank}${card.suit}` : oppAction;
+      setActionLog(nextLog);
+      if (bySeat === 2 || remote) setOppAction(nextOppAction);
+      setTurn(nextTurn);
+      if (config.opponent === "friend" && !remote) setCurtainOpen(false);
+
+      pushState((targetSeat) =>
+        buildRummySnapshotForSeat(targetSeat, {
+          p1Hand: nextP1,
+          p2Hand: nextP2,
+          deckCount: deck.length,
+          wildRank: init.wildRank,
+          discard: nextDiscard,
+          turn: nextTurn,
+          phase: "draw",
+          winner: null,
+          discardSeq: nextSeq,
+          discardBy: bySeat,
+          lastDrawnId: null,
+          oppAction: nextOppAction,
+          actionLog: nextLog,
+          callout: null,
+        }),
+      );
+    },
+    [
+      winner,
+      phase,
+      turn,
+      p1Hand,
+      p2Hand,
+      discard,
+      discardSeq,
+      remote,
+      config.opponent,
+      actionLog,
+      oppAction,
+      pushState,
+      deck.length,
+      init.wildRank,
+    ],
+  );
+
+  const declareHostShow = useCallback(
+    (finalCardId: number, bySeat: 1 | 2 = turn) => {
+      if (winner || phase !== "discard" || bySeat !== turn) return;
+      const seatHand = bySeat === 1 ? p1Hand : p2Hand;
+      const finalDiscard = seatHand.find((c) => c.id === finalCardId);
+      const rem = seatHand.filter((c) => c.id !== finalCardId);
+      if (!finalDiscard) return;
+      const check = isValidRummyHand(rem, init.wildRank);
+      if (!check.validShow) {
+        if (bySeat === localSeat) {
+          setCallout({ id: nextCalloutId(), text: "INVALID SHOW — NEED PURE SEQ + 2ND LIFE!", color: "#f43f5e" });
+          onCommentary("Invalid Show! Need Pure Sequence + 2nd Sequence + valid sets.");
+          sfx.error();
+        }
+        return;
       }
 
-      setTurn(turn === 1 ? 2 : 1);
-      if (config.opponent === "friend") setCurtainOpen(false);
+      const nextP1 = bySeat === 1 ? rem : p1Hand;
+      const nextP2 = bySeat === 2 ? rem : p2Hand;
+      const nextDiscard = [...discard, finalDiscard];
+      const nextSeq = discardSeq + 1;
+      const showCallout = { id: nextCalloutId(), text: "RUMMY SHOW DECLARED!", color: "#facc15" };
+      const nextLog = [`P${bySeat} DECLARED RUMMY SHOW!`, ...actionLog].slice(0, 4);
+
+      setP1Hand(nextP1);
+      setP2Hand(nextP2);
+      setDiscard(nextDiscard);
+      setDiscardBy(bySeat);
+      setDiscardSeq(nextSeq);
+      setSelectedId(null);
+      setActionLog(nextLog);
+      setCallout(showCallout);
+      setWinner(bySeat);
+
+      pushState((targetSeat) =>
+        buildRummySnapshotForSeat(targetSeat, {
+          p1Hand: nextP1,
+          p2Hand: nextP2,
+          deckCount: deck.length,
+          wildRank: init.wildRank,
+          discard: nextDiscard,
+          turn: bySeat,
+          phase: "discard",
+          winner: bySeat,
+          discardSeq: nextSeq,
+          discardBy: bySeat,
+          lastDrawnId: null,
+          oppAction: `P${bySeat} SHOWED!`,
+          actionLog: nextLog,
+          callout: showCallout,
+        }),
+      );
+
+      const localWon = remote ? bySeat === localSeat : bySeat === 1 || config.opponent === "friend";
+      if (localWon) {
+        emitAsciiFx("win");
+        sfx.win();
+      } else {
+        sfx.lose();
+      }
+      onMatchEnd?.({ kind: localWon ? "win" : "lose" });
     },
-    [winner, phase, turn, p1Hand, p2Hand, config.opponent, pushLog],
+    [
+      winner,
+      phase,
+      turn,
+      p1Hand,
+      p2Hand,
+      init.wildRank,
+      discard,
+      discardSeq,
+      actionLog,
+      pushState,
+      deck.length,
+      localSeat,
+      remote,
+      config.opponent,
+      onCommentary,
+      onMatchEnd,
+    ],
+  );
+
+  useEffect(() => {
+    guestHandlerRef.current = (act, fromSeat) => {
+      if (fromSeat !== 2 || turn !== 2 || winner) return;
+      if (act.type === "DRAW") {
+        drawHostCard(act.source, 2);
+      } else if (act.type === "DISCARD") {
+        discardHostCard(act.cardId, 2);
+      } else if (act.type === "DECLARE_SHOW") {
+        declareHostShow(act.finalDiscardId, 2);
+      }
+    };
+  }, [turn, winner, drawHostCard, discardHostCard, declareHostShow]);
+
+  const drawCard = useCallback(
+    (source: "deck" | "discard") => {
+      if (!canLocalAct || phase !== "draw") return;
+      if (source === "discard" && !(isGuestView ? guestTopDiscard : discard[discard.length - 1])) return;
+      if (remote?.role === "guest") {
+        sendIntent({ type: "DRAW", source });
+        return;
+      }
+      drawHostCard(source, turn);
+    },
+    [canLocalAct, phase, isGuestView, guestTopDiscard, discard, remote?.role, sendIntent, drawHostCard, turn],
+  );
+
+  const discardCard = useCallback(
+    (cardId: number) => {
+      if (!canLocalAct || phase !== "discard") return;
+      if (remote?.role === "guest") {
+        sendIntent({ type: "DISCARD", cardId });
+        setSelectedId(null);
+        return;
+      }
+      discardHostCard(cardId, turn);
+    },
+    [canLocalAct, phase, remote?.role, sendIntent, discardHostCard, turn],
   );
 
   const declareShow = useCallback(() => {
-    if (winner || phase !== "discard" || !selectedId) return;
-    const finalDiscard = activeHand.find((c) => c.id === selectedId);
-    const rem = activeHand.filter((c) => c.id !== selectedId);
-    const check = isValidRummyHand(rem, init.wildRank);
-    if (!check.validShow || !finalDiscard) {
-      setCallout({ id: nextCalloutId(), text: "INVALID SHOW — NEED PURE SEQ + 2ND LIFE!", color: "#f43f5e" });
-      onCommentary("Invalid Show! Need Pure Sequence + 2nd Sequence + valid sets.");
-      sfx.error();
+    if (!canLocalAct || phase !== "discard" || !selectedId) return;
+    if (remote?.role === "guest") {
+      if (!handEval.validShow) {
+        setCallout({ id: nextCalloutId(), text: "INVALID SHOW — NEED PURE SEQ + 2ND LIFE!", color: "#f43f5e" });
+        sfx.error();
+        return;
+      }
+      sendIntent({ type: "DECLARE_SHOW", finalDiscardId: selectedId });
+      setSelectedId(null);
       return;
     }
-
-    if (turn === 1) setP1Hand(rem);
-    else setP2Hand(rem);
-    setDiscard((d) => [...d, finalDiscard]);
-    setDiscardSeq((n) => n + 1);
-    setSelectedId(null);
-    setCallout({ id: nextCalloutId(), text: "RUMMY SHOW DECLARED!", color: "#facc15" });
-    setWinner(turn);
-    if (turn === 1 || config.opponent === "friend") {
-      emitAsciiFx("win");
-      sfx.win();
-      onMatchEnd?.({ kind: "win" });
-    } else {
-      sfx.lose();
-      onMatchEnd?.({ kind: "lose" });
-    }
-  }, [winner, phase, selectedId, activeHand, init.wildRank, turn, config.opponent, onCommentary, onMatchEnd]);
+    declareHostShow(selectedId, turn);
+  }, [canLocalAct, phase, selectedId, remote?.role, handEval.validShow, sendIntent, declareHostShow, turn]);
 
   useEffect(() => {
     if (!isAiTurn || aiPausedBeat) return;
@@ -350,7 +741,7 @@ export function RummyGame({
           top &&
           (top.rank === init.wildRank ||
             p2Hand.some((c) => c.suit === top.suit && Math.abs(rankLow(c.rank) - rankLow(top.rank)) === 1));
-        drawCard(takeOpen ? "discard" : "deck");
+        drawHostCard(takeOpen ? "discard" : "deck", 2);
       }, humanThinkMs(config.difficulty, "normal"));
       return () => clearTimeout(t);
     } else {
@@ -358,16 +749,7 @@ export function RummyGame({
         for (const cand of p2Hand) {
           const rem = p2Hand.filter((c) => c.id !== cand.id);
           if (isValidRummyHand(rem, init.wildRank).validShow) {
-            setP2Hand(rem);
-            setDiscard((d) => [...d, cand]);
-            setDiscardBy(2);
-            setDiscardSeq((n) => n + 1);
-            setOppAction(`LUNA SHOWED (-${cand.rank}${cand.suit})`);
-            pushLog(`LUNA DECLARED VALID SHOW (-${cand.rank}${cand.suit})`);
-            setCallout({ id: nextCalloutId(), text: "LUNA DECLARED SHOW!", color: "#f43f5e" });
-            setWinner(2);
-            sfx.lose();
-            onMatchEnd?.({ kind: "lose" });
+            declareHostShow(cand.id, 2);
             getOpponentComment(config, "Rummy", "Valid Show!", "win").then(onCommentary);
             return;
           }
@@ -375,14 +757,26 @@ export function RummyGame({
         const nonWild = p2Hand.filter((c) => c.rank !== init.wildRank);
         const pool = nonWild.length > 0 ? nonWild : p2Hand;
         const drop = pool[Math.floor(getMatchRng("rummy")() * pool.length)];
-        discardCard(drop.id);
+        discardHostCard(drop.id, 2);
         getOpponentComment(config, "Rummy", `Discarded ${drop.rank}${drop.suit}.`, "move").then(onCommentary);
       }, humanThinkMs(config.difficulty, "normal"));
       return () => clearTimeout(t);
     }
-  }, [isAiTurn, aiPausedBeat, phase, discard, p2Hand, init.wildRank, config, drawCard, discardCard, pushLog, onCommentary, onMatchEnd]);
+  }, [
+    isAiTurn,
+    aiPausedBeat,
+    phase,
+    discard,
+    p2Hand,
+    init.wildRank,
+    config,
+    drawHostCard,
+    declareHostShow,
+    discardHostCard,
+    onCommentary,
+  ]);
 
-  if (config.opponent === "friend" && !curtainOpen && !winner) {
+  if (config.opponent === "friend" && !remote && !curtainOpen && !winner) {
     return (
       <PrivacyCurtain
         nextPlayerLabel={`PLAYER ${turn}`}
@@ -392,34 +786,53 @@ export function RummyGame({
     );
   }
 
-  const topDiscard = discard[discard.length - 1];
-  const recentDiscards = discard.slice(Math.max(0, discard.length - 4), Math.max(0, discard.length - 1));
-  const isP2View = config.opponent === "friend" && turn === 2;
-  const oppCount = isP2View ? p1Hand.length : p2Hand.length;
-  const oppSeatLabel = config.opponent === "friend" ? (isP2View ? "PLAYER 1" : "PLAYER 2") : "LUNA SEAT";
+  const topDiscard = isGuestView ? guestTopDiscard : discard[discard.length - 1];
+  const recentDiscards = isGuestView
+    ? guestRecentDiscards
+    : discard.slice(Math.max(0, discard.length - 4), Math.max(0, discard.length - 1));
+  const visibleDeckCount = isGuestView ? guestDeckCount : deck.length;
+  const visibleDiscardCount = isGuestView ? guestDiscardCount : discard.length;
+  const oppCount = isGuestView ? guestOppCount : viewedSeat === 1 ? p2Hand.length : p1Hand.length;
+  const oppSeatLabel = remote
+    ? localSeat > 2
+      ? "PLAYER 2"
+      : remote.peerName
+    : config.opponent === "friend"
+      ? viewedSeat === 2
+        ? "PLAYER 1"
+        : "PLAYER 2"
+      : "LUNA SEAT";
 
   return (
     <CardTableDesk
       accentColor="#34d399"
       opponentLabel={oppSeatLabel}
       opponentCount={oppCount}
-      opponentTurn={turn === 2 && !winner}
+      opponentTurn={turn === (viewedSeat === 1 ? 2 : 1) && !winner}
       opponentAction={oppAction}
       actionLog={actionLog}
-      playerLabel={isP2View ? "PLAYER 2 HAND" : "YOUR HAND (P1)"}
+      playerLabel={
+        remote
+          ? localSeat > 2
+            ? "SPECTATING RUMMY"
+            : `YOUR HAND (P${localSeat})`
+          : viewedSeat === 2
+            ? "PLAYER 2 HAND"
+            : "YOUR HAND (P1)"
+      }
       playerCount={activeHand.length}
-      playerTurn={turn === 1 && !winner}
-      tableTag={`WILD JOKER: ${init.wildRank} · PURE SEQ ${handEval.hasPure ? "✓" : "○"} · 2ND LIFE ${handEval.hasSecondLife ? "✓" : "○"}`}
+      playerTurn={turn === viewedSeat && !winner}
+      tableTag={`WILD JOKER: ${activeWildRank} · PURE SEQ ${handEval.hasPure ? "✓" : "○"} · 2ND LIFE ${handEval.hasSecondLife ? "✓" : "○"}`}
       callout={callout}
       centerContent={
         <div className="flex flex-col items-center gap-3 py-1">
           <div className="flex flex-wrap items-center justify-center gap-5 sm:gap-8">
             <button
               type="button"
-              disabled={isAiTurn || phase !== "draw" || Boolean(winner)}
+              disabled={!canLocalAct || phase !== "draw"}
               onClick={() => drawCard("deck")}
               className={`group flex flex-col items-center gap-1.5 transition-transform duration-150 ${
-                !isAiTurn && phase === "draw"
+                canLocalAct && phase === "draw"
                   ? "cursor-pointer hover:-translate-y-1 active:scale-[0.97]"
                   : "cursor-not-allowed opacity-45"
               }`}
@@ -429,10 +842,10 @@ export function RummyGame({
                 suit="♠"
                 faceDown
                 size="lg"
-                accentColor={!isAiTurn && phase === "draw" ? "#34d399" : undefined}
+                accentColor={canLocalAct && phase === "draw" ? "#34d399" : undefined}
               />
               <span className="text-[10px] font-bold text-[#a3a3a3] tabular-nums">
-                STOCK ({deck.length})
+                STOCK ({visibleDeckCount})
               </span>
             </button>
 
@@ -444,7 +857,7 @@ export function RummyGame({
                       key={dc.id}
                       rank={dc.rank}
                       suit={dc.suit}
-                      wild={dc.rank === init.wildRank}
+                      wild={dc.rank === activeWildRank}
                       size="md"
                     />
                   ))}
@@ -453,10 +866,10 @@ export function RummyGame({
 
               <button
                 type="button"
-                disabled={isAiTurn || phase !== "draw" || !topDiscard || Boolean(winner)}
+                disabled={!canLocalAct || phase !== "draw" || !topDiscard}
                 onClick={() => drawCard("discard")}
                 className={`flex flex-col items-center gap-1.5 transition-transform duration-150 ${
-                  !isAiTurn && phase === "draw" && topDiscard
+                  canLocalAct && phase === "draw" && topDiscard
                     ? "cursor-pointer hover:-translate-y-1 active:scale-[0.97]"
                     : "cursor-not-allowed opacity-65"
                 }`}
@@ -466,13 +879,13 @@ export function RummyGame({
                     key={`${discardSeq}-${topDiscard.id}`}
                     rank={topDiscard.rank}
                     suit={topDiscard.suit}
-                    wild={topDiscard.rank === init.wildRank}
-                    highlighted={!isAiTurn && phase === "draw"}
+                    wild={topDiscard.rank === activeWildRank}
+                    highlighted={canLocalAct && phase === "draw"}
                     accentColor="#facc15"
                     size="lg"
                     animClass={
                       discardSeq > 0
-                        ? discardBy === 1
+                        ? discardBy === viewedSeat
                           ? "animate-card-play-up"
                           : "animate-card-play-down"
                         : ""
@@ -484,7 +897,7 @@ export function RummyGame({
                   </div>
                 )}
                 <span className="text-[10px] font-bold text-[#facc15] tabular-nums">
-                  DISCARD ({discard.length})
+                  DISCARD ({visibleDiscardCount})
                 </span>
               </button>
             </div>
@@ -492,9 +905,13 @@ export function RummyGame({
           <div className="text-[11px] text-[#a3a3a3] text-center">
             {isAiTurn
               ? "LUNA ARRANGING HER HAND..."
-              : phase === "draw"
-                ? "STEP 1: CLICK STOCK DECK OR OPEN DISCARD TO DRAW"
-                : "STEP 2: SELECT ANY CARD BELOW & DISCARD (OR DECLARE SHOW)"}
+              : !canLocalAct
+                ? remote && localSeat > 2
+                  ? "SPECTATING LIVE RUMMY TABLE..."
+                  : "WAITING FOR OPPONENT..."
+                : phase === "draw"
+                  ? "STEP 1: CLICK STOCK DECK OR OPEN DISCARD TO DRAW"
+                  : "STEP 2: SELECT ANY CARD BELOW & DISCARD (OR DECLARE SHOW)"}
           </div>
         </div>
       }
@@ -506,7 +923,7 @@ export function RummyGame({
               sfx.click();
               const sortFn = (a: PlayingCard, b: PlayingCard) =>
                 SUITS.indexOf(a.suit) - SUITS.indexOf(b.suit) || rankLow(a.rank) - rankLow(b.rank);
-              if (turn === 1) setP1Hand((h) => [...h].sort(sortFn));
+              if (viewedSeat === 1) setP1Hand((h) => [...h].sort(sortFn));
               else setP2Hand((h) => [...h].sort(sortFn));
             }}
             className="px-3 py-1.5 text-xs border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer"
@@ -518,14 +935,14 @@ export function RummyGame({
             onClick={() => {
               sfx.click();
               const sortFn = (a: PlayingCard, b: PlayingCard) => rankLow(a.rank) - rankLow(b.rank);
-              if (turn === 1) setP1Hand((h) => [...h].sort(sortFn));
+              if (viewedSeat === 1) setP1Hand((h) => [...h].sort(sortFn));
               else setP2Hand((h) => [...h].sort(sortFn));
             }}
             className="px-3 py-1.5 text-xs border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer"
           >
             [ SORT RANK ]
           </button>
-          {!isAiTurn && phase === "discard" && selectedId && (
+          {canLocalAct && phase === "discard" && selectedId && (
             <>
               <button
                 type="button"
@@ -549,8 +966,8 @@ export function RummyGame({
         <div className="flex flex-wrap justify-center gap-1 sm:gap-1.5 max-w-4xl">
           {activeHand.map((c, idx) => {
             const sel = selectedId === c.id;
-            const isWild = c.rank === init.wildRank;
-            const blocked = isAiTurn || Boolean(winner);
+            const isWild = c.rank === activeWildRank;
+            const blocked = !canLocalAct;
             return (
               <button
                 key={c.id}

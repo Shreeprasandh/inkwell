@@ -10,7 +10,14 @@ import {
   useInkwellPrefs,
   type GameStatEntry,
 } from "@/lib/games/stats";
-import type { GameId, GameMeta, MatchConfig, MatchEndOutcome, RemoteSession } from "@/lib/ai/types";
+import {
+  getMaxRemoteSeats,
+  type GameId,
+  type GameMeta,
+  type MatchConfig,
+  type MatchEndOutcome,
+  type RemoteSession,
+} from "@/lib/ai/types";
 import { clearHudState, emitAsciiFx, useGameFx, type AsciiFxKind, type AsciiFxPayload } from "@/lib/ascii/fx";
 import { AmbientAsciiField } from "@/components/AmbientAsciiField";
 import { MatchOutcomeBanner, type MatchOutcomeKind } from "@/components/MatchOutcomeBanner";
@@ -230,7 +237,10 @@ export function GameShell({
     music.setIntensity(hudFx.intensity);
   }, [hudFx.intensity]);
 
-  const outcome: MatchOutcomeKind | null = explicitOutcome?.kind ?? detectOutcome(statusLine, config);
+  const maxRemoteSeats = getMaxRemoteSeats(game.id);
+  const isRemoteSpectator = Boolean(remote && remote.localSeat > maxRemoteSeats);
+  const outcome: MatchOutcomeKind | null =
+    explicitOutcome?.kind ?? (remote ? null : detectOutcome(statusLine, config));
   const resolvedScore =
     explicitOutcome?.score ?? explicitScore ?? extractScoreFromStatus(statusLine);
 
@@ -308,14 +318,14 @@ export function GameShell({
     if (outcome === "lose") {
       emitAsciiFx("lose");
     }
-    if (config.opponent !== "friend") {
+    if (config.opponent !== "friend" && !isRemoteSpectator) {
       recordMatchResult(
         game.id,
         outcome === "lose" ? "loss" : outcome,
         resolvedScore,
       );
     }
-  }, [outcome, game.id, matchKey, config.opponent, resolvedScore]);
+  }, [outcome, game.id, matchKey, config.opponent, resolvedScore, isRemoteSpectator]);
 
   // Typewriter reveal for dialogue
   useEffect(() => {
@@ -353,10 +363,15 @@ export function GameShell({
             ? "ARCADE"
             : "LUNA";
 
+  const connectedRemoteCount = remote ? remote.seats.filter((s) => s.connected).length : 0;
   const opponentLabel = isSoloArcade
     ? `${prefs.playerName} · SOLO CHALLENGE`
     : remote
-      ? `${prefs.playerName} (P${remote.localSeat}) vs ${remote.peerName} · ROOM ${remote.roomCode} (${remote.status.toUpperCase()})`
+      ? isRemoteSpectator
+        ? `${prefs.playerName} (SPECTATOR · P${remote.localSeat}) · ROOM ${remote.roomCode}`
+        : connectedRemoteCount > 2
+          ? `${prefs.playerName} (P${remote.localSeat}) · ${connectedRemoteCount}P ONLINE · ROOM ${remote.roomCode}`
+          : `${prefs.playerName} (P${remote.localSeat}) vs ${remote.peerName} · ROOM ${remote.roomCode} (${remote.status.toUpperCase()})`
       : config.opponent === "friend"
         ? game.players.includes("4P")
           ? `${prefs.playerName} · PASS & PLAY (2P–4P)`
@@ -458,18 +473,20 @@ export function GameShell({
             >
               [ ⚙ SETTINGS ]
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                sfx.click();
-                setDismissedForKey(null);
-                onReset();
-              }}
-              className="px-2.5 sm:px-3 py-1.5 text-[11px] font-bold border transition-colors cursor-pointer hover:bg-white/5 active:scale-[0.98]"
-              style={{ borderColor: game.palette.primary, color: game.palette.primary }}
-            >
-              [ ↻ NEW MATCH ]
-            </button>
+            {(!remote || remote.role === "host") && (
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setDismissedForKey(null);
+                  onReset();
+                }}
+                className="px-2.5 sm:px-3 py-1.5 text-[11px] font-bold border transition-colors cursor-pointer hover:bg-white/5 active:scale-[0.98]"
+                style={{ borderColor: game.palette.primary, color: game.palette.primary }}
+              >
+                [ ↻ NEW MATCH ]
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -510,7 +527,9 @@ export function GameShell({
                   : typedText ||
                     (remote
                       ? remote.status === "connected"
-                        ? `Linked · You are P${remote.localSeat}`
+                        ? isRemoteSpectator
+                          ? `Spectating live · Seats 1–${maxRemoteSeats} active`
+                          : `Linked · You are P${remote.localSeat}`
                         : `Peer ${remote.status}...`
                       : config.opponent === "friend"
                         ? "Your move."

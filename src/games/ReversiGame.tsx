@@ -121,8 +121,16 @@ export function ReversiGame({
   }, [board]);
 
   const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !gameOver;
-  const localSeat: Disc = remote?.localSeat === 2 ? 2 : 1;
-  const canLocalAct = !isAiTurn && !gameOver && (!remote || (remote.status === "connected" && turn === localSeat));
+  const rawSeat = remote?.localSeat ?? 1;
+  const isSpectator = Boolean(remote && rawSeat > 2);
+  const localSeat: Disc = rawSeat === 2 ? 2 : 1;
+  const p1Name = remote?.seats?.[1]?.name || (remote?.role === "host" ? "YOU" : remote?.peerName || "P1");
+  const p2Name = remote?.seats?.[2]?.name || (remote ? (rawSeat === 2 ? "YOU" : remote.peerName) : config.opponent === "friend" ? "IVORY (P2)" : "LUNA");
+  const canLocalAct =
+    !isAiTurn &&
+    !gameOver &&
+    !isSpectator &&
+    (!remote || (remote.status === "connected" && turn === localSeat));
   const remoteEndFiredRef = useRef(false);
   const pushRef = useRef<(s?: ReversiSnapshot) => void>(() => {});
 
@@ -131,11 +139,11 @@ export function ReversiGame({
       const winner =
         counts.p1 > counts.p2
           ? remote
-            ? `${remote.role === "host" ? "YOU" : remote.peerName} (JADE) WIN!`
+            ? `${remote.role === "host" ? "YOU" : p1Name} (JADE) WIN!`
             : "JADE (P1) WINS!"
           : counts.p2 > counts.p1
             ? remote
-              ? `${remote.role === "guest" ? "YOU" : remote.peerName} (IVORY) WIN!`
+              ? `${rawSeat === 2 ? "YOU" : p2Name} (IVORY) WIN!`
               : config.opponent === "friend"
                 ? "IVORY (P2) WINS!"
                 : "LUNA WINS!"
@@ -144,9 +152,11 @@ export function ReversiGame({
     } else {
       onStatusChange(
         remote
-          ? turn === localSeat
-            ? `YOUR TURN · ${legalMoves.length} LEGAL MOVES`
-            : `WAITING FOR ${remote.peerName}...`
+          ? isSpectator
+            ? `SPECTATING · ${turn === 1 ? p1Name : p2Name} (${legalMoves.length} MOVES)`
+            : turn === localSeat
+              ? `YOUR TURN · ${legalMoves.length} LEGAL MOVES`
+              : `WAITING FOR ${remote.peerName}...`
           : turn === 1
             ? `P1 JADE TURN · ${legalMoves.length} LEGAL MOVES`
             : config.opponent === "friend"
@@ -154,7 +164,7 @@ export function ReversiGame({
               : "LUNA CALCULATING FLIPS...",
       );
     }
-  }, [gameOver, counts, turn, legalMoves.length, config.opponent, remote, localSeat, onStatusChange]);
+  }, [gameOver, counts, turn, legalMoves.length, config.opponent, remote, rawSeat, isSpectator, p1Name, p2Name, localSeat, onStatusChange]);
 
   const applyHostMove = useCallback(
     (
@@ -227,7 +237,11 @@ export function ReversiGame({
       setTurn(snap.turn);
       setGameOver(snap.gameOver);
       if (snap.passedBy) {
-        onCommentary(`${snap.passedBy === localSeat ? "You have" : "Opponent has"} no legal moves — turn passes!`);
+        onCommentary(
+          isSpectator
+            ? `${snap.passedBy === 1 ? p1Name : p2Name} has no legal moves — turn passes!`
+            : `${snap.passedBy === localSeat ? "You have" : "Opponent has"} no legal moves — turn passes!`,
+        );
       }
       sfx.capture();
       let p1 = 0;
@@ -238,25 +252,27 @@ export function ReversiGame({
           else if (cell === 2) p2++;
         }
       }
-      onScoreChange?.(localSeat === 1 ? p1 : p2);
+      onScoreChange?.(isSpectator ? p1 : localSeat === 1 ? p1 : p2);
       if (snap.gameOver && !remoteEndFiredRef.current) {
         remoteEndFiredRef.current = true;
-        const won = localSeat === 1 ? p1 > p2 : p2 > p1;
-        if (p1 === p2) {
-          onMatchEnd?.({ kind: "draw", score: p1 });
-        } else {
-          if (won) {
-            emitAsciiFx("win");
-            sfx.win();
+        if (!isSpectator) {
+          const won = localSeat === 1 ? p1 > p2 : p2 > p1;
+          if (p1 === p2) {
+            onMatchEnd?.({ kind: "draw", score: p1 });
           } else {
-            sfx.lose();
+            if (won) {
+              emitAsciiFx("win");
+              sfx.win();
+            } else {
+              sfx.lose();
+            }
+            onMatchEnd?.({ kind: won ? "win" : "lose", score: localSeat === 1 ? p1 : p2 });
           }
-          onMatchEnd?.({ kind: won ? "win" : "lose", score: localSeat === 1 ? p1 : p2 });
         }
       }
     },
-    onGuestIntent: (act) => {
-      if (turn !== 2 || gameOver) return;
+    onGuestIntent: (act, fromSeat) => {
+      if (fromSeat !== 2 || turn !== 2 || gameOver) return;
       const flips = getFlips(board, act.r, act.c, 2);
       if (flips.length > 0) applyHostMove(act.r, act.c, flips, 2);
     },

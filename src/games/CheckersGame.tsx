@@ -161,7 +161,14 @@ export function CheckersGame({
   const effectiveWinner = winner ?? (moves.length === 0 ? (turn === 1 ? 2 : 1) : null);
   const isAiTurn = (config.opponent === "luna" || config.opponent === "ollama") && turn === 2 && !effectiveWinner;
   const localSeat = remote?.localSeat ?? 1;
-  const canLocalAct = !isAiTurn && !effectiveWinner && (!remote || (remote.status === "connected" && turn === localSeat));
+  const isSpectator = Boolean(remote && localSeat > 2);
+  const p1Name = remote?.seats?.[1]?.name || (remote?.role === "host" ? "YOU" : remote?.peerName || "P1");
+  const p2Name = remote?.seats?.[2]?.name || (remote ? (localSeat === 2 ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2" : "LUNA");
+  const canLocalAct =
+    !isAiTurn &&
+    !effectiveWinner &&
+    !isSpectator &&
+    (!remote || (remote.status === "connected" && turn === localSeat));
   const remoteEndFiredRef = useRef(false);
   const pushRef = useRef<(s?: CheckersSnapshot) => void>(() => {});
 
@@ -169,9 +176,11 @@ export function CheckersGame({
     if (effectiveWinner) {
       onStatusChange(
         remote
-          ? effectiveWinner === localSeat
-            ? "YOU WIN CHECKERS!"
-            : `${remote.peerName} WINS CHECKERS!`
+          ? isSpectator
+            ? `${effectiveWinner === 1 ? p1Name : p2Name} WINS CHECKERS!`
+            : effectiveWinner === localSeat
+              ? "YOU WIN CHECKERS!"
+              : `${remote.peerName} WINS CHECKERS!`
           : effectiveWinner === 1
             ? "PLAYER 1 (CRIMSON) WINS!"
             : config.opponent === "friend"
@@ -183,9 +192,11 @@ export function CheckersGame({
     } else {
       onStatusChange(
         remote
-          ? turn === localSeat
-            ? `YOUR TURN (${localSeat === 1 ? "CRIMSON" : "GOLD"})`
-            : `WAITING FOR ${remote.peerName}...`
+          ? isSpectator
+            ? `SPECTATING · ${turn === 1 ? p1Name : p2Name} TURN`
+            : turn === localSeat
+              ? `YOUR TURN (${localSeat === 1 ? "CRIMSON" : "GOLD"})`
+              : `WAITING FOR ${remote.peerName}...`
           : turn === 1
             ? "P1 CRIMSON TURN"
             : config.opponent === "friend"
@@ -193,7 +204,7 @@ export function CheckersGame({
               : "LUNA THINKING...",
       );
     }
-  }, [effectiveWinner, lockedPiece, turn, config.opponent, remote, localSeat, onStatusChange]);
+  }, [effectiveWinner, lockedPiece, turn, config.opponent, remote, localSeat, isSpectator, p1Name, p2Name, onStatusChange]);
 
   const executeHostMove = useCallback(
     (m: Move, isFullChain = false) => {
@@ -286,22 +297,24 @@ export function CheckersGame({
           else if (isP2(cell)) p2Count++;
         }
       }
-      onScoreChange?.(localSeat === 1 ? p1Count : p2Count);
+      onScoreChange?.(isSpectator ? p1Count : localSeat === 1 ? p1Count : p2Count);
       sfx.click();
       if (snap.winner && !remoteEndFiredRef.current) {
         remoteEndFiredRef.current = true;
-        const won = snap.winner === localSeat;
-        if (won) {
-          emitAsciiFx("win");
-          sfx.win();
-        } else {
-          sfx.lose();
+        if (!isSpectator) {
+          const won = snap.winner === localSeat;
+          if (won) {
+            emitAsciiFx("win");
+            sfx.win();
+          } else {
+            sfx.lose();
+          }
+          onMatchEnd?.({ kind: won ? "win" : "lose", score: localSeat === 1 ? p1Count : p2Count });
         }
-        onMatchEnd?.({ kind: won ? "win" : "lose", score: localSeat === 1 ? p1Count : p2Count });
       }
     },
-    onGuestIntent: (m) => {
-      if (turn !== 2 || winner) return;
+    onGuestIntent: (m, fromSeat) => {
+      if (fromSeat !== 2 || turn !== 2 || winner) return;
       const legal = moves.find(
         (lm) => lm.fr === m.fr && lm.fc === m.fc && lm.tr === m.tr && lm.tc === m.tc,
       );
@@ -379,7 +392,7 @@ export function CheckersGame({
         <span className="text-[#ef4444] font-bold">(●) P1 CRIMSON: {counts.p1}</span>
         <span className="text-[#7a7a7a]">|</span>
         <span className="text-[#fde68a] font-bold">
-          (○) {remote ? (remote.role === "guest" ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2" : "LUNA"} GOLD: {counts.p2}
+          (○) {remote ? p2Name : config.opponent === "friend" ? "P2" : "LUNA"} GOLD: {counts.p2}
         </span>
       </div>
 
