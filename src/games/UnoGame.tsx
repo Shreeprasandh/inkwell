@@ -126,7 +126,7 @@ interface UnoCoreState {
   callout: { id: number; text: string; color: string } | null;
 }
 
-function buildUnoSnapshotForSeat(
+export function buildUnoSnapshotForSeat(
   targetSeat: SeatNumber | "spectator",
   core: UnoCoreState,
 ): UnoRedactedForSeat {
@@ -293,6 +293,63 @@ export function UnoGame({
         actionLog,
         callout,
       }),
+    getHostCheckpoint: () => ({
+      seatCount: effectiveSeats,
+      deck,
+      discardPile,
+      hands,
+      topCard,
+      activeColor,
+      turnSeat,
+      direction,
+      winnerSeat,
+      playSeq,
+      lastPlayBy,
+      lastDrawnId,
+      skippedSeat,
+      seatActions,
+      actionLog,
+      oppAction,
+      callout,
+    }),
+    restoreHostCheckpoint: (saved) => {
+      const cp = saved as {
+        seatCount: 2 | 3 | 4;
+        deck: UnoCard[];
+        discardPile: UnoCard[];
+        hands: UnoCard[][];
+        topCard: UnoCard;
+        activeColor: UnoColor;
+        turnSeat: number;
+        direction: 1 | -1;
+        winnerSeat: number | null;
+        playSeq: number;
+        lastPlayBy: number;
+        lastDrawnId: number | null;
+        skippedSeat: number | null;
+        seatActions: Record<number, string>;
+        actionLog: string[];
+        oppAction: string;
+        callout: { id: number; text: string; color: string } | null;
+      };
+      setSeatCount(cp.seatCount);
+      setDeck(cp.deck);
+      setDiscardPile(cp.discardPile);
+      setHands(cp.hands);
+      setTopCard(cp.topCard);
+      setActiveColor(cp.activeColor);
+      setTurnSeat(cp.turnSeat);
+      setDirection(cp.direction);
+      setWinnerSeat(cp.winnerSeat);
+      setPlaySeq(cp.playSeq);
+      setLastPlayBy(cp.lastPlayBy);
+      setLastDrawnId(cp.lastDrawnId);
+      setSkippedSeat(cp.skippedSeat);
+      setSeatActions(cp.seatActions);
+      setActionLog(cp.actionLog);
+      setOppAction(cp.oppAction);
+      setCallout(cp.callout);
+    },
     applySnapshot: (snap) => {
       setSeatCount(snap.seatCount);
       setHands(
@@ -327,7 +384,7 @@ export function UnoGame({
         } else {
           sfx.lose();
         }
-        onMatchEnd?.({ kind: won ? "win" : "lose" });
+        onMatchEnd?.({ kind: won ? "win" : "lose", winnerSeat: snap.winner });
       }
     },
     onGuestIntent: (act, fromSeat) => guestHandlerRef.current(act, fromSeat),
@@ -579,7 +636,7 @@ export function UnoGame({
         } else {
           sfx.lose();
         }
-        onMatchEnd?.({ kind: localWon ? "win" : "lose" });
+        onMatchEnd?.({ kind: localWon ? "win" : "lose", winnerSeat: (curSeat + 1) as SeatNumber });
         return;
       }
 

@@ -1,6 +1,10 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import type { Difficulty, GameId } from "@/lib/ai/types";
+import { buildDuelShareUrl, isSoloChallengeGame, type ActiveRunMode } from "@/lib/games/daily";
 import type { GameStatEntry } from "@/lib/games/stats";
+import { copyTextWithFallback } from "@/lib/platform/device";
 import { sfx } from "@/lib/sound/sfx";
 
 export type MatchOutcomeKind = "win" | "lose" | "draw";
@@ -15,6 +19,11 @@ interface MatchOutcomeBannerProps {
   playerName?: string;
   playerId?: string;
   screenShake?: boolean;
+  gameId?: GameId;
+  difficulty?: Difficulty;
+  runMode?: ActiveRunMode | null;
+  dailyStreak?: number;
+  onRetrySeed?: () => void;
   onRematch: () => void;
   onDismiss: () => void;
   onBack: () => void;
@@ -48,30 +57,104 @@ export function MatchOutcomeBanner({
   playerName,
   playerId,
   screenShake = true,
+  gameId,
+  difficulty,
+  runMode,
+  dailyStreak,
+  onRetrySeed,
   onRematch,
   onDismiss,
   onBack,
 }: MatchOutcomeBannerProps) {
+  const [duelCopied, setDuelCopied] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        sfx.click();
+        onDismiss();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onDismiss]);
+
   const color = kind === "win" ? accentColor : kind === "lose" ? "#f43f5e" : "#a3a3a3";
   const art = kind === "win" ? WIN_ART : kind === "lose" ? LOSE_ART : DRAW_ART;
+  const numericScore = typeof score === "number" && Number.isFinite(score) ? score : null;
   const isNewBest =
-    typeof score === "number" && stat?.bestScore !== null && stat?.bestScore !== undefined && score > 0 && score >= stat.bestScore;
+    numericScore !== null &&
+    stat?.bestScore !== null &&
+    stat?.bestScore !== undefined &&
+    numericScore > 0 &&
+    numericScore >= stat.bestScore;
+  const canShareDuel = Boolean(gameId && runMode && isSoloChallengeGame(gameId) && numericScore !== null);
+  const duelTarget = runMode?.kind === "duel" ? runMode.duel.targetScore : null;
+  const duelBeat = duelTarget !== null && numericScore !== null ? numericScore > duelTarget : false;
+  const duelTied = duelTarget !== null && numericScore !== null ? numericScore === duelTarget : false;
+
+  const handleShareDuel = async () => {
+    if (!gameId || !runMode || numericScore === null) return;
+    sfx.click();
+    const url = buildDuelShareUrl({
+      gameId,
+      seed: runMode.seed,
+      score: numericScore,
+      challengerName: playerName || "PLAYER",
+      difficulty,
+      dailyDateKey: runMode.kind === "daily" ? runMode.dateKey : undefined,
+    });
+    if (await copyTextWithFallback(url)) {
+      setDuelCopied(true);
+      setTimeout(() => setDuelCopied(false), 2000);
+    }
+  };
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/72 flex items-center justify-center p-3 sm:p-4 pointer-events-auto animate-banner-wipe">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Match Outcome"
+      className="fixed inset-0 z-40 bg-black/72 flex items-center justify-center p-3 sm:p-4 pointer-events-auto animate-banner-wipe"
+    >
       <div
         className={`w-full max-w-md border-2 bg-[#070707] p-4 sm:p-6 text-center flex flex-col items-center gap-3.5 ${
           kind === "lose" && screenShake ? "animate-ascii-shake" : "animate-card-slam"
         }`}
         style={{ borderColor: color }}
       >
-        <pre className="text-[10px] sm:text-sm font-bold leading-tight max-w-full overflow-hidden" style={{ color }}>
+        <pre className="text-[10px] sm:text-sm font-bold leading-tight max-w-full overflow-x-auto" style={{ color }}>
           {art.join("\n")}
         </pre>
 
         <p className="text-sm sm:text-base font-bold text-[#f2f2f2] tracking-wide break-words max-w-full">
           {headline}
         </p>
+
+        {runMode?.kind === "duel" && (
+          <div
+            className={`w-full border px-3 py-1.5 text-[11px] font-bold tracking-wider tabular-nums ${
+              duelBeat
+                ? "border-[#14532d] bg-[#052e16]/50 text-[#4ade80]"
+                : duelTied
+                  ? "border-[#854d0e] bg-[#422006]/40 text-[#fde047]"
+                  : "border-[#7f1d1d] bg-[#450a0a]/40 text-[#fda4af]"
+            }`}
+          >
+            {duelBeat
+              ? `★ DUEL BEATEN · ${numericScore ?? 0} VS ${runMode.duel.targetScore} PTS (@${runMode.duel.challengerName})`
+              : duelTied
+                ? `≡ DUEL TIED · ${numericScore ?? 0} PTS VS @${runMode.duel.challengerName}`
+                : `@${runMode.duel.challengerName} DEFENDED TARGET (${numericScore ?? 0} / ${runMode.duel.targetScore} PTS)`}
+          </div>
+        )}
+
+        {runMode?.kind === "daily" && (
+          <div className="w-full border border-[#854d0e] bg-[#422006]/30 px-3 py-1 text-[10px] font-bold tracking-widest text-[#f5c451] tabular-nums">
+            ★ DAILY CHALLENGE · {runMode.dateKey}
+            {typeof dailyStreak === "number" && dailyStreak > 0 ? ` · ${dailyStreak}D STREAK` : ""}
+          </div>
+        )}
 
         {playerName && (
           <div className="text-[10px] tracking-[0.18em] text-[#858585] tabular-nums">
@@ -103,17 +186,56 @@ export function MatchOutcomeBanner({
         )}
 
         <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-          <button
-            type="button"
-            onClick={() => {
-              sfx.click();
-              onRematch();
-            }}
-            className="px-4 py-2 text-xs font-bold border transition-colors cursor-pointer hover:bg-white/10 active:scale-[0.98]"
-            style={{ borderColor: color, color }}
-          >
-            [ ↻ PLAY AGAIN ]
-          </button>
+          {onRetrySeed && (runMode?.kind === "duel" || runMode?.kind === "daily") ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  onRetrySeed();
+                }}
+                className="px-3.5 py-2 text-xs font-bold border transition-colors cursor-pointer hover:bg-white/10 active:scale-[0.98]"
+                style={{ borderColor: color, color }}
+              >
+                [ ↻ RETRY SEED ]
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  onRematch();
+                }}
+                className="px-3.5 py-2 text-xs border border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451] transition-colors cursor-pointer active:scale-[0.98]"
+              >
+                [ ↻ NEW SEED ]
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                sfx.click();
+                onRematch();
+              }}
+              className="px-4 py-2 text-xs font-bold border transition-colors cursor-pointer hover:bg-white/10 active:scale-[0.98]"
+              style={{ borderColor: color, color }}
+            >
+              [ ↻ PLAY AGAIN ]
+            </button>
+          )}
+          {canShareDuel && (
+            <button
+              type="button"
+              onClick={handleShareDuel}
+              className="px-3.5 py-2 text-xs font-bold border border-[#f5c451]/70 bg-[#f5c451]/10 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] transition-colors cursor-pointer active:scale-[0.98]"
+            >
+              {duelCopied
+                ? "[ ✓ DUEL LINK COPIED ]"
+                : duelBeat
+                  ? "[ ⚔ CHALLENGE BACK ]"
+                  : "[ ⚔ SHARE DUEL ]"}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {

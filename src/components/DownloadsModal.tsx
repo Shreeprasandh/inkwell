@@ -24,9 +24,11 @@ interface DownloadsModalProps {
   onClose: () => void;
 }
 
-const PUBLIC_WEB_URL = "https://playinkwell.vercel.app";
+const PUBLIC_WEB_URL = (process.env.NEXT_PUBLIC_APP_URL || "https://playinkwell.vercel.app").replace(/\/$/, "");
+const PUBLIC_WEB_HOST = PUBLIC_WEB_URL.replace(/^https?:\/\//, "");
 const RELEASES_LATEST_URL = "https://github.com/Shreeprasandh/inkwell/releases/latest";
 const RELEASES_API_URL = "https://api.github.com/repos/Shreeprasandh/inkwell/releases/latest";
+const MAC_XATTR_CMD = "xattr -cr /Applications/Inkwell.app";
 
 function formatSize(bytes: number): string {
   if (!bytes || bytes <= 0) return "";
@@ -38,7 +40,9 @@ export function DownloadsModal({ onClose }: DownloadsModalProps) {
   const { canInstallPwa, promptInstall } = usePwaInstallPrompt();
   const [release, setRelease] = useState<ReleaseMeta | null>(null);
   const [loading, setLoading] = useState(true);
+  const [apiUnavailable, setApiUnavailable] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedXattr, setCopiedXattr] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -71,6 +75,7 @@ export function DownloadsModal({ onClose }: DownloadsModalProps) {
       .catch(() => {
         if (!active) return;
         setRelease(null);
+        setApiUnavailable(true);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -114,7 +119,7 @@ export function DownloadsModal({ onClose }: DownloadsModalProps) {
       aria-label="Inkwell Downloads and Installers"
       className="fixed inset-0 z-50 bg-black/84 flex items-center justify-center p-3 sm:p-4"
     >
-      <div className="w-full max-w-3xl border border-[#2e2e2e] bg-[#0a0a0a] text-[#ededed] flex flex-col max-h-[88vh]">
+      <div className="w-full max-w-3xl border border-[#2e2e2e] bg-[#0a0a0a] text-[#ededed] flex flex-col max-h-[88vh] animate-banner-wipe">
         <div className="px-4 py-3 border-b border-[#242424] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-bold tracking-widest text-[#f5c451]">
@@ -142,6 +147,11 @@ export function DownloadsModal({ onClose }: DownloadsModalProps) {
         </div>
 
         <div className="p-4 sm:p-5 overflow-y-auto space-y-5 text-xs leading-relaxed">
+          {!loading && apiUnavailable && (
+            <div className="border border-[#854d0e] bg-[#422006]/30 px-3 py-2 text-[11px] text-[#fde047]">
+              GITHUB RELEASES API RATE-LIMITED OR OFFLINE — DIRECT FALLBACK LINKS ACTIVE BELOW.
+            </div>
+          )}
           {/* Desktop Installers Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {/* macOS */}
@@ -225,9 +235,28 @@ export function DownloadsModal({ onClose }: DownloadsModalProps) {
                     </a>
                   )}
                 </div>
-                <p className="text-[10px] text-[#707070] pt-1">
-                  First launch: Right-click <span className="text-[#a3a3a3]">Inkwell.app → Open</span> (unsigned build).
-                </p>
+                <div className="text-[10px] text-[#707070] pt-1.5 space-y-1">
+                  <p>
+                    macOS Sequoia+: if Gatekeeper blocks unsigned launch, open{" "}
+                    <span className="text-[#a3a3a3]">System Settings → Privacy &amp; Security → Open Anyway</span>, or run:
+                  </p>
+                  <div className="flex items-center justify-between gap-2 border border-[#1f1f1f] bg-[#0a0a0a] px-2 py-1">
+                    <code className="text-[10px] text-[#d4d4d4] truncate">{MAC_XATTR_CMD}</code>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        sfx.click();
+                        if (await copyTextWithFallback(MAC_XATTR_CMD)) {
+                          setCopiedXattr(true);
+                          setTimeout(() => setCopiedXattr(false), 1800);
+                        }
+                      }}
+                      className="shrink-0 px-1.5 py-0.5 text-[9px] border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#f5c451] hover:border-[#f5c451] cursor-pointer"
+                    >
+                      {copiedXattr ? "COPIED" : "COPY"}
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -287,7 +316,7 @@ export function DownloadsModal({ onClose }: DownloadsModalProps) {
                   </a>
                 )}
                 <p className="text-[10px] text-[#707070] pt-1">
-                  SmartScreen prompt: click <span className="text-[#a3a3a3]">More info → Run anyway</span>.
+                  SmartScreen prompt: click <span className="text-[#a3a3a3]">More info → Run anyway</span> (for ZIP builds, right-click → Properties → <span className="text-[#a3a3a3]">Unblock</span>).
                 </p>
               </div>
             </div>
@@ -322,7 +351,7 @@ export function DownloadsModal({ onClose }: DownloadsModalProps) {
               <div className="border border-[#1c1c1c] bg-[#0a0a0a] p-2.5">
                 <div className="text-[#f5c451] font-bold mb-1">IPHONE &amp; IPAD (SAFARI)</div>
                 <p className="text-[#a3a3a3]">
-                  Open <span className="text-[#ededed]">playinkwell.vercel.app</span> in Safari, tap{" "}
+                  Open <span className="text-[#ededed]">{PUBLIC_WEB_HOST}</span> in Safari, tap{" "}
                   <span className="text-[#ededed]">Share (□↑)</span> →{" "}
                   <span className="text-[#ededed]">Add to Home Screen</span>.
                 </p>
@@ -330,7 +359,7 @@ export function DownloadsModal({ onClose }: DownloadsModalProps) {
               <div className="border border-[#1c1c1c] bg-[#0a0a0a] p-2.5">
                 <div className="text-[#4ade80] font-bold mb-1">ANDROID &amp; CHROME / EDGE</div>
                 <p className="text-[#a3a3a3]">
-                  Open <span className="text-[#ededed]">playinkwell.vercel.app</span> in Chrome, tap{" "}
+                  Open <span className="text-[#ededed]">{PUBLIC_WEB_HOST}</span> in Chrome, tap{" "}
                   <span className="text-[#ededed]">Menu (⋮)</span> →{" "}
                   <span className="text-[#ededed]">Install app</span>.
                 </p>

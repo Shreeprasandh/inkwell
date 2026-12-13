@@ -103,6 +103,24 @@ export type RemoteStatus =
 export type RemotePacket =
   | { kind: "HELLO"; name: string; playerId: string; fromSeat?: SeatNumber; seat?: SeatNumber }
   | { kind: "SEATS_UPDATE"; seats: RemoteSeat[]; maxSeats: 2 | 3 | 4 }
+  | { kind: "SEAT_OFFLINE"; seat: SeatNumber; playerId?: string; graceMs?: number; fromSeat?: SeatNumber }
+  | {
+      kind: "KICK_SEAT";
+      seat: SeatNumber;
+      reason?: string;
+      targetPlayerId?: string;
+      fromSeat?: SeatNumber;
+      toSeat?: SeatNumber;
+    }
+  | { kind: "END_ROOM"; reason?: string; fromSeat?: SeatNumber }
+  | { kind: "CHAT"; text: string; preset?: boolean; fromSeat?: SeatNumber; fromName?: string; ts: number }
+  | {
+      kind: "PARTY_SCORES";
+      scores: PartyScoreEntry[];
+      lastGameId?: GameId;
+      lastWinnerSeat?: SeatNumber | "DRAW";
+      fromSeat?: SeatNumber;
+    }
   | { kind: "PING"; ts: number; fromSeat?: SeatNumber; toSeat?: SeatNumber }
   | { kind: "PONG"; ts: number; fromSeat?: SeatNumber; toSeat?: SeatNumber }
   | {
@@ -117,7 +135,7 @@ export type RemotePacket =
     }
   | { kind: "RESET"; matchEpoch?: string; roundIndex?: number; fromSeat?: SeatNumber }
   | { kind: "LOBBY_RETURN"; fromSeat?: SeatNumber }
-  | { kind: "LEAVE"; seat?: SeatNumber; playerId?: string }
+  | { kind: "LEAVE"; seat?: SeatNumber; playerId?: string; reason?: "voluntary" | "disconnect" | "kicked" }
   | { kind: "SYNC_REQ"; gameId: GameId; fromSeat?: SeatNumber; matchEpoch?: string }
   | {
       kind: "GAME_STATE";
@@ -128,6 +146,25 @@ export type RemotePacket =
       toSeat?: SeatNumber;
     }
   | { kind: "GUEST_INTENT"; gameId: GameId; fromSeat?: SeatNumber; action: unknown };
+
+export interface PartyScoreEntry {
+  playerId: string;
+  name: string;
+  seat: SeatNumber;
+  wins: number;
+  draws: number;
+  losses: number;
+  points: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  text: string;
+  preset?: boolean;
+  fromSeat: SeatNumber;
+  fromName: string;
+  ts: number;
+}
 
 export interface RemoteSession {
   role: "host" | "guest";
@@ -142,6 +179,11 @@ export interface RemoteSession {
   sendPacket: (packet: RemotePacket) => void;
   sendPacketToSeat: (seat: SeatNumber, packet: RemotePacket) => void;
   subscribePackets: (cb: (packet: RemotePacket) => void) => () => void;
+  kickSeat?: (seat: SeatNumber) => void;
+  endRoom?: () => void;
+  partyScores?: PartyScoreEntry[];
+  chatMessages?: ChatMessage[];
+  sendChat?: (text: string, preset?: boolean) => void;
 }
 
 export interface MatchConfig {
@@ -189,6 +231,6 @@ export interface GameComponentProps {
   roundIndex?: number;
   onStatusChange: (s: string) => void;
   onCommentary: (t: string) => void;
-  onMatchEnd?: (res: { kind: MatchEndOutcome; score?: number }) => void;
+  onMatchEnd?: (res: { kind: MatchEndOutcome; score?: number; winnerSeat?: SeatNumber | "DRAW" }) => void;
   onScoreChange?: (score: number | null) => void;
 }

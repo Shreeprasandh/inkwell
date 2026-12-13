@@ -20,6 +20,9 @@ const eslintConfig = defineConfig([
     "dist/**",
     "workers/**",
     "public/sw.js",
+    "playwright-report/**",
+    "test-results/**",
+    "coverage/**",
     "next-env.d.ts",
   ]),
 ]);

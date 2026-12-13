@@ -1,0 +1,175 @@
+import { expect, test, type Page } from "@playwright/test";
+
+async function hostLoopbackRoom(page: Page, maxSeats: 2 | 3 | 4 = 4): Promise<string> {
+  await page.goto("/");
+  await page.getByRole("button", { name: /ONLINE P2P/i }).click();
+  await page.getByRole("button", { name: `${maxSeats}P`, exact: true }).click();
+  await page.getByRole("button", { name: "[ LOCAL LOOPBACK ]" }).click();
+
+  const roomBadge = page.getByText(/ROOM:\s*LOCAL-[A-Z0-9]+/);
+  await expect(roomBadge).toBeVisible();
+  const txt = await roomBadge.innerText();
+  const m = txt.match(/ROOM:\s*(LOCAL-[A-Z0-9]+)/);
+  if (!m) throw new Error(`Failed to extract loopback room code from "${txt}"`);
+  return m[1];
+}
+
+test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
+  test("4-player LOCAL- loopback sync, invite link URL scrub, quick chat, and tab reload recovery", async ({
+    context,
+  }) => {
+    const host = await context.newPage();
+    const roomCode = await hostLoopbackRoom(host, 4);
+
+    // P2 joins via ?room= invite URL (verifying auto-join & URL scrub)
+    const p2 = await context.newPage();
+    await p2.goto(`/?room=${roomCode}`);
+    await expect(p2.getByText(`ROOM: ${roomCode}`)).toBeVisible();
+    await expect(p2).toHaveURL(/\/$/);
+
+    // P3 & P4 join manually via code input
+    const p3 = await context.newPage();
+    await p3.goto("/");
+    await p3.getByRole("button", { name: /ONLINE P2P/i }).click();
+    await p3.getByLabel("Room code").fill(roomCode);
+    await p3.getByRole("button", { name: "[ JOIN ]" }).click();
+
+    const p4 = await context.newPage();
+    await p4.goto("/");
+    await p4.getByRole("button", { name: /ONLINE P2P/i }).click();
+    await p4.getByLabel("Room code").fill(roomCode);
+    await p4.getByRole("button", { name: "[ JOIN ]" }).click();
+
+    await expect(host.getByText(/● 4\/4 SEATED/)).toBeVisible();
+    await expect(p2.getByText(/SEAT P2 · WAITING FOR HOST/)).toBeVisible();
+    await expect(p3.getByText(/SEAT P3 · WAITING FOR HOST/)).toBeVisible();
+    await expect(p4.getByText(/SEAT P4 · WAITING FOR HOST/)).toBeVisible();
+
+    // Host launches 4P game (LAST CARD / Uno)
+    await host.getByRole("button", { name: /LAST CARD.*Wild \+4/i }).click();
+
+    for (const tab of [host, p2, p3, p4]) {
+      await expect(tab.locator("header").getByText("LAST CARD")).toBeVisible();
+      await expect(tab.getByText(`ROOM: ${roomCode}`)).toBeVisible();
+    }
+
+    // P2 sends a quick chat taunt -> Host receives it live in-match
+    await p2.getByRole("button", { name: "[ CHAT ]" }).click();
+    await p2.getByRole("button", { name: "GG", exact: true }).click();
+    await expect(host.getByText(/\bGG\b/)).toBeVisible();
+
+    // P2 reloads mid-match and automatically recovers into Seat P2 of LAST CARD
+    await p2.reload();
+    await expect(p2.locator("header").getByText("LAST CARD")).toBeVisible();
+    await expect(p2.getByText(/P2 @/)).toBeVisible();
+
+    // Cleanly end room from Host
+    await host.getByRole("button", { name: "[ × END ROOM ]" }).click();
+    await expect(host.getByText(/HOST ROOM/i)).toBeVisible();
+    await context.close();
+  });
+
+  test("2P Spectator gating in 3P room, Host Kick ban enforcement, and Voluntary Leave seat release", async ({
+    context,
+  }) => {
+    const host = await context.newPage();
+    const roomCode = await hostLoopbackRoom(host, 3);
+
+    const p2 = await context.newPage();
+    await p2.goto(`/?room=${roomCode}`);
+    const p3 = await context.newPage();
+    await p3.goto(`/?room=${roomCode}`);
+
+    await expect(host.getByText(/● 3\/3 SEATED/)).toBeVisible();
+
+    // Launch 2P-max Chess -> Seat 3 automatically becomes a Spectator
+    await host.getByRole("button", { name: /CHESS.*Royal Obsidian/i }).click();
+    await expect(host.locator("header").getByText("CHESS")).toBeVisible();
+    await expect(p3.getByText(/SPECTATOR · P3/)).toBeVisible();
+
+    // Host returns to lobby via [ ← INKWELL ] -> Guests follow
+    await host.getByRole("button", { name: "[ ← INKWELL ]" }).click();
+    await expect(host.getByRole("button", { name: /ONLINE P2P/i })).toBeVisible();
+    await expect(p2.getByText(`ROOM: ${roomCode}`)).toBeVisible();
+
+    // Host kicks Seat 2 -> banned from rejoining
+    await host.getByRole("button", { name: "Kick seat 2" }).click();
+    await expect(p2.getByText("You were kicked from the room by the host.")).toBeVisible();
+    await expect(host.getByText("P2 OPEN")).toBeVisible();
+
+    await p2.goto(`/?room=${roomCode}`);
+    await expect(p2.getByText("You were kicked from the room by the host.")).toBeVisible();
+
+    // Seat 3 voluntarily leaves and clears reload persistence
+    await p3.getByRole("button", { name: "[ LEAVE ROOM ]" }).click();
+    await expect(host.getByText("Waiting for players to join...")).toBeVisible();
+    await expect(host.getByText("P3 OPEN")).toBeVisible();
+    await p3.reload();
+    await expect(p3.getByRole("button", { name: /ONLINE P2P/i })).toBeVisible();
+
+    await host.getByRole("button", { name: "[ END ROOM ]" }).click();
+    await context.close();
+  });
+
+  test("Rejects non-existent or ended room (4004) without entering empty lobby", async ({
+    page,
+  }) => {
+    await page.routeWebSocket("**/room/**", (ws) => {
+      ws.close({ code: 4004, reason: "ROOM_NOT_FOUND" });
+    });
+
+    await page.goto("/?room=GONE99");
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByText('Room "GONE99" does not exist or has ended.')).toBeVisible();
+    await expect(page.getByRole("button", { name: "[ HOST ROOM ]" })).toBeVisible();
+  });
+
+  test("Daily Challenge strip and Score-Duel URL seed determinism & exit scrub", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await expect(page.getByText("★ DAILY CHALLENGE")).toBeVisible();
+    await expect(page.getByRole("button", { name: /9-SOLO DAILY/i })).toBeVisible();
+
+    await page.goto("/?game=game2048&seed=DUEL77&target=120&by=RIVAL");
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator("header").getByText("2048")).toBeVisible();
+    await expect(page.getByText(/⚔ SCORE DUEL VS @RIVAL · SEED: DUEL77/)).toBeVisible();
+    await expect(page.getByText(/TARGET: 120 PTS/)).toBeVisible();
+
+    const gridCells = page.locator(".grid.grid-cols-4 > div");
+    await expect(gridCells).toHaveCount(16);
+    const initialBoard = await gridCells.allInnerTexts();
+
+    // Retrying the seed deals the exact same starting board
+    await page.getByRole("button", { name: "[ ↻ RETRY SEED ]" }).click();
+    const retriedBoard = await gridCells.allInnerTexts();
+    expect(retriedBoard).toEqual(initialBoard);
+
+    // Exiting cleanly returns to Launcher and reload stays on Launcher
+    await page.getByRole("button", { name: "[ ← INKWELL ]" }).click();
+    await expect(page.getByText("★ DAILY CHALLENGE")).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("★ DAILY CHALLENGE")).toBeVisible();
+  });
+
+  test("Rules modal Escape close & Downloads modal offline GitHub API fallback", async ({
+    page,
+  }) => {
+    await page.route("https://api.github.com/repos/Shreeprasandh/inkwell/releases/latest", (route) =>
+      route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ message: "rate limit" }) }),
+    );
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "[ ? RULES ]" }).click();
+    await expect(page.getByRole("dialog", { name: /Inkwell Rules Manual/i })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: /Inkwell Rules Manual/i })).toHaveCount(0);
+
+    await page.getByRole("banner").getByRole("button", { name: "[ ↓ DOWNLOADS ]" }).click();
+    await expect(
+      page.getByText(/GITHUB RELEASES API RATE-LIMITED OR OFFLINE/i),
+    ).toBeVisible();
+    await expect(page.getByText("xattr -cr /Applications/Inkwell.app")).toBeVisible();
+  });
+});

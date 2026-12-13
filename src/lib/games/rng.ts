@@ -39,17 +39,36 @@ export function mulberry32(seed: number): RngFn {
   };
 }
 
+let activeMatchSeed: string | null = null;
+
+export function setActiveMatchSeed(seed: string | null): void {
+  const clean = typeof seed === "string" ? seed.trim().slice(0, 48) : "";
+  activeMatchSeed = clean.length > 0 ? clean : null;
+}
+
+export function getActiveMatchSeed(): string | null {
+  return activeMatchSeed;
+}
+
+export function generateMatchSeed(): string {
+  return Math.random().toString(36).slice(2, 8).toUpperCase() + Date.now().toString(36).slice(-3).toUpperCase();
+}
+
 /**
- * Resolves a PRNG for the current match. Uses window.__INKWELL_TEST__ queues/seeds or ?seed=
- * in the browser; falls back to unbiased Math.random during normal gameplay.
+ * Resolves a PRNG for the current match. Uses window.__INKWELL_TEST__ queues/seeds,
+ * the active match seed (Daily / Score-Duel), or ?seed= in URL; falls back to unbiased Math.random.
  */
 export function getMatchRng(salt?: string): RngFn {
   if (typeof window === "undefined") return Math.random;
   const ctrl = window.__INKWELL_TEST__;
-  const seed =
+  const urlSeed =
     ctrl?.seed ??
+    activeMatchSeed ??
     (window.location?.search ? new URLSearchParams(window.location.search).get("seed") : null);
-  const prng = seed !== null && seed !== undefined && seed !== "" ? mulberry32(hashSeed(salt ? `${seed}:${salt}` : seed)) : Math.random;
+  const prng =
+    urlSeed !== null && urlSeed !== undefined && urlSeed !== ""
+      ? mulberry32(hashSeed(salt ? `${urlSeed}:${salt}` : urlSeed))
+      : Math.random;
 
   if (!ctrl?.rngQueue) return prng;
   return () => {

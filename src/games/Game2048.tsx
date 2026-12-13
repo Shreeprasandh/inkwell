@@ -83,10 +83,14 @@ export function Game2048({
   const rngRef = useRef<(() => number) | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
-  const [grid, setGrid] = useState<Grid>(() => {
+  const [initialTuple] = useState<{ grid: Grid; rng: () => number }>(() => {
     const r = getMatchRng("2048");
-    return spawnTile(spawnTile(emptyGrid(), r), r);
+    return { grid: spawnTile(spawnTile(emptyGrid(), r), r), rng: r };
   });
+  const [grid, setGrid] = useState<Grid>(initialTuple.grid);
+  useEffect(() => {
+    if (!rngRef.current) rngRef.current = initialTuple.rng;
+  }, [initialTuple]);
   const [score, setScore] = useState(0);
   const [reached2048, setReached2048] = useState(false);
   const [phase, setPhase] = useState<"playing" | "p1done" | "over">("playing");

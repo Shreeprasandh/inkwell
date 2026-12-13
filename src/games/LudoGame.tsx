@@ -233,7 +233,11 @@ export function LudoGame({
         } else {
           sfx.lose();
         }
-        onMatchEnd?.({ kind: won ? "win" : "lose" });
+        const winSeatIdx = snap.activeCorners.indexOf(snap.winnerCorner);
+        onMatchEnd?.({
+          kind: won ? "win" : "lose",
+          winnerSeat: winSeatIdx >= 0 ? ((winSeatIdx + 1) as SeatNumber) : undefined,
+        });
       }
     },
     onGuestIntent: (act, fromSeat) => guestHandlerRef.current(act, fromSeat),
@@ -536,7 +540,12 @@ export function LudoGame({
           sfx.lose();
           if (!remote) getOpponentComment(config, "Ludo", `${CORNER_META[corner].bot} crowned all 4 tokens!`, "win").then(onCommentary);
         }
-        onMatchEnd?.({ kind: localWon ? "win" : "lose", score: myCrowned });
+        const winSeatIdx = activeCorners.indexOf(corner);
+        onMatchEnd?.({
+          kind: localWon ? "win" : "lose",
+          score: myCrowned,
+          winnerSeat: winSeatIdx >= 0 ? ((winSeatIdx + 1) as SeatNumber) : undefined,
+        });
         return;
       }
 

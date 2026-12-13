@@ -6,6 +6,11 @@ import { emitAsciiFx } from "@/lib/ascii/fx";
 import { pickNextWord5, WORD5_VALID_SET } from "@/lib/games/words";
 import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { createCommitment, verifyCommitment } from "@/lib/net/commitReveal";
+import {
+  clearGuestSecretCheckpoint,
+  readGuestSecretCheckpoint,
+  saveGuestSecretCheckpoint,
+} from "@/lib/net/roomPersistence";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { sfx } from "@/lib/sound/sfx";
 
@@ -182,6 +187,13 @@ export function WordCrackGame({
         snap.phase === "guessing" &&
         snap.pendingGuess
       ) {
+        if (!localSecretRef.current && remote?.roomCode) {
+          const restored = readGuestSecretCheckpoint(remote.roomCode, "wordcrack", snap.round);
+          if (restored) {
+            localSecretRef.current = restored.secret;
+            localSaltRef.current = restored.salt;
+          }
+        }
         const key = `${snap.round}:${snap.evaluatedGuesses.length}:${snap.pendingGuess}`;
         if (lastEvalKeyRef.current !== key && localSecretRef.current.length === 5) {
           lastEvalKeyRef.current = key;
@@ -202,7 +214,7 @@ export function WordCrackGame({
         }
       }
     },
-    [remote?.localSeat, onMatchEnd, onScoreChange],
+    [remote, onMatchEnd, onScoreChange],
   );
 
   const { isRemote, isHost, isSpectator, localSeat, pushState, sendIntent } = useRemoteGameSync<
@@ -214,6 +226,21 @@ export function WordCrackGame({
     getSnapshot,
     applySnapshot,
     onGuestIntent: (action, fromSeat) => guestHandlerRef.current(action, fromSeat),
+    getHostCheckpoint: () => ({
+      onlineState,
+      localSecret: localSecretRef.current,
+      localSalt: localSaltRef.current,
+    }),
+    restoreHostCheckpoint: (saved) => {
+      const cp = saved as {
+        onlineState: WordCrackOnlineState;
+        localSecret: string;
+        localSalt: string;
+      };
+      localSecretRef.current = cp.localSecret || "";
+      localSaltRef.current = cp.localSalt || "";
+      setOnlineState(cp.onlineState);
+    },
   });
 
   useEffect(() => {
@@ -470,6 +497,15 @@ export function WordCrackGame({
       const { salt, hash } = await createCommitment(clean);
       localSecretRef.current = clean;
       localSaltRef.current = salt;
+      if (remote?.roomCode) {
+        saveGuestSecretCheckpoint({
+          roomCode: remote.roomCode,
+          gameId: "wordcrack",
+          round: onlineState.round,
+          secret: clean,
+          salt,
+        });
+      }
       setSecretInput("");
       sfx.click();
       if (isHost && onlineState.setterSeat === 1) {
@@ -880,6 +916,7 @@ export function WordCrackGame({
           type="button"
           onClick={() => {
             sfx.click();
+            clearGuestSecretCheckpoint();
             localSecretRef.current = "";
             localSaltRef.current = "";
             lastEvalKeyRef.current = "";

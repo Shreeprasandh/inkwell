@@ -43,7 +43,7 @@ type LiarsDiceIntent =
   | { type: "CALL_LIAR" }
   | { type: "NEXT_ROUND" };
 
-function buildLiarsSnapshotForSeat(
+export function buildLiarsSnapshotForSeat(
   targetSeat: SeatNumber | "spectator",
   src: {
     seatCount: 2 | 3 | 4;
@@ -202,6 +202,37 @@ export function LiarsDiceGame({
         landTick,
         roundStarted,
       }),
+    getHostCheckpoint: () => ({
+      seatCount,
+      cups,
+      turnSeat,
+      currentBid,
+      revealState,
+      winnerSeat,
+      landTick,
+      roundStarted,
+    }),
+    restoreHostCheckpoint: (saved) => {
+      const cp = saved as {
+        seatCount: 2 | 3 | 4;
+        cups: number[][];
+        turnSeat: number;
+        currentBid: { qty: number; face: number; by: number } | null;
+        revealState: { message: string; counts: number[]; starter: number } | null;
+        winnerSeat: number | null;
+        landTick: number;
+        roundStarted: boolean;
+      };
+      setSeatCount(cp.seatCount);
+      setCups(cp.cups);
+      setTurnSeat(cp.turnSeat);
+      setCurrentBid(cp.currentBid);
+      setRevealState(cp.revealState);
+      setWinnerSeat(cp.winnerSeat);
+      setRolling(false);
+      setLandTick(cp.landTick);
+      setRoundStarted(cp.roundStarted);
+    },
     applySnapshot: (snap) => {
       setSeatCount(snap.seatCount);
       setGuestSeatCounts(snap.seatCounts);
@@ -238,7 +269,11 @@ export function LiarsDiceGame({
         } else {
           sfx.lose();
         }
-        onMatchEnd?.({ kind: won ? "win" : "lose", score: snap.seatCounts[localSeatIdx] ?? 0 });
+        onMatchEnd?.({
+          kind: won ? "win" : "lose",
+          score: snap.seatCounts[localSeatIdx] ?? 0,
+          winnerSeat: (snap.winnerSeat + 1) as SeatNumber,
+        });
       }
     },
     onGuestIntent: (act, fromSeat) => guestHandlerRef.current(act, fromSeat),
@@ -414,7 +449,11 @@ export function LiarsDiceGame({
         } else {
           sfx.lose();
         }
-        onMatchEnd?.({ kind: localWon ? "win" : "lose", score: nextCounts[localSeatIdx] ?? 0 });
+        onMatchEnd?.({
+          kind: localWon ? "win" : "lose",
+          score: nextCounts[localSeatIdx] ?? 0,
+          winnerSeat: (winIdx + 1) as SeatNumber,
+        });
         return;
       }
 

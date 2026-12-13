@@ -19,6 +19,23 @@ export interface GameStatEntry {
 
 export type GameStatsMap = Partial<Record<GameId, GameStatEntry>>;
 
+export interface DailyAttempt {
+  dateKey: string;
+  gameId: GameId;
+  seed: string;
+  attempts: number;
+  bestScore: number | null;
+  won: boolean;
+  completedAt: number;
+}
+
+export interface DailyStats {
+  currentStreak: number;
+  bestStreak: number;
+  lastCompletedDate: string | null;
+  history: Record<string, DailyAttempt>;
+}
+
 export type FxColorMode = "prismatic" | "theme";
 export type ReducedMotionPref = "system" | "on" | "off";
 
@@ -40,6 +57,32 @@ export interface InkwellPrefs {
 
 const STATS_KEY = "inkwell.stats.v1";
 const PREFS_KEY = "inkwell.prefs.v1";
+const DAILY_KEY = "inkwell.daily.v1";
+const TAB_PID_KEY = "inkwell.tabPlayerId.v1";
+
+/**
+ * Returns a per-tab session ID stored in sessionStorage so two tabs in the
+ * same browser never collide or kick each other, while surviving page reloads.
+ */
+export function getTabPlayerId(): string {
+  const basePid = getPrefsSnapshot().playerId;
+  if (typeof window === "undefined") return basePid;
+  try {
+    const existing = window.sessionStorage.getItem(TAB_PID_KEY);
+    if (existing && existing.trim().length > 0) {
+      return existing.trim().slice(0, 32);
+    }
+    const suffix =
+      typeof window.crypto?.randomUUID === "function"
+        ? window.crypto.randomUUID().slice(0, 6).toUpperCase()
+        : Math.random().toString(36).slice(2, 8).toUpperCase();
+    const tabId = `${basePid}-${suffix}`.slice(0, 32);
+    window.sessionStorage.setItem(TAB_PID_KEY, tabId);
+    return tabId;
+  } catch {
+    return basePid;
+  }
+}
 
 interface InkwellDesktopBridge {
   isDesktopApp?: boolean;
@@ -163,10 +206,55 @@ const DEFAULT_STAT_ENTRY: GameStatEntry = {
   updatedAt: 0,
 };
 
+const EMPTY_DAILY: DailyStats = {
+  currentStreak: 0,
+  bestStreak: 0,
+  lastCompletedDate: null,
+  history: {},
+};
+
 let cachedStats: GameStatsMap = {};
 let cachedPrefs: InkwellPrefs = DEFAULT_PREFS;
+let cachedDaily: DailyStats = EMPTY_DAILY;
 let initializedFromStorage = false;
 const listeners = new Set<() => void>();
+
+function safeReadDaily(): DailyStats {
+  if (typeof window === "undefined") return EMPTY_DAILY;
+  try {
+    const raw = readPersistedRaw(DAILY_KEY);
+    if (!raw) return EMPTY_DAILY;
+    const parsed = JSON.parse(raw) as Partial<DailyStats>;
+    if (!parsed || typeof parsed !== "object") return EMPTY_DAILY;
+    const history: Record<string, DailyAttempt> = {};
+    if (parsed.history && typeof parsed.history === "object") {
+      for (const [k, v] of Object.entries(parsed.history)) {
+        if (!v || typeof v !== "object") continue;
+        const e = v as Partial<DailyAttempt>;
+        if (typeof e.dateKey !== "string" || typeof e.gameId !== "string" || typeof e.seed !== "string") {
+          continue;
+        }
+        history[k] = {
+          dateKey: e.dateKey,
+          gameId: e.gameId,
+          seed: e.seed,
+          attempts: typeof e.attempts === "number" ? e.attempts : 0,
+          bestScore: typeof e.bestScore === "number" ? e.bestScore : null,
+          won: Boolean(e.won),
+          completedAt: typeof e.completedAt === "number" ? e.completedAt : 0,
+        };
+      }
+    }
+    return {
+      currentStreak: typeof parsed.currentStreak === "number" ? parsed.currentStreak : 0,
+      bestStreak: typeof parsed.bestStreak === "number" ? parsed.bestStreak : 0,
+      lastCompletedDate: typeof parsed.lastCompletedDate === "string" ? parsed.lastCompletedDate : null,
+      history,
+    };
+  } catch {
+    return EMPTY_DAILY;
+  }
+}
 
 function notify() {
   listeners.forEach((fn) => fn());
@@ -266,6 +354,7 @@ function ensureInit() {
   if (initializedFromStorage || typeof window === "undefined") return;
   initializedFromStorage = true;
   cachedStats = safeReadStats();
+  cachedDaily = safeReadDaily();
   const { prefs, needsSave } = safeReadPrefs();
   cachedPrefs = prefs;
   syncDocumentMotionAttr(prefs.reducedMotion);
@@ -277,6 +366,12 @@ function ensureInit() {
 function persistStats(next: GameStatsMap) {
   cachedStats = next;
   writePersistedRaw(STATS_KEY, JSON.stringify(next));
+  notify();
+}
+
+function persistDaily(next: DailyStats) {
+  cachedDaily = next;
+  writePersistedRaw(DAILY_KEY, JSON.stringify(next));
   notify();
 }
 
@@ -293,6 +388,9 @@ function subscribe(listener: () => void): () => void {
   const onStorage = (e: StorageEvent) => {
     if (e.key === STATS_KEY) {
       cachedStats = safeReadStats();
+      notify();
+    } else if (e.key === DAILY_KEY) {
+      cachedDaily = safeReadDaily();
       notify();
     } else if (e.key === PREFS_KEY) {
       cachedPrefs = safeReadPrefs().prefs;
@@ -346,6 +444,19 @@ export function useGameStats(): GameStatsMap {
   return useSyncExternalStore(subscribe, getStatsSnapshot, getServerStatsSnapshot);
 }
 
+export function getDailyStatsSnapshot(): DailyStats {
+  ensureInit();
+  return cachedDaily;
+}
+
+function getServerDailyStatsSnapshot(): DailyStats {
+  return EMPTY_DAILY;
+}
+
+export function useDailyStats(): DailyStats {
+  return useSyncExternalStore(subscribe, getDailyStatsSnapshot, getServerDailyStatsSnapshot);
+}
+
 export function useInkwellPrefs(): InkwellPrefs {
   return useSyncExternalStore(subscribe, getPrefsSnapshot, getServerPrefsSnapshot);
 }
@@ -396,9 +507,86 @@ export function resetGameStats(id: GameId): void {
   persistStats(next);
 }
 
+function parseUtcDateMs(dateKey: string): number | null {
+  const m = dateKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+export function recordDailyAttempt(
+  dateKey: string,
+  id: GameId,
+  seed: string,
+  outcome: MatchOutcome,
+  score?: number | null,
+): DailyStats {
+  ensureInit();
+  const key = `${dateKey}:${id}`;
+  const prev = cachedDaily.history[key];
+  const validScore = typeof score === "number" && Number.isFinite(score) ? score : null;
+  const bestScore =
+    validScore !== null
+      ? prev?.bestScore !== null && prev?.bestScore !== undefined
+        ? Math.max(prev.bestScore, validScore)
+        : validScore
+      : prev?.bestScore ?? null;
+  const won = Boolean(prev?.won) || outcome === "win";
+  const completedNow = won || (validScore !== null && validScore > 0);
+
+  const history: Record<string, DailyAttempt> = {
+    ...cachedDaily.history,
+    [key]: {
+      dateKey,
+      gameId: id,
+      seed,
+      attempts: (prev?.attempts ?? 0) + 1,
+      bestScore,
+      won,
+      completedAt: Date.now(),
+    },
+  };
+
+  // Prune oldest daily entries beyond 90 records to keep storage compact
+  const keys = Object.keys(history);
+  if (keys.length > 90) {
+    keys
+      .sort((a, b) => history[a].completedAt - history[b].completedAt)
+      .slice(0, keys.length - 90)
+      .forEach((oldKey) => {
+        delete history[oldKey];
+      });
+  }
+
+  let currentStreak = cachedDaily.currentStreak;
+  let bestStreak = cachedDaily.bestStreak;
+  let lastCompletedDate = cachedDaily.lastCompletedDate;
+
+  if (completedNow && lastCompletedDate !== dateKey) {
+    const prevMs = lastCompletedDate ? parseUtcDateMs(lastCompletedDate) : null;
+    const curMs = parseUtcDateMs(dateKey);
+    if (prevMs !== null && curMs !== null && curMs - prevMs === 86_400_000) {
+      currentStreak += 1;
+    } else if (prevMs === null || curMs === null || curMs > prevMs) {
+      currentStreak = 1;
+    }
+    bestStreak = Math.max(bestStreak, currentStreak);
+    lastCompletedDate = dateKey;
+  }
+
+  const next: DailyStats = {
+    currentStreak,
+    bestStreak,
+    lastCompletedDate,
+    history,
+  };
+  persistDaily(next);
+  return next;
+}
+
 export function resetAllStats(): void {
   ensureInit();
   persistStats({});
+  persistDaily(EMPTY_DAILY);
 }
 
 export function toggleFavoriteGame(id: GameId): void {
@@ -488,6 +676,7 @@ export function buildStatsExportJson(): string {
       },
       prefs: cachedPrefs,
       stats: cachedStats,
+      daily: cachedDaily,
     },
     null,
     2,

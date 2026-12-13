@@ -245,7 +245,11 @@ export function SnakesLaddersGame({
         } else {
           sfx.lose();
         }
-        onMatchEnd?.({ kind: won ? "win" : "lose", score: snap.positions[localIdx] ?? 1 });
+        onMatchEnd?.({
+          kind: won ? "win" : "lose",
+          score: snap.positions[localIdx] ?? 1,
+          winnerSeat: (snap.winnerIdx + 1) as SeatNumber,
+        });
       }
     },
     onGuestIntent: (act, fromSeat) => guestHandlerRef.current(act, fromSeat),
@@ -406,7 +410,11 @@ export function SnakesLaddersGame({
                 );
               }
             }
-            onMatchEnd?.({ kind: localWon ? "win" : "lose", score: workingPos[localIdx] ?? 1 });
+            onMatchEnd?.({
+              kind: localWon ? "win" : "lose",
+              score: workingPos[localIdx] ?? 1,
+              winnerSeat: (activePlayer + 1) as SeatNumber,
+            });
             return;
           }
 

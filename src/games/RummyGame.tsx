@@ -44,7 +44,7 @@ type RummyIntent =
   | { type: "DISCARD"; cardId: number }
   | { type: "DECLARE_SHOW"; finalDiscardId: number };
 
-function buildRummySnapshotForSeat(
+export function buildRummySnapshotForSeat(
   targetSeat: SeatNumber | "spectator",
   src: {
     p1Hand: PlayingCard[];
@@ -278,6 +278,7 @@ export function RummyGame({
   const [guestRecentDiscards, setGuestRecentDiscards] = useState<PlayingCard[]>([]);
   const [guestTopDiscard, setGuestTopDiscard] = useState<PlayingCard | null>(init.discard[0] ?? null);
   const [guestWildRank, setGuestWildRank] = useState<Rank>(init.wildRank);
+  const [wildRank, setWildRank] = useState<Rank>(init.wildRank);
   const [turn, setTurn] = useState<1 | 2>(1);
   const [phase, setPhase] = useState<"draw" | "discard">("draw");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -309,7 +310,7 @@ export function RummyGame({
     (!remote || (remote.status === "connected" && localSeat <= 2 && turn === localSeat));
   const viewedSeat: 1 | 2 = remote ? (localSeat === 2 ? 2 : 1) : config.opponent === "friend" ? turn : 1;
   const activeHand = isGuestView ? p2Hand : viewedSeat === 1 ? p1Hand : p2Hand;
-  const activeWildRank = isGuestView ? guestWildRank : init.wildRank;
+  const activeWildRank = isGuestView ? guestWildRank : wildRank;
   const handEval = useMemo(() => isValidRummyHand(activeHand, activeWildRank), [activeHand, activeWildRank]);
 
   const { sendIntent, pushState } = useRemoteGameSync<RummyRedactedSnapshot, RummyIntent>({
@@ -320,7 +321,7 @@ export function RummyGame({
         p1Hand,
         p2Hand,
         deckCount: deck.length,
-        wildRank: init.wildRank,
+        wildRank,
         discard,
         turn,
         phase,
@@ -337,7 +338,7 @@ export function RummyGame({
         p1Hand,
         p2Hand,
         deckCount: deck.length,
-        wildRank: init.wildRank,
+        wildRank,
         discard,
         turn,
         phase,
@@ -349,6 +350,54 @@ export function RummyGame({
         actionLog,
         callout,
       }),
+    getHostCheckpoint: () => ({
+      deck,
+      discard,
+      p1Hand,
+      p2Hand,
+      wildRank,
+      turn,
+      phase,
+      winner,
+      discardSeq,
+      discardBy,
+      lastDrawnId,
+      oppAction,
+      actionLog,
+      callout,
+    }),
+    restoreHostCheckpoint: (saved) => {
+      const cp = saved as {
+        deck: PlayingCard[];
+        discard: PlayingCard[];
+        p1Hand: PlayingCard[];
+        p2Hand: PlayingCard[];
+        wildRank: Rank;
+        turn: 1 | 2;
+        phase: "draw" | "discard";
+        winner: 1 | 2 | null;
+        discardSeq: number;
+        discardBy: 1 | 2;
+        lastDrawnId: number | null;
+        oppAction: string;
+        actionLog: string[];
+        callout: { id: number; text: string; color: string } | null;
+      };
+      setDeck(cp.deck);
+      setDiscard(cp.discard);
+      setP1Hand(cp.p1Hand);
+      setP2Hand(cp.p2Hand);
+      setWildRank(cp.wildRank);
+      setTurn(cp.turn);
+      setPhase(cp.phase);
+      setWinner(cp.winner);
+      setDiscardSeq(cp.discardSeq);
+      setDiscardBy(cp.discardBy);
+      setLastDrawnId(cp.lastDrawnId);
+      setOppAction(cp.oppAction);
+      setActionLog(cp.actionLog);
+      setCallout(cp.callout);
+    },
     applySnapshot: (snap) => {
       setP2Hand((prev) => reconcileHandOrder(prev, snap.myHand));
       setGuestOppCount(snap.oppCount);

@@ -59,7 +59,7 @@ type BluffIntent =
   | { type: "CALL_BLUFF" }
   | { type: "PASS" };
 
-function buildBluffSnapshotForSeat(
+export function buildBluffSnapshotForSeat(
   targetSeat: SeatNumber | "spectator",
   src: {
     seatCount: 2 | 3 | 4;
@@ -238,6 +238,60 @@ export function BluffGame({
         actionLog,
         callout,
       }),
+    getHostCheckpoint: () => ({
+      seatCount,
+      hands,
+      pile,
+      lastPlay,
+      consecutivePasses,
+      activeRank,
+      turnSeat,
+      revealMsg,
+      revealedCards,
+      pileSeq,
+      lastPlayBy,
+      oppAction,
+      seatActions,
+      actionLog,
+      callout,
+      winnerSeat,
+    }),
+    restoreHostCheckpoint: (saved) => {
+      const cp = saved as {
+        seatCount: 2 | 3 | 4;
+        hands: PlayingCard[][];
+        pile: PlayingCard[];
+        lastPlay: { by: number; rank: BluffRank; cards: PlayingCard[]; claimedWin?: boolean } | null;
+        consecutivePasses: number;
+        activeRank: BluffRank;
+        turnSeat: number;
+        revealMsg: string | null;
+        revealedCards: PlayingCard[];
+        pileSeq: number;
+        lastPlayBy: number;
+        oppAction: string;
+        seatActions: Record<number, string>;
+        actionLog: string[];
+        callout: { id: number; text: string; color: string } | null;
+        winnerSeat: number | null;
+      };
+      setSeatCount(cp.seatCount);
+      setHands(cp.hands);
+      setPile(cp.pile);
+      setLastPlay(cp.lastPlay);
+      setConsecutivePasses(cp.consecutivePasses);
+      setActiveRank(cp.activeRank);
+      setTurnSeat(cp.turnSeat);
+      setRevealMsg(cp.revealMsg);
+      setRevealedCards(cp.revealedCards);
+      setPileSeq(cp.pileSeq);
+      setLastPlayBy(cp.lastPlayBy);
+      setOppAction(cp.oppAction);
+      setSeatActions(cp.seatActions);
+      setActionLog(cp.actionLog);
+      setCallout(cp.callout);
+      setWinnerSeat(cp.winnerSeat);
+    },
     applySnapshot: (snap) => {
       setSeatCount(snap.seatCount);
       setGuestSeatCounts(snap.seatCounts);
@@ -270,7 +324,7 @@ export function BluffGame({
         } else {
           sfx.lose();
         }
-        onMatchEnd?.({ kind: won ? "win" : "lose" });
+        onMatchEnd?.({ kind: won ? "win" : "lose", winnerSeat: (snap.winnerSeat + 1) as SeatNumber });
       }
     },
     onGuestIntent: (act, fromSeat) => guestHandlerRef.current(act, fromSeat),
@@ -365,7 +419,7 @@ export function BluffGame({
       } else {
         sfx.lose();
       }
-      onMatchEnd?.({ kind: localWon ? "win" : "lose" });
+      onMatchEnd?.({ kind: localWon ? "win" : "lose", winnerSeat: (w + 1) as SeatNumber });
     },
     [remote, localSeatIdx, config.opponent, onMatchEnd],
   );

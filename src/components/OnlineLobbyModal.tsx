@@ -4,8 +4,10 @@ import { useState } from "react";
 import { REMOTE_DUEL_GAMES } from "@/lib/ai/types";
 import type { PeerRoomController } from "@/lib/net/peerSession";
 import { useInkwellPrefs } from "@/lib/games/stats";
-import { copyTextWithFallback, triggerHaptic } from "@/lib/platform/device";
+import { copyTextWithFallback, triggerHaptic, useIsDesktopApp } from "@/lib/platform/device";
 import { sfx } from "@/lib/sound/sfx";
+
+const QUICK_TAUNTS = ["GG", "GLHF", "NICE!", "OOF", "(>_<)", "REMATCH?"] as const;
 
 interface OnlineLobbyBarProps {
   peerRoom: PeerRoomController;
@@ -13,8 +15,12 @@ interface OnlineLobbyBarProps {
 
 export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
   const prefs = useInkwellPrefs();
+  const isDesktop = useIsDesktopApp();
   const [joinInput, setJoinInput] = useState("");
+  const [chatInput, setChatInput] = useState("");
+  const [showChat, setShowChat] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [capacity, setCapacity] = useState<2 | 3 | 4>(4);
 
   const copyRoomCode = async () => {
@@ -28,6 +34,24 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
     }
   };
 
+  const copyInviteLink = async () => {
+    if (!peerRoom.roomCode || typeof window === "undefined") return;
+    sfx.click();
+    triggerHaptic(12);
+    const isElectronLocal =
+      !peerRoom.roomCode.startsWith("LOCAL-") &&
+      (window.location.origin.startsWith("file://") ||
+        (isDesktop && (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost")));
+    const base = isElectronLocal
+      ? process.env.NEXT_PUBLIC_APP_URL || "https://playinkwell.vercel.app"
+      : window.location.origin;
+    const url = `${base.replace(/\/$/, "")}/?room=${encodeURIComponent(peerRoom.roomCode)}`;
+    if (await copyTextWithFallback(url)) {
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 1800);
+    }
+  };
+
   const connectedCount = peerRoom.seats.filter((s) => s.connected).length;
   const slotsOpen = peerRoom.role === "host" && connectedCount < peerRoom.maxSeats;
 
@@ -37,9 +61,11 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[10px] font-bold tracking-[0.16em] px-2 py-0.5 border border-[#2e2e2e] text-[#ededed]">
-              {peerRoom.transportMode === "relay"
-                ? `GLOBAL RELAY · ${REMOTE_DUEL_GAMES.length} GAMES · 2–4P`
-                : `ONLINE P2P · ${REMOTE_DUEL_GAMES.length} GAMES · 2–4P`}
+              {peerRoom.transportMode === "loopback"
+                ? `LOCAL LOOPBACK · ${REMOTE_DUEL_GAMES.length} GAMES · 2–4P`
+                : peerRoom.transportMode === "relay"
+                  ? `GLOBAL RELAY · ${REMOTE_DUEL_GAMES.length} GAMES · 2–4P`
+                  : `ONLINE P2P · ${REMOTE_DUEL_GAMES.length} GAMES · 2–4P`}
             </span>
             <span className="text-[#d4d4d4]">
               You: <strong className="text-[#f5c451]">@{prefs.playerName}</strong>
@@ -53,9 +79,16 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
                 <button
                   type="button"
                   onClick={copyRoomCode}
-                  className="px-2 py-0.5 text-[10px] border border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer"
+                  className="px-2 py-0.5 text-[10px] border border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451] focus-visible:ring-1 focus-visible:ring-[#f5c451] cursor-pointer"
                 >
                   {copiedCode ? "[ ✓ COPIED ]" : "[ COPY CODE ]"}
+                </button>
+                <button
+                  type="button"
+                  onClick={copyInviteLink}
+                  className="px-2 py-0.5 text-[10px] border border-[#f5c451]/50 text-[#f5c451] hover:bg-[#f5c451]/10 focus-visible:ring-1 focus-visible:ring-[#f5c451] cursor-pointer"
+                >
+                  {copiedLink ? "[ ✓ LINK COPIED ]" : "[ COPY INVITE LINK ]"}
                 </button>
               </div>
             )}
@@ -154,6 +187,17 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
                   </button>
                 </form>
               </>
+            ) : peerRoom.role === "host" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  peerRoom.endRoom();
+                }}
+                className="px-2.5 py-1.5 sm:py-1 text-[11px] border border-[#7f1d1d] text-[#f87171] hover:bg-[#7f1d1d]/20 cursor-pointer"
+              >
+                [ END ROOM ]
+              </button>
             ) : (
               <button
                 type="button"
@@ -161,9 +205,9 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
                   sfx.click();
                   peerRoom.disconnect();
                 }}
-                className="px-2.5 py-1 text-[11px] border border-[#7f1d1d] text-[#f87171] hover:bg-[#7f1d1d]/20 cursor-pointer"
+                className="px-2.5 py-1.5 sm:py-1 text-[11px] border border-[#7f1d1d] text-[#f87171] hover:bg-[#7f1d1d]/20 cursor-pointer"
               >
-                [ DISCONNECT ]
+                [ LEAVE ROOM ]
               </button>
             )}
           </div>
@@ -176,10 +220,11 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
               const sNum = (i + 1) as 1 | 2 | 3 | 4;
               const entry = peerRoom.seats.find((s) => s.seat === sNum);
               const isMe = peerRoom.localSeat === sNum;
+              const canKick = peerRoom.role === "host" && sNum >= 2 && Boolean(entry);
               return (
                 <span
                   key={sNum}
-                  className={`px-2 py-0.5 border tabular-nums ${
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 border tabular-nums ${
                     entry?.connected
                       ? isMe
                         ? "border-[#f5c451]/70 bg-[#f5c451]/10 text-[#f5c451] font-bold"
@@ -189,10 +234,115 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
                         : "border-[#242424] text-[#707070]"
                   }`}
                 >
-                  P{sNum} {entry ? `@${entry.name}${entry.connected ? "" : " (OFFLINE)"}` : "OPEN"}
+                  <span>
+                    P{sNum} {entry ? `@${entry.name}${entry.connected ? "" : " (OFFLINE)"}` : "OPEN"}
+                  </span>
+                  {canKick && (
+                    <button
+                      type="button"
+                      title={`Kick ${entry!.name} from room`}
+                      aria-label={`Kick seat ${sNum}`}
+                      onClick={() => {
+                        sfx.click();
+                        peerRoom.kickSeat(sNum);
+                      }}
+                      className="text-[#f87171] hover:text-white border-l border-[#2e2e2e] pl-1.5 font-bold cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  )}
                 </span>
               );
             })}
+            <button
+              type="button"
+              onClick={() => {
+                sfx.click();
+                setShowChat((v) => !v);
+              }}
+              className={`ml-auto px-2 py-0.5 border text-[10px] cursor-pointer ${
+                showChat
+                  ? "border-[#f5c451] text-[#f5c451] bg-[#f5c451]/10"
+                  : "border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed]"
+              }`}
+            >
+              [ CHAT {peerRoom.chatMessages.length > 0 ? `(${peerRoom.chatMessages.length})` : ""} ]
+            </button>
+          </div>
+        )}
+
+        {(peerRoom.status === "hosting" || peerRoom.status === "connected") && peerRoom.partyScores.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#181818] text-[10px]">
+            <span className="text-[#f5c451] mr-1 tracking-wider font-bold">PARTY STANDINGS:</span>
+            {peerRoom.partyScores.map((entry, idx) => (
+              <span
+                key={entry.playerId}
+                className={`px-2 py-0.5 border tabular-nums ${
+                  idx === 0
+                    ? "border-[#f5c451]/60 bg-[#f5c451]/10 text-[#f5c451] font-bold"
+                    : "border-[#242424] text-[#d4d4d4]"
+                }`}
+              >
+                #{idx + 1} P{entry.seat} @{entry.name} · {entry.wins}W · {entry.points}P
+              </span>
+            ))}
+          </div>
+        )}
+
+        {(peerRoom.status === "hosting" || peerRoom.status === "connected") && showChat && (
+          <div className="pt-2 border-t border-[#181818] flex flex-col gap-1.5 text-[11px]">
+            {peerRoom.chatMessages.length > 0 && (
+              <div className="max-h-24 overflow-y-auto bg-[#070707] border border-[#1f1f1f] px-2.5 py-1.5 space-y-0.5">
+                {peerRoom.chatMessages.slice(-6).map((m) => (
+                  <div key={m.id} className="text-[11px] tabular-nums">
+                    <span className="text-[#f5c451] font-bold">
+                      P{m.fromSeat} @{m.fromName}:
+                    </span>{" "}
+                    <span className="text-[#e5e5e5]">{m.text}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-1">
+              {QUICK_TAUNTS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    peerRoom.sendChat(q, true);
+                  }}
+                  className="px-1.5 py-0.5 text-[10px] border border-[#242424] bg-[#070707] text-[#a3a3a3] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer"
+                >
+                  {q}
+                </button>
+              ))}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!chatInput.trim()) return;
+                  sfx.click();
+                  peerRoom.sendChat(chatInput, false);
+                  setChatInput("");
+                }}
+                className="flex items-center gap-1 ml-auto flex-1 min-w-[180px] max-w-xs"
+              >
+                <input
+                  type="text"
+                  maxLength={64}
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder="Quick ASCII note..."
+                  className="flex-1 min-w-0 px-2 py-0.5 bg-[#070707] border border-[#2e2e2e] text-base sm:text-[11px] text-[#ededed] focus:outline-none focus:border-[#f5c451]"
+                />
+                <button
+                  type="submit"
+                  className="px-2 py-0.5 text-[10px] border border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451] cursor-pointer"
+                >
+                  [ SEND ]
+                </button>
+              </form>
+            </div>
           </div>
         )}
       </div>

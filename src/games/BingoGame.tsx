@@ -95,6 +95,56 @@ function pickAiNumber(aiCard: number[], called: Set<number>, ruthless: boolean):
   return bestNum;
 }
 
+export function buildBingoSnapshotForSeat(
+  seat: SeatNumber | "spectator",
+  src: {
+    p1Card: number[];
+    p2Card: number[];
+    calledList: number[];
+    turn: 1 | 2;
+    winner: 1 | 2 | "DRAW" | null;
+  },
+): BingoSnapshot {
+  const cSet = new Set(src.calledList);
+  const p1Count = countCompletedLines(src.p1Card, cSet).count;
+  const p2Count = countCompletedLines(src.p2Card, cSet).count;
+  const revealAll = src.winner !== null;
+  if (seat === 2) {
+    return {
+      myCard: src.p2Card,
+      oppCard: revealAll ? src.p1Card : null,
+      isSpectatorView: false,
+      p1LinesCount: p1Count,
+      p2LinesCount: p2Count,
+      calledList: src.calledList,
+      turn: src.turn,
+      winner: src.winner,
+    };
+  }
+  if (seat === "spectator") {
+    return {
+      myCard: revealAll ? src.p1Card : ORDERED_BOARD,
+      oppCard: revealAll ? src.p2Card : null,
+      isSpectatorView: true,
+      p1LinesCount: p1Count,
+      p2LinesCount: p2Count,
+      calledList: src.calledList,
+      turn: src.turn,
+      winner: src.winner,
+    };
+  }
+  return {
+    myCard: src.p1Card,
+    oppCard: revealAll ? src.p2Card : null,
+    isSpectatorView: false,
+    p1LinesCount: p1Count,
+    p2LinesCount: p2Count,
+    calledList: src.calledList,
+    turn: src.turn,
+    winner: src.winner,
+  };
+}
+
 export function BingoGame({
   config,
   onStatusChange,
@@ -131,46 +181,14 @@ export function BingoGame({
       list: number[] = calledList,
       nextTurn: 1 | 2 = turn,
       nextWinner: 1 | 2 | "DRAW" | null = winner,
-    ): BingoSnapshot => {
-      const cSet = new Set(list);
-      const p1Count = countCompletedLines(c1, cSet).count;
-      const p2Count = countCompletedLines(c2, cSet).count;
-      const revealAll = nextWinner !== null;
-      if (seat === 2) {
-        return {
-          myCard: c2,
-          oppCard: revealAll ? c1 : null,
-          isSpectatorView: false,
-          p1LinesCount: p1Count,
-          p2LinesCount: p2Count,
-          calledList: list,
-          turn: nextTurn,
-          winner: nextWinner,
-        };
-      }
-      if (seat === "spectator") {
-        return {
-          myCard: revealAll ? c1 : ORDERED_BOARD,
-          oppCard: revealAll ? c2 : null,
-          isSpectatorView: true,
-          p1LinesCount: p1Count,
-          p2LinesCount: p2Count,
-          calledList: list,
-          turn: nextTurn,
-          winner: nextWinner,
-        };
-      }
-      return {
-        myCard: c1,
-        oppCard: revealAll ? c2 : null,
-        isSpectatorView: false,
-        p1LinesCount: p1Count,
-        p2LinesCount: p2Count,
+    ): BingoSnapshot =>
+      buildBingoSnapshotForSeat(seat, {
+        p1Card: c1,
+        p2Card: c2,
         calledList: list,
         turn: nextTurn,
         winner: nextWinner,
-      };
-    },
+      }),
     [p1Card, p2Card, calledList, turn, winner],
   );
 
@@ -231,6 +249,27 @@ export function BingoGame({
     getSnapshotForSeat: (seat) => buildSnapshotForSeat(seat),
     applySnapshot,
     onGuestIntent: (action, fromSeat) => guestHandlerRef.current(action, fromSeat),
+    getHostCheckpoint: () => ({
+      p1Card,
+      p2Card,
+      calledList,
+      turn,
+      winner,
+    }),
+    restoreHostCheckpoint: (saved) => {
+      const cp = saved as {
+        p1Card: number[];
+        p2Card: number[];
+        calledList: number[];
+        turn: 1 | 2;
+        winner: 1 | 2 | "DRAW" | null;
+      };
+      setP1Card(cp.p1Card);
+      setP2Card(cp.p2Card);
+      setCalledList(cp.calledList);
+      setTurn(cp.turn);
+      setWinner(cp.winner);
+    },
   });
 
   const isGuestView = isRemote && !isHost;

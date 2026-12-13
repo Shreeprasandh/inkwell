@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   getMaxRemoteSeats,
   isRemoteDuelSupported,
@@ -10,12 +10,14 @@ import {
   type OpponentType,
 } from "@/lib/ai/types";
 import { fetchOllamaStatus, type OllamaStatus } from "@/lib/ai/ollamaClient";
+import { getDailyGameId, getDailySeed, getUtcDateKey, isSoloChallengeGame } from "@/lib/games/daily";
 import { GAMES, getGameMeta } from "@/lib/games/registry";
 import type { PeerRoomController } from "@/lib/net/peerSession";
 import {
   setMusicPref,
   setSfxPref,
   toggleFavoriteGame,
+  useDailyStats,
   useGameStats,
   useInkwellPrefs,
 } from "@/lib/games/stats";
@@ -36,15 +38,20 @@ interface LauncherProps {
   peerRoom: PeerRoomController;
   onChangeConfig: (next: MatchConfig) => void;
   onLaunch: (id: GameId) => void;
+  onLaunchDaily?: (id?: GameId) => void;
 }
 
+const subscribeNoop = () => () => {};
 const CATEGORIES = ["ALL", "FAVORITES", "BOARD", "CARD", "PAPER", "STRATEGY", "ARCADE", "MIND"] as const;
 type CategoryFilter = (typeof CATEGORIES)[number];
 
-export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: LauncherProps) {
+export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchDaily }: LauncherProps) {
   const stats = useGameStats();
+  const dailyStats = useDailyStats();
   const prefs = useInkwellPrefs();
   const canUseOllama = useCanUseLocalOllama();
+  const dailyDateKey = useSyncExternalStore(subscribeNoop, () => getUtcDateKey(), () => "");
+  const [dailyModeActive, setDailyModeActive] = useState(false);
 
   const [ollama, setOllama] = useState<OllamaStatus>({ online: false, models: [] });
   const [refreshingOllama, setRefreshingOllama] = useState(false);
@@ -161,6 +168,21 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
   }, [stats]);
 
   const hoveredGame = useMemo(() => (activeId ? getGameMeta(activeId) : null), [activeId]);
+  const dailyGameId = dailyDateKey ? getDailyGameId(dailyDateKey) : "tetris";
+  const dailyMeta = useMemo(() => getGameMeta(dailyGameId), [dailyGameId]);
+  const dailySeed = dailyDateKey ? getDailySeed(dailyDateKey) : "DAILY-TODAY";
+  const featuredDailyAttempt = dailyDateKey ? dailyStats.history[`${dailyDateKey}:${dailyGameId}`] : undefined;
+
+  const triggerLaunch = useCallback(
+    (id: GameId) => {
+      if (dailyModeActive && isSoloChallengeGame(id) && onLaunchDaily) {
+        onLaunchDaily(id);
+        return;
+      }
+      onLaunch(id);
+    },
+    [dailyModeActive, onLaunch, onLaunchDaily],
+  );
 
   const setOpponent = (opponent: OpponentType) => {
     sfx.click();
@@ -192,7 +214,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                   INKWELL
                 </h1>
                 <span className="text-[10px] px-2 py-0.5 border border-[#2e2e2e] text-[#a3a3a3] tracking-widest">
-                  ASCII ARCADE v2.0
+                  ASCII ARCADE v1.2
                 </span>
                 <span className="inline-block text-[10px] px-2 py-0.5 border border-[#242424] text-[#858585] tracking-wider">
                   Still in Production
@@ -379,6 +401,62 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
       )}
 
       <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-5 sm:py-6">
+        {/* Featured UTC Daily Seed Strip */}
+        {onLaunchDaily && (
+          <div className="mb-4 border border-[#2e2e2e] bg-[#0a0a0a]/95 px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
+              <span className="text-[10px] font-bold tracking-widest px-1.5 py-0.5 border border-[#f5c451]/60 bg-[#f5c451]/10 text-[#f5c451] shrink-0">
+                ★ DAILY CHALLENGE
+              </span>
+              <span className="text-[#858585] text-[11px] tabular-nums">{dailyDateKey || "UTC"}</span>
+              <span className="font-bold" style={{ color: dailyMeta.palette.primary }}>
+                {dailyMeta.glyph} {dailyMeta.title}
+              </span>
+              <span className="text-[10px] text-[#858585] border border-[#1f1f1f] px-1.5 py-0.5 tabular-nums">
+                SEED: {dailySeed}
+              </span>
+              {dailyStats.currentStreak > 0 && (
+                <span className="text-[10px] px-1.5 py-0.5 border border-[#14532d] bg-[#052e16]/40 text-[#4ade80] tabular-nums">
+                  {dailyStats.currentStreak}D STREAK
+                </span>
+              )}
+              {featuredDailyAttempt?.bestScore !== null && featuredDailyAttempt?.bestScore !== undefined && (
+                <span className="text-[10px] px-1.5 py-0.5 border border-[#242424] text-[#ededed] tabular-nums">
+                  TODAY BEST: {featuredDailyAttempt.bestScore}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setDailyModeActive((v) => !v);
+                }}
+                aria-pressed={dailyModeActive}
+                title="Apply today's Daily Seed to all 9 solo challenge games"
+                className={`px-2.5 py-1 text-[11px] border transition-colors cursor-pointer focus-visible:outline-1 focus-visible:outline-[#f5c451] ${
+                  dailyModeActive
+                    ? "border-[#4ade80] bg-[#052e16]/40 text-[#4ade80] font-bold"
+                    : "border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#404040]"
+                }`}
+              >
+                {dailyModeActive ? "[ ◈ 9-SOLO DAILY: ON ]" : "[ ◈ 9-SOLO DAILY: OFF ]"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  onLaunchDaily(dailyGameId);
+                }}
+                className="px-3 py-1 text-[11px] font-bold border border-[#f5c451] bg-[#f5c451]/10 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] transition-colors cursor-pointer focus-visible:outline-1 focus-visible:outline-[#f5c451]"
+              >
+                [ ▶ PLAY TODAY&apos;S DAILY ]
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Recent strip */}
         {prefs.recent.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 mb-4 pb-3 border-b border-[#1a1a1a]">
@@ -391,7 +469,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                   type="button"
                   onClick={() => {
                     sfx.click();
-                    onLaunch(id);
+                    triggerLaunch(id);
                   }}
                   className="px-2 py-1 text-[11px] border border-[#242424] bg-[#0d0d0d] hover:border-[#ededed] cursor-pointer transition-colors"
                   style={{ color: g.palette.primary }}
@@ -501,7 +579,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                       sfx.click();
                       toggleFavoriteGame(game.id);
                     }}
-                    className="absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 text-xs border bg-[#070707]/90 cursor-pointer transition-colors"
+                    className="absolute top-1 right-1 z-10 min-w-[36px] min-h-[36px] flex items-center justify-center text-xs border bg-[#070707]/90 cursor-pointer transition-colors focus-visible:outline-1 focus-visible:outline-[#f5c451] focus-visible:outline-offset-2"
                     style={{
                       borderColor: isFav ? "#facc15" : "#2e2e2e",
                       color: isFav ? "#facc15" : "#858585",
@@ -517,9 +595,9 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch }: Launche
                     onBlur={() => setActiveId(null)}
                     onClick={() => {
                       sfx.click();
-                      onLaunch(game.id);
+                      triggerLaunch(game.id);
                     }}
-                    className={`text-left focus-visible:outline-none flex-1 flex flex-col w-full ${
+                    className={`text-left focus-visible:outline-1 focus-visible:outline-[#f5c451] focus-visible:outline-offset-2 flex-1 flex flex-col w-full ${
                       config.opponent === "remote" && !isRemoteDuelSupported(game.id)
                         ? "opacity-45 cursor-not-allowed"
                         : config.opponent === "remote" && (peerRoom.status !== "connected" || peerRoom.role === "guest")

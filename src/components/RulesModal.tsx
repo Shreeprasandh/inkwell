@@ -57,7 +57,7 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
         </div>
 
         <div className="flex flex-col sm:flex-row flex-1 overflow-hidden">
-          <aside className="sm:w-52 shrink-0 border-b sm:border-b-0 sm:border-r border-[#242424] overflow-x-auto sm:overflow-y-auto p-2 flex sm:flex-col gap-1">
+          <aside className="sm:w-52 shrink-0 border-b sm:border-b-0 sm:border-r border-[#242424] overflow-x-auto snap-x sm:overflow-y-auto p-2 flex sm:flex-col gap-1">
             {GAMES.map((g) => {
               const active = g.id === selectedId;
               return (
@@ -69,7 +69,7 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
                     sfx.click();
                     setSelectedId(g.id);
                   }}
-                  className={`text-left px-2.5 py-1.5 text-xs border whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`snap-start text-left px-2.5 py-1.5 text-xs border whitespace-nowrap transition-colors cursor-pointer ${
                     active
                       ? "bg-white/5 font-bold"
                       : "border-transparent text-[#858585] hover:text-[#ededed]"
@@ -103,7 +103,9 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
               <ul className="space-y-2 text-[#d4d4d4]">
                 {book.rules.map((r, i) => (
                   <li key={i} className="flex gap-2">
-                    <span style={{ color: meta.palette.primary }}>0{i + 1}.</span>
+                    <span className="tabular-nums shrink-0" style={{ color: meta.palette.primary }}>
+                      {String(i + 1).padStart(2, "0")}.
+                    </span>
                     <span>{r}</span>
                   </li>
                 ))}

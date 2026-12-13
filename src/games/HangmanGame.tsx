@@ -6,6 +6,11 @@ import { askOllama } from "@/lib/ai/ollamaClient";
 import { pickNextHangmanWord } from "@/lib/games/words";
 import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { createCommitment, verifyCommitment } from "@/lib/net/commitReveal";
+import {
+  clearGuestSecretCheckpoint,
+  readGuestSecretCheckpoint,
+  saveGuestSecretCheckpoint,
+} from "@/lib/net/roomPersistence";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { sfx } from "@/lib/sound/sfx";
@@ -167,6 +172,13 @@ export function HangmanGame({
         snap.phase === "guessing" &&
         snap.pendingGuess
       ) {
+        if (!localSecretRef.current && remote?.roomCode) {
+          const restored = readGuestSecretCheckpoint(remote.roomCode, "hangman", snap.round);
+          if (restored) {
+            localSecretRef.current = restored.secret;
+            localSaltRef.current = restored.salt;
+          }
+        }
         const key = `${snap.round}:${snap.guessed.length}:${snap.pendingGuess}`;
         if (lastEvalKeyRef.current !== key && localSecretRef.current.length === snap.wordLength) {
           lastEvalKeyRef.current = key;
@@ -193,7 +205,7 @@ export function HangmanGame({
         }
       }
     },
-    [remote?.localSeat, onMatchEnd, onScoreChange],
+    [remote, onMatchEnd, onScoreChange],
   );
 
   const { isRemote, isHost, isSpectator, localSeat, pushState, sendIntent } = useRemoteGameSync<
@@ -205,6 +217,24 @@ export function HangmanGame({
     getSnapshot,
     applySnapshot,
     onGuestIntent: (action, fromSeat) => guestHandlerRef.current(action, fromSeat),
+    getHostCheckpoint: () => ({
+      onlineState,
+      localSecret: localSecretRef.current,
+      localSalt: localSaltRef.current,
+      localCommitHash: localCommitHashRef.current,
+    }),
+    restoreHostCheckpoint: (saved) => {
+      const cp = saved as {
+        onlineState: HangmanOnlineState;
+        localSecret: string;
+        localSalt: string;
+        localCommitHash: string;
+      };
+      localSecretRef.current = cp.localSecret || "";
+      localSaltRef.current = cp.localSalt || "";
+      localCommitHashRef.current = cp.localCommitHash || "";
+      setOnlineState(cp.onlineState);
+    },
   });
 
   useEffect(() => {
@@ -485,6 +515,15 @@ export function HangmanGame({
       localSecretRef.current = clean;
       localSaltRef.current = salt;
       localCommitHashRef.current = hash;
+      if (remote?.roomCode) {
+        saveGuestSecretCheckpoint({
+          roomCode: remote.roomCode,
+          gameId: "hangman",
+          round: onlineState.round,
+          secret: clean,
+          salt,
+        });
+      }
       const hintText = customHint.trim().slice(0, 80) || `Word by ${onlineSetterName}`;
       setCustomWord("");
       setCustomHint("");
@@ -869,6 +908,7 @@ export function HangmanGame({
           type="button"
           onClick={() => {
             sfx.click();
+            clearGuestSecretCheckpoint();
             localSecretRef.current = "";
             localSaltRef.current = "";
             localCommitHashRef.current = "";

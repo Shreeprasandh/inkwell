@@ -230,7 +230,7 @@ export function MinesweeperGame({
       return;
     }
 
-    if (!rngRef.current) rngRef.current = getMatchRng("minesweeper");
+    if (!rngRef.current) rngRef.current = getMatchRng(`minesweeper-${preset}-p${player}`);
     let next = generated ? cloneGrid(grid) : populateMines(size, mines, r, c, rngRef.current);
     if (!generated) setGenerated(true);
 
@@ -287,6 +287,7 @@ export function MinesweeperGame({
 
   const resetBoard = (newPreset: Preset, nextPlayer: 1 | 2 = 1) => {
     const dims = getPresetDims(newPreset);
+    rngRef.current = null;
     setPreset(newPreset);
     setGrid(emptyGrid(dims.size));
     setGenerated(false);

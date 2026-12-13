@@ -1,10 +1,19 @@
-const CACHE_NAME = "inkwell-shell-v1";
+const CACHE_NAME = "inkwell-shell-v2";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
-      cache.addAll(["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"]).catch(() => {}),
+      cache
+        .addAll([
+          "/",
+          "/manifest.webmanifest",
+          "/icons/apple-touch-icon.png",
+          "/icons/icon-192.png",
+          "/icons/icon-512.png",
+          "/icons/icon-maskable-512.png",
+        ])
+        .catch(() => {}),
     ),
   );
 });

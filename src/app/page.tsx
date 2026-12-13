@@ -9,10 +9,25 @@ import {
   type MatchConfig,
   type MatchEndOutcome,
   type RemotePacket,
+  type SeatNumber,
 } from "@/lib/ai/types";
+import {
+  getDailyGameId,
+  getDailySeed,
+  getUtcDateKey,
+  isSoloChallengeGame,
+  parseScoreDuelParams,
+  type ActiveRunMode,
+} from "@/lib/games/daily";
 import { getGameMeta } from "@/lib/games/registry";
+import { generateMatchSeed, setActiveMatchSeed } from "@/lib/games/rng";
 import { recordRecentGame } from "@/lib/games/stats";
 import { usePeerRoom } from "@/lib/net/peerSession";
+import {
+  clearHostMatchCheckpoint,
+  patchPersistedRoomSession,
+  readPersistedRoomSession,
+} from "@/lib/net/roomPersistence";
 import { useWakeLock } from "@/lib/platform/device";
 import { Launcher } from "@/components/Launcher";
 import { GameShell } from "@/components/GameShell";
@@ -64,6 +79,7 @@ export default function Home() {
   const [activeGame, setActiveGame] = useState<GameId | null>(null);
   const [matchKey, setMatchKey] = useState(0);
   const [roundIndex, setRoundIndex] = useState(0);
+  const [activeRunMode, setActiveRunMode] = useState<ActiveRunMode | null>(null);
   const [statusLine, setStatusLine] = useState("READY");
   const [commentary, setCommentary] = useState("");
   const [explicitOutcome, setExplicitOutcome] = useState<{ kind: MatchEndOutcome; score?: number } | null>(null);
@@ -97,12 +113,23 @@ export default function Home() {
     }
 
     const senderSeat = "fromSeat" in pkt ? pkt.fromSeat : undefined;
-    const fromHost = !senderSeat || senderSeat === 1;
-    if (!fromHost) return;
+    if (senderSeat !== 1) return;
 
     if (pkt.kind === "LAUNCH" && isRemoteDuelSupported(pkt.gameId)) {
       recordRecentGame(pkt.gameId);
+      patchPersistedRoomSession({
+        activeGame: pkt.gameId,
+        roundIndex: pkt.roundIndex ?? 0,
+      });
+      const alreadyInSameRound =
+        Boolean(pkt.midMatch) &&
+        activeGameRef.current === pkt.gameId &&
+        roundIndexRef.current === (pkt.roundIndex ?? 0);
       setConfig((prev) => ({ ...prev, opponent: "remote" }));
+      if (alreadyInSameRound) {
+        setStatusLine("RECONNECTED TO LIVE MATCH");
+        return;
+      }
       setActiveGame(pkt.gameId);
       setMatchKey((k) => k + 1);
       setRoundIndex(pkt.roundIndex ?? 0);
@@ -111,13 +138,16 @@ export default function Home() {
       setExplicitOutcome(null);
       setExplicitScore(null);
     } else if (pkt.kind === "RESET" && activeGameRef.current) {
+      const nextRound = pkt.roundIndex ?? roundIndexRef.current + 1;
+      patchPersistedRoomSession({ roundIndex: nextRound });
       setMatchKey((k) => k + 1);
-      setRoundIndex(pkt.roundIndex ?? roundIndexRef.current + 1);
+      setRoundIndex(nextRound);
       setStatusLine("REMATCH STARTED");
       setCommentary("");
       setExplicitOutcome(null);
       setExplicitScore(null);
     } else if (pkt.kind === "LOBBY_RETURN" && activeGameRef.current) {
+      patchPersistedRoomSession({ activeGame: null, roundIndex: 0 });
       setActiveGame(null);
       setStatusLine("READY");
       setCommentary("");
@@ -127,30 +157,211 @@ export default function Home() {
   }, []);
 
   const peerRoom = usePeerRoom(handleGlobalRemotePacket);
+  const { hostRoom: peerHostRoom, joinRoom: peerJoinRoom, role: peerRole, recordPartyResult } = peerRoom;
+  const partyOutcomeSeqRef = useRef(0);
   useWakeLock(Boolean(activeGame) || peerRoom.status === "connected");
+
+  const handleGameMatchEnd = useCallback(
+    (res: { kind: MatchEndOutcome; score?: number; winnerSeat?: SeatNumber | "DRAW" }) => {
+      setExplicitOutcome({ kind: res.kind, score: res.score });
+      const curGame = activeGameRef.current;
+      if (config.opponent === "remote" && peerRole === "host" && curGame) {
+        partyOutcomeSeqRef.current += 1;
+        const winSeat: SeatNumber | "DRAW" =
+          res.winnerSeat ??
+          (res.kind === "draw" ? "DRAW" : res.kind === "win" ? 1 : 2);
+        recordPartyResult(
+          `${curGame}:${matchKey}:${roundIndex}:${partyOutcomeSeqRef.current}`,
+          winSeat,
+          curGame,
+        );
+      }
+    },
+    [config.opponent, matchKey, peerRole, recordPartyResult, roundIndex],
+  );
 
   useEffect(() => {
     roleRef.current = peerRoom.role;
     sendToSeatRef.current = peerRoom.session?.sendPacketToSeat ?? (() => {});
   }, [peerRoom.role, peerRoom.session]);
 
+  // Boot-time recovery: ?room=CODE invite URL OR per-tab sessionStorage reload persistence
+  const bootedRef = useRef(false);
+  useEffect(() => {
+    if (bootedRef.current || typeof window === "undefined") return;
+    bootedRef.current = true;
+
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = (params.get("room") || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 14);
+    const saved = readPersistedRoomSession();
+
+    const t = setTimeout(() => {
+      if (roomParam.length >= 4) {
+        params.delete("room");
+        const nextQuery = params.toString();
+        window.history.replaceState({}, "", `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ""}`);
+        setConfig((prev) => ({ ...prev, opponent: "remote" }));
+        if (saved && saved.roomCode === roomParam && saved.role === "host" && saved.hostToken) {
+          if (saved.activeGame && isRemoteDuelSupported(saved.activeGame)) {
+            activeGameRef.current = saved.activeGame;
+            roundIndexRef.current = saved.roundIndex;
+            setActiveGame(saved.activeGame);
+            setRoundIndex(saved.roundIndex);
+            setMatchKey((k) => k + 1);
+          }
+          void peerHostRoom({
+            fixedCode: saved.roomCode,
+            maxSeats: saved.maxSeats,
+            hostToken: saved.hostToken,
+            localLoopback: saved.transportMode === "loopback",
+          });
+        } else {
+          const duel = parseScoreDuelParams(params);
+          if (duel) {
+            for (const key of ["game", "seed", "target", "by", "diff", "daily"]) {
+              params.delete(key);
+            }
+            const nextQuery = params.toString();
+            window.history.replaceState({}, "", `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ""}`);
+            setConfig((prev) => ({
+              ...prev,
+              opponent: prev.opponent === "remote" || prev.opponent === "friend" ? "luna" : prev.opponent,
+              difficulty: duel.difficulty ?? prev.difficulty,
+            }));
+            setActiveMatchSeed(duel.seed);
+            setActiveRunMode({ kind: "duel", duel, seed: duel.seed });
+            recordRecentGame(duel.gameId);
+            setActiveGame(duel.gameId);
+            setMatchKey((k) => k + 1);
+            setRoundIndex(0);
+            setStatusLine(`DUEL VS @${duel.challengerName} · TARGET ${duel.targetScore} PTS`);
+            setCommentary("");
+            setExplicitOutcome(null);
+            setExplicitScore(null);
+            return;
+          }
+          void peerJoinRoom(roomParam);
+        }
+        return;
+      }
+
+      const duel = parseScoreDuelParams(params);
+      if (duel) {
+        for (const key of ["game", "seed", "target", "by", "diff", "daily"]) {
+          params.delete(key);
+        }
+        const nextQuery = params.toString();
+        window.history.replaceState({}, "", `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ""}`);
+        setConfig((prev) => ({
+          ...prev,
+          opponent: prev.opponent === "remote" || prev.opponent === "friend" ? "luna" : prev.opponent,
+          difficulty: duel.difficulty ?? prev.difficulty,
+        }));
+        setActiveMatchSeed(duel.seed);
+        setActiveRunMode({ kind: "duel", duel, seed: duel.seed });
+        recordRecentGame(duel.gameId);
+        setActiveGame(duel.gameId);
+        setMatchKey((k) => k + 1);
+        setRoundIndex(0);
+        setStatusLine(`DUEL VS @${duel.challengerName} · TARGET ${duel.targetScore} PTS`);
+        setCommentary("");
+        setExplicitOutcome(null);
+        setExplicitScore(null);
+        return;
+      }
+
+      if (saved) {
+        setConfig((prev) => ({ ...prev, opponent: "remote" }));
+        if (saved.role === "host" && saved.hostToken) {
+          if (saved.activeGame && isRemoteDuelSupported(saved.activeGame)) {
+            activeGameRef.current = saved.activeGame;
+            roundIndexRef.current = saved.roundIndex;
+            setActiveGame(saved.activeGame);
+            setRoundIndex(saved.roundIndex);
+            setMatchKey((k) => k + 1);
+            setStatusLine("RESTORING HOST SESSION...");
+          }
+          void peerHostRoom({
+            fixedCode: saved.roomCode,
+            maxSeats: saved.maxSeats,
+            hostToken: saved.hostToken,
+            localLoopback: saved.transportMode === "loopback",
+          });
+        } else {
+          void peerJoinRoom(saved.roomCode);
+        }
+      }
+    }, 0);
+
+    return () => clearTimeout(t);
+  }, [peerHostRoom, peerJoinRoom]);
+
+  // If remote room ends or guest is kicked mid-match, return cleanly to Launcher so error/status surfaces
+  useEffect(() => {
+    if (!activeGame || config.opponent !== "remote") return;
+    if (peerRoom.status === "error" || peerRoom.status === "disconnected" || peerRoom.status === "idle") {
+      const t = setTimeout(() => {
+        setActiveMatchSeed(null);
+        setActiveRunMode(null);
+        setActiveGame(null);
+        setStatusLine("READY");
+        setCommentary("");
+        setExplicitOutcome(null);
+        setExplicitScore(null);
+      }, 0);
+      return () => clearTimeout(t);
+    }
+  }, [activeGame, config.opponent, peerRoom.status]);
+
+  const launchDaily = useCallback((id?: GameId) => {
+    const dateKey = getUtcDateKey();
+    const targetGame = id && isSoloChallengeGame(id) ? id : getDailyGameId(dateKey);
+    const seed = getDailySeed(dateKey);
+    clearHostMatchCheckpoint();
+    setConfig((prev) => ({
+      ...prev,
+      opponent: prev.opponent === "remote" || prev.opponent === "friend" ? "luna" : prev.opponent,
+    }));
+    setActiveMatchSeed(seed);
+    setActiveRunMode({ kind: "daily", dateKey, seed });
+    recordRecentGame(targetGame);
+    setActiveGame(targetGame);
+    setMatchKey((k) => k + 1);
+    setRoundIndex(0);
+    setStatusLine(`DAILY CHALLENGE · ${dateKey}`);
+    setCommentary("");
+    setExplicitOutcome(null);
+    setExplicitScore(null);
+  }, []);
+
   const launchGame = useCallback(
     (id: GameId) => {
       if (config.opponent === "remote" && !isRemoteDuelSupported(id)) {
         return;
       }
+      clearHostMatchCheckpoint();
       if (
         config.opponent === "remote" &&
         peerRoom.session &&
         peerRoom.session.status === "connected" &&
         peerRoom.session.role === "host"
       ) {
+        setActiveMatchSeed(null);
+        setActiveRunMode(null);
+        patchPersistedRoomSession({ activeGame: id, roundIndex: 0 });
         peerRoom.session.sendPacket({
           kind: "LAUNCH",
           gameId: id,
           roundIndex: 0,
           fromSeat: 1,
         });
+      } else if (config.opponent !== "remote" && isSoloChallengeGame(id)) {
+        const seed = generateMatchSeed();
+        setActiveMatchSeed(seed);
+        setActiveRunMode({ kind: "standard", seed });
+      } else {
+        setActiveMatchSeed(null);
+        setActiveRunMode(null);
       }
       recordRecentGame(id);
       setActiveGame(id);
@@ -171,6 +382,7 @@ export default function Home() {
         peerRoom={peerRoom}
         onChangeConfig={setConfig}
         onLaunch={launchGame}
+        onLaunchDaily={launchDaily}
       />
     );
   }
@@ -192,10 +404,36 @@ export default function Home() {
       matchKey={matchKey}
       explicitOutcome={explicitOutcome}
       explicitScore={explicitScore}
+      runMode={remoteForGame ? null : activeRunMode}
+      onRetrySeed={
+        !remoteForGame && activeRunMode
+          ? () => {
+              setActiveMatchSeed(activeRunMode.seed);
+              setMatchKey((k) => k + 1);
+              setRoundIndex((r) => r + 1);
+              setStatusLine(
+                activeRunMode.kind === "duel"
+                  ? `DUEL VS @${activeRunMode.duel.challengerName} · TARGET ${activeRunMode.duel.targetScore} PTS`
+                  : activeRunMode.kind === "daily"
+                    ? `DAILY CHALLENGE · ${activeRunMode.dateKey}`
+                    : "READY",
+              );
+              setCommentary("");
+              setExplicitOutcome(null);
+              setExplicitScore(null);
+            }
+          : undefined
+      }
       onBack={() => {
-        if (remoteForGame && remoteForGame.status === "connected") {
+        clearHostMatchCheckpoint();
+        setActiveMatchSeed(null);
+        setActiveRunMode(null);
+        if (remoteForGame) {
           if (remoteForGame.role === "host") {
-            remoteForGame.sendPacket({ kind: "LOBBY_RETURN", fromSeat: 1 });
+            patchPersistedRoomSession({ activeGame: null, roundIndex: 0 });
+            if (remoteForGame.status === "connected") {
+              remoteForGame.sendPacket({ kind: "LOBBY_RETURN", fromSeat: 1 });
+            }
           } else {
             peerRoom.disconnect();
           }
@@ -208,13 +446,30 @@ export default function Home() {
       }}
       onReset={() => {
         if (remoteForGame && remoteForGame.role !== "host") return;
+        clearHostMatchCheckpoint();
         const nextRound = roundIndex + 1;
         if (remoteForGame && remoteForGame.status === "connected") {
+          setActiveMatchSeed(null);
+          setActiveRunMode(null);
+          patchPersistedRoomSession({ roundIndex: nextRound });
           remoteForGame.sendPacket({ kind: "RESET", roundIndex: nextRound, fromSeat: 1 });
+        } else if (activeRunMode?.kind === "daily") {
+          setActiveMatchSeed(activeRunMode.seed);
+        } else if (isSoloChallengeGame(activeGame)) {
+          const nextSeed = generateMatchSeed();
+          setActiveMatchSeed(nextSeed);
+          setActiveRunMode({ kind: "standard", seed: nextSeed });
+        } else {
+          setActiveMatchSeed(null);
+          setActiveRunMode(null);
         }
         setMatchKey((k) => k + 1);
         setRoundIndex(nextRound);
-        setStatusLine("READY");
+        setStatusLine(
+          !remoteForGame && activeRunMode?.kind === "daily"
+            ? `DAILY CHALLENGE · ${activeRunMode.dateKey}`
+            : "READY",
+        );
         setCommentary("");
         setExplicitOutcome(null);
         setExplicitScore(null);
@@ -227,7 +482,7 @@ export default function Home() {
         roundIndex={roundIndex}
         onStatusChange={setStatusLine}
         onCommentary={setCommentary}
-        onMatchEnd={setExplicitOutcome}
+        onMatchEnd={handleGameMatchEnd}
         onScoreChange={setExplicitScore}
       />
     </GameShell>

@@ -2,14 +2,24 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DataConnection, Peer } from "peerjs";
-import type {
-  RemotePacket,
-  RemoteSeat,
-  RemoteSession,
-  RemoteStatus,
-  SeatNumber,
+import {
+  getMaxRemoteSeats,
+  type ChatMessage,
+  type GameId,
+  type PartyScoreEntry,
+  type RemotePacket,
+  type RemoteSeat,
+  type RemoteSession,
+  type RemoteStatus,
+  type SeatNumber,
 } from "@/lib/ai/types";
-import { getPrefsSnapshot } from "@/lib/games/stats";
+import { getPrefsSnapshot, getTabPlayerId } from "@/lib/games/stats";
+import {
+  clearPersistedRoomSession,
+  patchPersistedRoomSession,
+  readPersistedRoomSession,
+  writePersistedRoomSession,
+} from "@/lib/net/roomPersistence";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -23,6 +33,13 @@ function generateRoomCode(prefix = ""): string {
 
 function sanitizeRoomCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 14);
+}
+
+function generateHostToken(): string {
+  if (typeof window !== "undefined" && typeof window.crypto?.randomUUID === "function") {
+    return window.crypto.randomUUID().replace(/-/g, "");
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
 }
 
 const PEER_PREFIX = "inkwell-arcade-v2-";
@@ -68,9 +85,16 @@ export interface PeerRoomController {
     localLoopback?: boolean;
     fixedCode?: string;
     maxSeats?: 2 | 3 | 4;
+    hostToken?: string;
   }) => Promise<void>;
   joinRoom: (rawCode: string) => Promise<void>;
   disconnect: () => void;
+  kickSeat: (seat: SeatNumber) => void;
+  endRoom: () => void;
+  partyScores: PartyScoreEntry[];
+  chatMessages: ChatMessage[];
+  sendChat: (text: string, preset?: boolean) => void;
+  recordPartyResult: (matchKeyId: string, winnerSeat: SeatNumber | "DRAW", gameId: GameId) => void;
 }
 
 function derivePeerSummary(seats: RemoteSeat[], localSeat: SeatNumber, role: "host" | "guest" | null) {
@@ -104,6 +128,8 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
   const [peerId, setPeerId] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [transportMode, setTransportMode] = useState<"relay" | "webrtc" | "loopback" | null>(null);
+  const [partyScores, setPartyScores] = useState<PartyScoreEntry[]>([]);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
 
   const peerRef = useRef<Peer | null>(null);
   const connRef = useRef<DataConnection | null>(null);
@@ -121,7 +147,13 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
   const maxSeatsRef = useRef<2 | 3 | 4>(4);
   const seatsRef = useRef<RemoteSeat[]>([]);
   const seatByPidRef = useRef<Map<string, SeatNumber>>(new Map());
+  const bannedPidsRef = useRef<Set<string>>(new Set());
+  const hostTokenRef = useRef<string>("");
   const roomCodeRef = useRef("");
+  const chatRateRef = useRef<Map<SeatNumber, number>>(new Map());
+  const localChatAtRef = useRef<number>(0);
+  const partyScoresRef = useRef<PartyScoreEntry[]>([]);
+  const recordedPartyKeysRef = useRef<Set<string>>(new Set());
   const manualCloseRef = useRef(false);
   const lastSeenRef = useRef<number>(0);
   const lastSeenBySeatRef = useRef<Map<SeatNumber, number>>(new Map());
@@ -211,6 +243,71 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     seatByPidRef.current.clear();
     lastSeenBySeatRef.current.clear();
   }, [clearTimers]);
+
+  const appendChatMessage = useCallback(
+    (msg: Omit<ChatMessage, "id">) => {
+      const id = `${msg.ts}-${msg.fromSeat}-${msg.text.slice(0, 12)}`;
+      setChatMessages((prev) => {
+        if (prev.some((m) => m.id === id)) return prev;
+        const next = [...prev, { ...msg, id }];
+        return next.length > 24 ? next.slice(next.length - 24) : next;
+      });
+    },
+    [],
+  );
+
+  const syncPartyScoresState = useCallback((next: PartyScoreEntry[]) => {
+    partyScoresRef.current = next;
+    setPartyScores(next);
+    if (roleRef.current === "host" && roomCodeRef.current) {
+      patchPersistedRoomSession({ partyScores: next });
+    }
+  }, []);
+
+  const removeHostSeatAndBroadcast = useCallback(
+    (seatNum: SeatNumber) => {
+      const next = seatsRef.current.filter((s) => s.seat !== seatNum);
+      syncSeatsState(next);
+      const anyGuestConnected = next.some((s) => s.seat >= 2 && s.connected);
+      if (!anyGuestConnected && roleRef.current === "host" && statusRef.current === "connected") {
+        updateStatus("hosting");
+      }
+      const pkt: RemotePacket = {
+        kind: "SEATS_UPDATE",
+        seats: next,
+        maxSeats: maxSeatsRef.current,
+      };
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        try {
+          wsRef.current.send(JSON.stringify(pkt));
+        } catch {
+          // Ignore send drop
+        }
+      } else {
+        connsBySeatRef.current.forEach((c) => {
+          if (c.open) {
+            try {
+              c.send(pkt);
+            } catch {
+              // Ignore
+            }
+          }
+        });
+        if (channelRef.current) {
+          try {
+            channelRef.current.postMessage({
+              from: senderTokenRef.current,
+              fromSeat: 1,
+              pkt,
+            });
+          } catch {
+            // Ignore
+          }
+        }
+      }
+    },
+    [syncSeatsState, updateStatus],
+  );
 
   const sendPacketToSeat = useCallback((seat: SeatNumber, pkt: RemotePacket) => {
     const targeted = { ...pkt, toSeat: seat } as RemotePacket;
@@ -304,12 +401,15 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     (playerId: string): SeatNumber | null => {
       const existingSeat = seatByPidRef.current.get(playerId);
       if (existingSeat && existingSeat >= 2 && existingSeat <= maxSeatsRef.current) {
-        return existingSeat;
+        const current = seatsRef.current.find((s) => s.seat === existingSeat);
+        if (!current || !current.connected || current.playerId === playerId) {
+          return existingSeat;
+        }
       }
       for (const candidate of [2, 3, 4] as const) {
         if (candidate > maxSeatsRef.current) break;
         const current = seatsRef.current.find((s) => s.seat === candidate);
-        if (!current || !current.connected) {
+        if (!current || !current.connected || current.playerId === playerId) {
           seatByPidRef.current.set(playerId, candidate);
           return candidate;
         }
@@ -356,17 +456,21 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         if (readySeat === 1 || readySeat === 2 || readySeat === 3 || readySeat === 4) {
           localSeatRef.current = readySeat;
           setLocalSeat(readySeat);
+          if (roomCodeRef.current) {
+            patchPersistedRoomSession({ localSeat: readySeat });
+          }
         }
         return;
       }
 
       if (rawKind === "__RELAY_HOST_ARRIVED") {
         if (roleRef.current === "guest") {
+          setErrorMsg((prev) => (prev === "Host is reconnecting..." ? null : prev));
           const prefs = getPrefsSnapshot();
           sendPacket({
             kind: "HELLO",
             name: prefs.playerName,
-            playerId: prefs.playerId,
+            playerId: getTabPlayerId(),
             seat: localSeatRef.current,
           });
         }
@@ -374,7 +478,10 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
       }
 
       if (rawKind === "__ROOM_FULL") {
+        const targetPid = (raw as { targetPlayerId?: string }).targetPlayerId;
+        if (targetPid && targetPid !== getTabPlayerId()) return;
         cleanupTransport();
+        clearPersistedRoomSession();
         setErrorMsg("Room is full (max players reached).");
         updateStatus("error");
         return;
@@ -383,8 +490,29 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
       const pkt = raw as RemotePacket;
       if (pkt.kind === "HELLO") {
         if (roleRef.current === "host") {
+          if (bannedPidsRef.current.has(pkt.playerId)) {
+            if (sourceConn && sourceConn.open) {
+              try {
+                sourceConn.send({ kind: "KICK_SEAT", seat: 2, reason: "KICKED", fromSeat: 1 });
+                setTimeout(() => sourceConn.close(), 40);
+              } catch {
+                // Ignore
+              }
+            } else {
+              sendPacket({
+                kind: "KICK_SEAT",
+                seat: 2,
+                targetPlayerId: pkt.playerId,
+                reason: "KICKED",
+                fromSeat: 1,
+              });
+            }
+            return;
+          }
+
+          const isRelayAuthoritative = Boolean(wsRef.current && wsRef.current.readyState === WebSocket.OPEN);
           const assigned: SeatNumber | null =
-            pkt.fromSeat && pkt.fromSeat >= 2 && pkt.fromSeat <= maxSeatsRef.current
+            isRelayAuthoritative && pkt.fromSeat && pkt.fromSeat >= 2 && pkt.fromSeat <= maxSeatsRef.current
               ? pkt.fromSeat
               : assignOrReclaimGuestSeat(pkt.playerId);
           if (!assigned) {
@@ -395,6 +523,11 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
               } catch {
                 // Ignore
               }
+            } else if (channelRef.current) {
+              sendPacket({
+                kind: "__ROOM_FULL",
+                targetPlayerId: pkt.playerId,
+              } as unknown as RemotePacket);
             }
             return;
           }
@@ -417,6 +550,13 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
             setErrorMsg(null);
           }
           upsertHostRosterAndBroadcast(assigned, pkt.playerId, pkt.name, true);
+          if (partyScoresRef.current.length > 0) {
+            sendPacketToSeat(assigned, {
+              kind: "PARTY_SCORES",
+              scores: partyScoresRef.current,
+              fromSeat: 1,
+            });
+          }
           const enriched: RemotePacket = { ...pkt, fromSeat: assigned, seat: assigned };
           packetListeners.current.forEach((cb) => cb(enriched));
           externalCbRef.current?.(enriched);
@@ -434,8 +574,8 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
 
       if (pkt.kind === "SEATS_UPDATE") {
         if (roleRef.current === "guest") {
-          const prefs = getPrefsSnapshot();
-          const mine = pkt.seats.find((s) => s.playerId === prefs.playerId && s.seat >= 2);
+          const myPid = getTabPlayerId();
+          const mine = pkt.seats.find((s) => s.playerId === myPid && s.seat >= 2);
           if (mine) {
             localSeatRef.current = mine.seat;
             setLocalSeat(mine.seat);
@@ -446,9 +586,125 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
           clearTimers();
           if (statusRef.current !== "connected") {
             updateStatus("connected");
-            setErrorMsg(null);
+          }
+          setErrorMsg(null);
+          if (roomCodeRef.current) {
+            writePersistedRoomSession({
+              roomCode: roomCodeRef.current,
+              role: "guest",
+              localSeat: localSeatRef.current,
+              playerId: myPid,
+              maxSeats: pkt.maxSeats,
+              transportMode: roomCodeRef.current.startsWith("LOCAL-")
+                ? "loopback"
+                : DEFAULT_RELAY_URL
+                  ? "relay"
+                  : "webrtc",
+              activeGame: readPersistedRoomSession()?.activeGame ?? null,
+              roundIndex: readPersistedRoomSession()?.roundIndex ?? 0,
+              updatedAt: Date.now(),
+            });
           }
         }
+        return;
+      }
+
+      if (pkt.kind === "SEAT_OFFLINE") {
+        if (roleRef.current === "guest" && pkt.seat === 1) {
+          const next = seatsRef.current.map((s) => (s.seat === 1 ? { ...s, connected: false } : s));
+          syncSeatsState(next);
+          setErrorMsg("Host is reconnecting...");
+        }
+        return;
+      }
+
+      if (pkt.kind === "KICK_SEAT") {
+        if (pkt.targetPlayerId && pkt.targetPlayerId !== getTabPlayerId()) {
+          return;
+        }
+        if (roleRef.current === "guest") {
+          clearTimers();
+          cleanupTransport();
+          clearPersistedRoomSession();
+          setErrorMsg("You were kicked from the room by the host.");
+          updateStatus("error");
+        }
+        return;
+      }
+
+      if (pkt.kind === "END_ROOM") {
+        if (roleRef.current === "guest") {
+          cleanupTransport();
+          clearPersistedRoomSession();
+          setErrorMsg("Host ended the room.");
+          updateStatus("disconnected");
+        }
+        return;
+      }
+
+      if (pkt.kind === "PARTY_SCORES") {
+        if (roleRef.current === "guest" && Array.isArray(pkt.scores)) {
+          syncPartyScoresState(pkt.scores);
+        }
+        return;
+      }
+
+      if (pkt.kind === "CHAT") {
+        const cleanText = String(pkt.text || "")
+          .replace(/[^\x20-\x7E]/g, "")
+          .trim()
+          .slice(0, 64);
+        if (!cleanText) return;
+        const senderSeat = pkt.fromSeat ?? 1;
+        if (roleRef.current === "host" && senderSeat >= 2) {
+          const now = Date.now();
+          const lastAt = chatRateRef.current.get(senderSeat) ?? 0;
+          if (now - lastAt < 600) return;
+          chatRateRef.current.set(senderSeat, now);
+          const seatEntry = seatsRef.current.find((s) => s.seat === senderSeat);
+          const verifiedChat: RemotePacket = {
+            kind: "CHAT",
+            text: cleanText,
+            preset: Boolean(pkt.preset),
+            fromSeat: senderSeat,
+            fromName: seatEntry?.name || `P${senderSeat}`,
+            ts: now,
+          };
+          seatsRef.current.forEach((s) => {
+            if (s.seat >= 2 && s.seat !== senderSeat && s.connected) {
+              sendPacketToSeat(s.seat, verifiedChat);
+            }
+          });
+          appendChatMessage({
+            text: cleanText,
+            preset: Boolean(pkt.preset),
+            fromSeat: senderSeat,
+            fromName: seatEntry?.name || `P${senderSeat}`,
+            ts: now,
+          });
+          packetListeners.current.forEach((cb) => cb(verifiedChat));
+          externalCbRef.current?.(verifiedChat);
+          return;
+        }
+        const fromName =
+          pkt.fromName ||
+          seatsRef.current.find((s) => s.seat === senderSeat)?.name ||
+          (senderSeat === 1 ? "HOST" : `P${senderSeat}`);
+        const incomingChat: RemotePacket = {
+          ...pkt,
+          text: cleanText,
+          fromSeat: senderSeat,
+          fromName,
+        };
+        appendChatMessage({
+          text: cleanText,
+          preset: Boolean(pkt.preset),
+          fromSeat: senderSeat,
+          fromName,
+          ts: pkt.ts || Date.now(),
+        });
+        packetListeners.current.forEach((cb) => cb(incomingChat));
+        externalCbRef.current?.(incomingChat);
         return;
       }
 
@@ -476,15 +732,25 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
           connsBySeatRef.current.delete(leftSeat);
           lastSeenBySeatRef.current.delete(leftSeat);
           const existing = seatsRef.current.find((s) => s.seat === leftSeat);
-          if (existing) {
+          if (pkt.reason === "voluntary") {
+            if (existing) seatByPidRef.current.delete(existing.playerId);
+            removeHostSeatAndBroadcast(leftSeat);
+          } else if (existing) {
             upsertHostRosterAndBroadcast(leftSeat, existing.playerId, existing.name, false);
           }
-          const enrichedLeave: RemotePacket = { kind: "LEAVE", seat: leftSeat, playerId: existing?.playerId };
+          const enrichedLeave: RemotePacket = {
+            kind: "LEAVE",
+            seat: leftSeat,
+            playerId: existing?.playerId,
+            reason: pkt.reason ?? "disconnect",
+          };
           packetListeners.current.forEach((cb) => cb(enrichedLeave));
           externalCbRef.current?.(enrichedLeave);
           return;
         }
-        // Host left or 1v1 remote disconnected
+        // Host voluntarily left or closed room
+        cleanupTransport();
+        clearPersistedRoomSession();
         updateStatus("disconnected");
         setErrorMsg("Host closed the room.");
       }
@@ -493,11 +759,14 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
       externalCbRef.current?.(pkt);
     },
     [
+      appendChatMessage,
       assignOrReclaimGuestSeat,
       cleanupTransport,
       clearTimers,
+      removeHostSeatAndBroadcast,
       sendPacket,
       sendPacketToSeat,
+      syncPartyScoresState,
       syncSeatsState,
       updateStatus,
       upsertHostRosterAndBroadcast,
@@ -557,14 +826,27 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
   }, [status, sendPacketToSeat, updateStatus, upsertHostRosterAndBroadcast]);
 
   const disconnect = useCallback(() => {
-    if (statusRef.current === "connected" || statusRef.current === "hosting") {
+    clearPersistedRoomSession();
+    const wsOpen = Boolean(wsRef.current && wsRef.current.readyState === WebSocket.OPEN);
+    if (wsOpen && wsRef.current) {
+      manualCloseRef.current = true;
+      try {
+        wsRef.current.close(1000, "VOLUNTARY_LEAVE");
+      } catch {
+        // Ignore
+      }
+      wsRef.current = null;
+    } else if (statusRef.current === "connected" || statusRef.current === "hosting") {
       sendPacket({
         kind: "LEAVE",
         seat: localSeatRef.current,
-        playerId: getPrefsSnapshot().playerId,
+        playerId: getTabPlayerId(),
+        reason: "voluntary",
       });
     }
     cleanupTransport();
+    hostTokenRef.current = "";
+    bannedPidsRef.current.clear();
     roleRef.current = null;
     localSeatRef.current = 1;
     roomCodeRef.current = "";
@@ -574,10 +856,96 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     setPeerName("");
     setPeerId("");
     setSeats([]);
+    syncPartyScoresState([]);
+    recordedPartyKeysRef.current.clear();
+    setChatMessages([]);
     setErrorMsg(null);
     setTransportMode(null);
     updateStatus("idle");
-  }, [cleanupTransport, sendPacket, updateStatus]);
+  }, [cleanupTransport, sendPacket, syncPartyScoresState, updateStatus]);
+
+  const kickSeat = useCallback(
+    (targetSeat: SeatNumber) => {
+      if (roleRef.current !== "host" || targetSeat < 2 || targetSeat > 4) return;
+      const existing = seatsRef.current.find((s) => s.seat === targetSeat);
+      if (!existing) return;
+      bannedPidsRef.current.add(existing.playerId);
+      seatByPidRef.current.delete(existing.playerId);
+      lastSeenBySeatRef.current.delete(targetSeat);
+
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        try {
+          wsRef.current.send(JSON.stringify({ kind: "KICK_SEAT", seat: targetSeat, fromSeat: 1 }));
+        } catch {
+          // Ignore send drop
+        }
+      } else {
+        sendPacketToSeat(targetSeat, {
+          kind: "KICK_SEAT",
+          seat: targetSeat,
+          toSeat: targetSeat,
+          targetPlayerId: existing.playerId,
+          reason: "KICKED",
+          fromSeat: 1,
+        });
+        const peerConn = connsBySeatRef.current.get(targetSeat);
+        if (peerConn) {
+          connsBySeatRef.current.delete(targetSeat);
+          setTimeout(() => {
+            try {
+              peerConn.close();
+            } catch {
+              // Ignore
+            }
+          }, 40);
+        }
+      }
+      removeHostSeatAndBroadcast(targetSeat);
+    },
+    [removeHostSeatAndBroadcast, sendPacketToSeat],
+  );
+
+  const endRoom = useCallback(() => {
+    if (roleRef.current !== "host") {
+      disconnect();
+      return;
+    }
+    clearPersistedRoomSession();
+    const finishEnd = () => {
+      cleanupTransport();
+      hostTokenRef.current = "";
+      bannedPidsRef.current.clear();
+      roleRef.current = null;
+      localSeatRef.current = 1;
+      roomCodeRef.current = "";
+      setRole(null);
+      setLocalSeat(1);
+      setRoomCode("");
+      setPeerName("");
+      setPeerId("");
+      setSeats([]);
+      syncPartyScoresState([]);
+      recordedPartyKeysRef.current.clear();
+      setChatMessages([]);
+      setErrorMsg(null);
+      setTransportMode(null);
+      updateStatus("idle");
+    };
+
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      manualCloseRef.current = true;
+      try {
+        wsRef.current.send(JSON.stringify({ kind: "END_ROOM", fromSeat: 1 }));
+      } catch {
+        // Ignore
+      }
+      setTimeout(finishEnd, 40);
+      return;
+    }
+
+    sendPacket({ kind: "END_ROOM", fromSeat: 1 });
+    setTimeout(finishEnd, 40);
+  }, [cleanupTransport, disconnect, sendPacket, syncPartyScoresState, updateStatus]);
 
   useEffect(() => {
     return () => cleanupTransport();
@@ -601,17 +969,34 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         if (!payload || payload.from === token || !payload.pkt) return;
         if (payload.toSeat !== undefined && payload.toSeat !== localSeatRef.current) return;
         const pkt = payload.pkt;
-        if (payload.fromSeat && typeof pkt === "object" && !("fromSeat" in pkt && pkt.fromSeat)) {
-          handleIncomingPacket({ ...pkt, fromSeat: payload.fromSeat });
-        } else {
-          handleIncomingPacket(pkt);
+        if (roleRef.current === "host") {
+          if (pkt.kind === "HELLO") {
+            const { fromSeat: _ignored, ...cleanHello } = pkt;
+            void _ignored;
+            handleIncomingPacket(cleanHello);
+            return;
+          }
+          const senderPid = "playerId" in pkt && typeof pkt.playerId === "string" ? pkt.playerId : undefined;
+          const mappedSeat =
+            (senderPid ? seatByPidRef.current.get(senderPid) : undefined) ??
+            (payload.fromSeat && payload.fromSeat >= 2 && payload.fromSeat <= maxSeatsRef.current
+              ? payload.fromSeat
+              : undefined);
+          handleIncomingPacket(mappedSeat ? { ...pkt, fromSeat: mappedSeat } : pkt);
+          return;
+        }
+        if (payload.fromSeat === 1) {
+          handleIncomingPacket({ ...pkt, fromSeat: 1 });
         }
       };
 
       const prefs = getPrefsSnapshot();
+      const myPid = getTabPlayerId();
       if (seatRole === "guest") {
         dialTimerRef.current = setTimeout(() => {
           if (statusRef.current === "joining") {
+            cleanupTransport();
+            clearPersistedRoomSession();
             setErrorMsg(`No local loopback host found for "${code}".`);
             updateStatus("error");
           }
@@ -621,12 +1006,12 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
           pkt: {
             kind: "HELLO",
             name: prefs.playerName,
-            playerId: prefs.playerId,
+            playerId: myPid,
           } satisfies RemotePacket,
         });
       }
     },
-    [handleIncomingPacket, updateStatus],
+    [cleanupTransport, handleIncomingPacket, updateStatus],
   );
 
   const connectWebSocketRelay = useCallback(
@@ -642,11 +1027,13 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
 
       const openSocket = (attempt: number) => {
         const prefs = getPrefsSnapshot();
+        const myPid = getTabPlayerId();
         const qs = new URLSearchParams({
           role: seatRole,
-          playerId: prefs.playerId,
+          playerId: myPid,
           name: prefs.playerName,
           maxSeats: String(maxSeatsRef.current),
+          ...(seatRole === "host" && hostTokenRef.current ? { hostToken: hostTokenRef.current } : {}),
         });
         const ws = new WebSocket(`${wsBase}/room/${code}?${qs.toString()}`);
         wsRef.current = ws;
@@ -654,13 +1041,10 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         if (seatRole === "guest" && attempt === 0) {
           dialTimerRef.current = setTimeout(() => {
             if (statusRef.current === "joining") {
+              cleanupTransport();
+              clearPersistedRoomSession();
               setErrorMsg(`Timed out reaching room "${code}". Verify code or host status.`);
               updateStatus("error");
-              try {
-                ws.close();
-              } catch {
-                // Ignore
-              }
             }
           }, 15000);
         }
@@ -672,7 +1056,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
             JSON.stringify({
               kind: "HELLO",
               name: curPrefs.playerName,
-              playerId: curPrefs.playerId,
+              playerId: getTabPlayerId(),
             }),
           );
         };
@@ -690,9 +1074,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         };
 
         ws.onerror = () => {
-          if (statusRef.current === "hosting" || statusRef.current === "joining") {
-            setErrorMsg("Global relay unreachable. Check network connection or use LOCAL LOOPBACK.");
-          }
+          // Specific close codes (4002/4003/4004/4005/4006) are reported cleanly in onclose.
         };
 
         ws.onclose = (ev) => {
@@ -700,7 +1082,41 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
           if (ev.code === 4001) return;
           if (ev.code === 4002) {
             clearTimers();
+            cleanupTransport();
+            clearPersistedRoomSession();
             setErrorMsg("Room is full (max players reached).");
+            updateStatus("error");
+            return;
+          }
+          if (ev.code === 4003) {
+            clearTimers();
+            cleanupTransport();
+            clearPersistedRoomSession();
+            setErrorMsg("You were kicked from the room by the host.");
+            updateStatus("error");
+            return;
+          }
+          if (ev.code === 4004) {
+            clearTimers();
+            cleanupTransport();
+            clearPersistedRoomSession();
+            setErrorMsg(`Room "${code}" does not exist or has ended.`);
+            updateStatus("error");
+            return;
+          }
+          if (ev.code === 4005) {
+            clearTimers();
+            cleanupTransport();
+            clearPersistedRoomSession();
+            setErrorMsg("Host ended the room.");
+            updateStatus("disconnected");
+            return;
+          }
+          if (ev.code === 4006) {
+            clearTimers();
+            cleanupTransport();
+            clearPersistedRoomSession();
+            setErrorMsg("Host session expired or room is already hosted elsewhere.");
             updateStatus("error");
             return;
           }
@@ -713,11 +1129,12 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
             }, delayMs);
             return;
           }
-          if (
-            statusRef.current === "connected" ||
-            statusRef.current === "hosting" ||
-            statusRef.current === "joining"
-          ) {
+          clearTimers();
+          if (statusRef.current === "joining") {
+            cleanupTransport();
+            setErrorMsg("Global relay unreachable. Check network connection or use LOCAL LOOPBACK.");
+            updateStatus("error");
+          } else if (statusRef.current === "connected" || statusRef.current === "hosting") {
             updateStatus("disconnected");
             setErrorMsg("Relay connection closed.");
           }
@@ -726,7 +1143,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
 
       openSocket(initialAttempt);
     },
-    [clearTimers, handleIncomingPacket, updateStatus],
+    [cleanupTransport, clearTimers, handleIncomingPacket, updateStatus],
   );
 
   const wirePeerConnection = useCallback(
@@ -745,7 +1162,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
           conn.send({
             kind: "HELLO",
             name: prefs.playerName,
-            playerId: prefs.playerId,
+            playerId: getTabPlayerId(),
           } satisfies RemotePacket);
         }
       });
@@ -797,6 +1214,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
       conn.on("error", () => {
         if (!isHostIncoming) {
           clearTimers();
+          cleanupTransport();
           setErrorMsg("P2P data channel interrupted (strict NAT/firewall).");
           updateStatus("error");
         }
@@ -807,17 +1225,18 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         pc.addEventListener("iceconnectionstatechange", () => {
           if (pc.iceConnectionState === "failed" && !isHostIncoming) {
             clearTimers();
+            cleanupTransport();
             setErrorMsg("Direct WebRTC blocked by strict firewall/mobile NAT. Configure Relay or TURN.");
             updateStatus("error");
           }
         });
       }
     },
-    [clearTimers, handleIncomingPacket, updateStatus, upsertHostRosterAndBroadcast],
+    [cleanupTransport, clearTimers, handleIncomingPacket, updateStatus, upsertHostRosterAndBroadcast],
   );
 
   const hostRoom = useCallback(
-    async (opts?: { localLoopback?: boolean; fixedCode?: string; maxSeats?: 2 | 3 | 4 }) => {
+    async (opts?: { localLoopback?: boolean; fixedCode?: string; maxSeats?: 2 | 3 | 4; hostToken?: string }) => {
       cleanupTransport();
       manualCloseRef.current = false;
       const requestedMax = opts?.maxSeats ?? 4;
@@ -826,6 +1245,22 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         opts?.fixedCode ?? (isLoop ? generateRoomCode("LOCAL-") : generateRoomCode()),
       );
       const prefs = getPrefsSnapshot();
+      const myPid = getTabPlayerId();
+      const existingSaved = readPersistedRoomSession();
+      const token =
+        opts?.hostToken?.trim() ||
+        (existingSaved?.role === "host" && existingSaved.roomCode === code && existingSaved.hostToken
+          ? existingSaved.hostToken
+          : generateHostToken());
+      hostTokenRef.current = token;
+      if (!opts?.hostToken) {
+        bannedPidsRef.current.clear();
+        recordedPartyKeysRef.current.clear();
+        syncPartyScoresState([]);
+        setChatMessages([]);
+      } else if (existingSaved?.roomCode === code && Array.isArray(existingSaved.partyScores)) {
+        syncPartyScoresState(existingSaved.partyScores);
+      }
 
       roleRef.current = "host";
       localSeatRef.current = 1;
@@ -841,12 +1276,24 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         {
           seat: 1,
           role: "host",
-          playerId: prefs.playerId,
+          playerId: myPid,
           name: prefs.playerName,
           connected: true,
         },
       ]);
       updateStatus("hosting");
+      writePersistedRoomSession({
+        roomCode: code,
+        role: "host",
+        localSeat: 1,
+        playerId: myPid,
+        hostToken: token,
+        maxSeats: requestedMax,
+        transportMode: isLoop || code.startsWith("LOCAL-") ? "loopback" : DEFAULT_RELAY_URL ? "relay" : "webrtc",
+        activeGame: existingSaved?.roomCode === code ? existingSaved.activeGame : null,
+        roundIndex: existingSaved?.roomCode === code ? existingSaved.roundIndex : 0,
+        updatedAt: Date.now(),
+      });
 
       if (isLoop || code.startsWith("LOCAL-")) {
         startLocalBroadcastChannel(code, "host");
@@ -921,6 +1368,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
       clearTimers,
       connectWebSocketRelay,
       startLocalBroadcastChannel,
+      syncPartyScoresState,
       syncSeatsState,
       updateStatus,
       wirePeerConnection,
@@ -944,6 +1392,8 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
       setLocalSeat(2);
       setRoomCode(code);
       syncSeatsState([]);
+      syncPartyScoresState([]);
+      setChatMessages([]);
       setErrorMsg(null);
       updateStatus("joining");
 
@@ -968,8 +1418,10 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
 
         dialTimerRef.current = setTimeout(() => {
           if (statusRef.current === "joining") {
+            cleanupTransport();
+            clearPersistedRoomSession();
             setErrorMsg(
-              `Timed out reaching room "${code}". Strict NAT/firewall may block P2P without TURN.`,
+              `Timed out reaching room "${code}". Verify room code or host status.`,
             );
             updateStatus("error");
           }
@@ -982,7 +1434,13 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
 
         peer.on("error", (err) => {
           clearTimers();
-          setErrorMsg(`Could not reach room "${code}" (${err.type || "timeout"}).`);
+          cleanupTransport();
+          clearPersistedRoomSession();
+          if (err.type === "peer-unavailable") {
+            setErrorMsg(`Room "${code}" does not exist or host is offline.`);
+          } else {
+            setErrorMsg(`Could not reach room "${code}" (${err.type || "timeout"}).`);
+          }
           updateStatus("error");
         });
       } catch {
@@ -995,10 +1453,100 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
       clearTimers,
       connectWebSocketRelay,
       startLocalBroadcastChannel,
+      syncPartyScoresState,
       syncSeatsState,
       updateStatus,
       wirePeerConnection,
     ],
+  );
+
+  const sendChat = useCallback(
+    (rawText: string, preset = false) => {
+      if (statusRef.current !== "connected" && statusRef.current !== "hosting") return;
+      const clean = rawText
+        .replace(/[^\x20-\x7E]/g, "")
+        .trim()
+        .slice(0, 64);
+      if (!clean) return;
+      const now = Date.now();
+      if (now - localChatAtRef.current < 450) return;
+      localChatAtRef.current = now;
+      const myName = getPrefsSnapshot().playerName;
+      const mySeat = localSeatRef.current;
+      appendChatMessage({
+        text: clean,
+        preset,
+        fromSeat: mySeat,
+        fromName: myName,
+        ts: now,
+      });
+      sendPacket({
+        kind: "CHAT",
+        text: clean,
+        preset,
+        fromSeat: mySeat,
+        fromName: myName,
+        ts: now,
+      });
+    },
+    [appendChatMessage, sendPacket],
+  );
+
+  const recordPartyResult = useCallback(
+    (matchKeyId: string, winnerSeat: SeatNumber | "DRAW", gameId: GameId) => {
+      if (roleRef.current !== "host" || !matchKeyId) return;
+      if (recordedPartyKeysRef.current.has(matchKeyId)) return;
+      recordedPartyKeysRef.current.add(matchKeyId);
+
+      const gameMaxSeats = getMaxRemoteSeats(gameId);
+      const participants = seatsRef.current.filter(
+        (s) => s.seat <= gameMaxSeats && (s.connected || s.seat === winnerSeat),
+      );
+      if (participants.length === 0) return;
+
+      const byPid = new Map<string, PartyScoreEntry>();
+      for (const prev of partyScoresRef.current) {
+        byPid.set(prev.playerId, { ...prev });
+      }
+
+      for (const p of participants) {
+        const cur = byPid.get(p.playerId) ?? {
+          playerId: p.playerId,
+          name: p.name,
+          seat: p.seat,
+          wins: 0,
+          draws: 0,
+          losses: 0,
+          points: 0,
+        };
+        cur.name = p.name;
+        cur.seat = p.seat;
+        if (winnerSeat === "DRAW") {
+          cur.draws += 1;
+          cur.points += 40;
+        } else if (p.seat === winnerSeat) {
+          cur.wins += 1;
+          cur.points += 100;
+        } else {
+          cur.losses += 1;
+          cur.points += 15;
+        }
+        byPid.set(p.playerId, cur);
+      }
+
+      const nextScores = Array.from(byPid.values()).sort(
+        (a, b) => b.points - a.points || b.wins - a.wins || a.seat - b.seat,
+      );
+      syncPartyScoresState(nextScores);
+      sendPacket({
+        kind: "PARTY_SCORES",
+        scores: nextScores,
+        lastGameId: gameId,
+        lastWinnerSeat: winnerSeat,
+        fromSeat: 1,
+      });
+    },
+    [sendPacket, syncPartyScoresState],
   );
 
   const subscribePackets = useCallback((cb: (pkt: RemotePacket) => void) => {
@@ -1023,6 +1571,11 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
       sendPacket,
       sendPacketToSeat,
       subscribePackets,
+      kickSeat: role === "host" ? kickSeat : undefined,
+      endRoom: role === "host" ? endRoom : undefined,
+      partyScores,
+      chatMessages,
+      sendChat,
     };
   }, [
     role,
@@ -1037,6 +1590,11 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     sendPacket,
     sendPacketToSeat,
     subscribePackets,
+    kickSeat,
+    endRoom,
+    partyScores,
+    chatMessages,
+    sendChat,
   ]);
 
   return {
@@ -1053,5 +1611,11 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     hostRoom,
     joinRoom,
     disconnect,
+    kickSeat,
+    endRoom,
+    partyScores,
+    chatMessages,
+    sendChat,
+    recordPartyResult,
   };
 }

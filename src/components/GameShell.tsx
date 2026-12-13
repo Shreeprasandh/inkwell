@@ -2,14 +2,17 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  recordDailyAttempt,
   recordMatchResult,
   resolveReducedMotion,
   setMusicPref,
   setSfxPref,
+  useDailyStats,
   useGameStats,
   useInkwellPrefs,
   type GameStatEntry,
 } from "@/lib/games/stats";
+import type { ActiveRunMode } from "@/lib/games/daily";
 import {
   getMaxRemoteSeats,
   type GameId,
@@ -35,6 +38,8 @@ interface GameShellProps {
   matchKey: number;
   explicitOutcome?: { kind: MatchEndOutcome; score?: number } | null;
   explicitScore?: number | null;
+  runMode?: ActiveRunMode | null;
+  onRetrySeed?: () => void;
   onBack: () => void;
   onReset: () => void;
   children: ReactNode;
@@ -165,7 +170,10 @@ function detectOutcome(statusLine: string, config: MatchConfig): MatchOutcomeKin
         s.includes("LUNA DECLARED RUMMY SHOW") ||
         s.includes("LUNA SHED ALL CARDS"))) ||
     s.includes("DEALER WINS") ||
+    s.includes("DEALER BLACKJACK") ||
     s.includes("HOUSE WINS") ||
+    s.includes("ROUND LOST") ||
+    s.includes("DEFEATED") ||
     s.includes("BUST!") ||
     s.includes("BOOM!") ||
     s.includes("NO MOVES") ||
@@ -179,7 +187,7 @@ function detectOutcome(statusLine: string, config: MatchConfig): MatchOutcomeKin
   if (isLoss) return "lose";
 
   const isWin =
-    /\bWINS\b/.test(s) ||
+    /(?:^|[\s·—-])WINS(?:[!.\s]|$)/.test(s) ||
     s.includes("VICTORY") ||
     s.includes("BLACKJACK!") ||
     s.includes("CLEARED!") ||
@@ -203,18 +211,26 @@ export function GameShell({
   matchKey,
   explicitOutcome,
   explicitScore,
+  runMode,
+  onRetrySeed,
   onBack,
   onReset,
   children,
 }: GameShellProps) {
   const prefs = useInkwellPrefs();
   const statsMap = useGameStats();
+  const dailyStats = useDailyStats();
   const hudFx = useGameFx();
   const currentStat: GameStatEntry | undefined = statsMap[game.id];
+  const currentDailyAttempt =
+    runMode?.kind === "daily" ? dailyStats.history[`${runMode.dateKey}:${game.id}`] : undefined;
 
   const [showRules, setShowRules] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
+  const [showRemoteChat, setShowRemoteChat] = useState(false);
+  const [showStandings, setShowStandings] = useState(false);
+  const [remoteChatInput, setRemoteChatInput] = useState("");
   const [dismissedForKey, setDismissedForKey] = useState<string | null>(null);
   const [fxPulse, setFxPulse] = useState<{ kind: AsciiFxKind; label?: string; shake: boolean; seq: number } | null>(null);
   const [typedState, setTypedState] = useState<{ source: string; count: number }>({
@@ -324,8 +340,17 @@ export function GameShell({
         outcome === "lose" ? "loss" : outcome,
         resolvedScore,
       );
+      if (runMode?.kind === "daily") {
+        recordDailyAttempt(
+          runMode.dateKey,
+          game.id,
+          runMode.seed,
+          outcome === "lose" ? "loss" : outcome,
+          resolvedScore,
+        );
+      }
     }
-  }, [outcome, game.id, matchKey, config.opponent, resolvedScore, isRemoteSpectator]);
+  }, [outcome, game.id, matchKey, config.opponent, resolvedScore, isRemoteSpectator, runMode]);
 
   // Typewriter reveal for dialogue
   useEffect(() => {
@@ -473,6 +498,19 @@ export function GameShell({
             >
               [ ⚙ SETTINGS ]
             </button>
+            {!remote && onRetrySeed && (runMode?.kind === "daily" || runMode?.kind === "duel") && (
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setDismissedForKey(null);
+                  onRetrySeed();
+                }}
+                className="px-2 sm:px-2.5 py-1.5 text-[11px] font-bold border border-[#f5c451]/70 text-[#f5c451] hover:bg-[#f5c451]/10 cursor-pointer active:scale-[0.98]"
+              >
+                [ ↻ RETRY SEED ]
+              </button>
+            )}
             {(!remote || remote.role === "host") && (
               <button
                 type="button"
@@ -484,7 +522,19 @@ export function GameShell({
                 className="px-2.5 sm:px-3 py-1.5 text-[11px] font-bold border transition-colors cursor-pointer hover:bg-white/5 active:scale-[0.98]"
                 style={{ borderColor: game.palette.primary, color: game.palette.primary }}
               >
-                [ ↻ NEW MATCH ]
+                {runMode?.kind === "duel" ? "[ ↻ NEW SEED ]" : "[ ↻ NEW MATCH ]"}
+              </button>
+            )}
+            {remote && remote.role === "host" && remote.endRoom && (
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  remote.endRoom?.();
+                }}
+                className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#7f1d1d] text-[#f87171] hover:bg-[#7f1d1d]/20 cursor-pointer"
+              >
+                [ × END ROOM ]
               </button>
             )}
           </div>
@@ -492,6 +542,212 @@ export function GameShell({
       </header>
 
       <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-1.5 sm:px-4 py-3 sm:py-4 flex flex-col gap-3">
+        {!remote && runMode && (runMode.kind === "daily" || runMode.kind === "duel") && (
+          <div className="border border-[#854d0e] bg-[#0a0a0a] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] tracking-wider tabular-nums">
+            {runMode.kind === "daily" ? (
+              <>
+                <span className="text-[#f5c451] font-bold">
+                  ★ DAILY CHALLENGE · {runMode.dateKey} · SEED: {runMode.seed}
+                </span>
+                <span className="text-[#d4d4d4]">
+                  {dailyStats.currentStreak > 0 ? `STREAK ${dailyStats.currentStreak}D · ` : ""}
+                  {currentDailyAttempt?.bestScore !== null && currentDailyAttempt?.bestScore !== undefined
+                    ? `TODAY BEST: ${currentDailyAttempt.bestScore} PTS`
+                    : "FIRST RUN TODAY"}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="text-[#f5c451] font-bold">
+                  ⚔ SCORE DUEL VS @{runMode.duel.challengerName} · SEED: {runMode.seed}
+                </span>
+                <span
+                  className={
+                    resolvedScore !== null && resolvedScore > runMode.duel.targetScore
+                      ? "text-[#4ade80] font-bold"
+                      : "text-[#ededed]"
+                  }
+                >
+                  TARGET: {runMode.duel.targetScore} PTS
+                  {resolvedScore !== null
+                    ? resolvedScore > runMode.duel.targetScore
+                      ? ` · AHEAD +${resolvedScore - runMode.duel.targetScore}`
+                      : ` · CURRENT ${resolvedScore}`
+                    : ""}
+                </span>
+              </>
+            )}
+          </div>
+        )}
+        {remote && (
+          <div className="border border-[#242424] bg-[#0a0a0a] px-3 py-1.5 flex flex-col gap-1.5 text-[10px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[#fde047] font-bold tracking-widest border border-[#854d0e] bg-[#422006]/40 px-1.5 py-0.5 tabular-nums">
+                  ROOM: {remote.roomCode}
+                </span>
+                {Array.from({ length: remote.maxSeats }, (_, i) => {
+                  const sNum = (i + 1) as 1 | 2 | 3 | 4;
+                  const entry = remote.seats.find((s) => s.seat === sNum);
+                  const isMe = remote.localSeat === sNum;
+                  const canKick = remote.role === "host" && sNum >= 2 && Boolean(entry) && Boolean(remote.kickSeat);
+                  return (
+                    <span
+                      key={sNum}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 border tabular-nums ${
+                        entry?.connected
+                          ? isMe
+                            ? "border-[#f5c451]/70 bg-[#f5c451]/10 text-[#f5c451] font-bold"
+                            : "border-[#14532d] bg-[#052e16]/40 text-[#4ade80]"
+                          : entry && !entry.connected
+                            ? "border-[#7f1d1d] text-[#f87171]"
+                            : "border-[#242424] text-[#707070]"
+                      }`}
+                    >
+                      <span>
+                        P{sNum} {entry ? `@${entry.name}${entry.connected ? "" : " OFF"}` : "OPEN"}
+                      </span>
+                      {canKick && (
+                        <button
+                          type="button"
+                          title={`Kick ${entry!.name}`}
+                          aria-label={`Kick seat ${sNum}`}
+                          onClick={() => {
+                            sfx.click();
+                            remote.kickSeat?.(sNum);
+                          }}
+                          className="text-[#f87171] hover:text-white border-l border-[#2e2e2e] pl-1 font-bold cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {!remote.errorMsg && (remote.chatMessages?.length ?? 0) > 0 && (
+                  <span className="text-[#d4d4d4] border border-[#1f1f1f] bg-[#070707] px-2 py-0.5 max-w-[220px] truncate">
+                    <strong className="text-[#f5c451]">
+                      @{remote.chatMessages![remote.chatMessages!.length - 1].fromName}:
+                    </strong>{" "}
+                    {remote.chatMessages![remote.chatMessages!.length - 1].text}
+                  </span>
+                )}
+                {remote.errorMsg && (
+                  <span className="text-[#fbbf24] font-bold">{remote.errorMsg}</span>
+                )}
+                {(remote.partyScores?.length ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sfx.click();
+                      setShowStandings((v) => !v);
+                    }}
+                    className={`px-2 py-0.5 border cursor-pointer ${
+                      showStandings
+                        ? "border-[#f5c451] text-[#f5c451] bg-[#f5c451]/10"
+                        : "border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed]"
+                    }`}
+                  >
+                    [ ★ STANDINGS ]
+                  </button>
+                )}
+                {remote.sendChat && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sfx.click();
+                      setShowRemoteChat((v) => !v);
+                    }}
+                    className={`px-2 py-0.5 border cursor-pointer ${
+                      showRemoteChat
+                        ? "border-[#f5c451] text-[#f5c451] bg-[#f5c451]/10"
+                        : "border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed]"
+                    }`}
+                  >
+                    [ CHAT ]
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {showStandings && (remote.partyScores?.length ?? 0) > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#181818]">
+                {remote.partyScores!.map((entry, idx) => (
+                  <span
+                    key={entry.playerId}
+                    className={`px-2 py-0.5 border tabular-nums ${
+                      idx === 0
+                        ? "border-[#f5c451]/60 bg-[#f5c451]/10 text-[#f5c451] font-bold"
+                        : "border-[#242424] text-[#d4d4d4]"
+                    }`}
+                  >
+                    #{idx + 1} P{entry.seat} @{entry.name} · {entry.wins}W · {entry.points}P
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {showRemoteChat && remote.sendChat && (
+              <div className="pt-1.5 border-t border-[#181818] flex flex-col gap-1.5">
+                {(remote.chatMessages?.length ?? 0) > 0 && (
+                  <div className="max-h-20 overflow-y-auto bg-[#070707] border border-[#1f1f1f] px-2 py-1 space-y-0.5">
+                    {remote.chatMessages!.slice(-5).map((m) => (
+                      <div key={m.id} className="text-[10px]">
+                        <strong className="text-[#f5c451]">
+                          P{m.fromSeat} @{m.fromName}:
+                        </strong>{" "}
+                        <span className="text-[#e5e5e5]">{m.text}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center gap-1">
+                  {(["GG", "GLHF", "NICE!", "OOF", "(>_<)", "REMATCH?"] as const).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => {
+                        sfx.click();
+                        remote.sendChat?.(q, true);
+                      }}
+                      className="px-1.5 py-0.5 text-[10px] border border-[#242424] bg-[#070707] text-[#a3a3a3] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!remoteChatInput.trim()) return;
+                      sfx.click();
+                      remote.sendChat?.(remoteChatInput, false);
+                      setRemoteChatInput("");
+                    }}
+                    className="flex items-center gap-1 ml-auto flex-1 min-w-[160px] max-w-xs"
+                  >
+                    <input
+                      type="text"
+                      maxLength={64}
+                      value={remoteChatInput}
+                      onChange={(e) => setRemoteChatInput(e.target.value)}
+                      placeholder="Say something..."
+                      className="flex-1 min-w-0 px-2 py-0.5 bg-[#070707] border border-[#2e2e2e] text-base sm:text-[10px] text-[#ededed] focus:outline-none focus:border-[#f5c451]"
+                    />
+                    <button
+                      type="submit"
+                      className="px-2 py-0.5 text-[10px] border border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451] cursor-pointer"
+                    >
+                      [ SEND ]
+                    </button>
+                  </form>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         {/* Status & Live Dialogue / Control Strip */}
         <div
           className={`border bg-[#0d0d0d] px-3 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-colors ${
@@ -557,7 +813,7 @@ export function GameShell({
         {/* Unique Category & Per-Game Stage Bezel (stable tree — never key-remount children on shake) */}
         <div
           ref={stageRef}
-          className="relative border pt-7 pb-3.5 px-1.5 sm:pt-8 sm:pb-6 sm:px-6 flex-1 flex items-center justify-center transition-all duration-200 overflow-hidden"
+          className="relative border pt-9 pb-3.5 px-1.5 sm:pt-10 sm:pb-6 sm:px-6 flex-1 flex items-center justify-center transition-all duration-200 overflow-hidden"
           style={{
             backgroundColor: frame.surfaceBg,
             borderColor:
@@ -579,7 +835,7 @@ export function GameShell({
             <div
               key={fxPulse.seq}
               aria-hidden="true"
-              className="pointer-events-none absolute top-7 right-4 z-30 px-2.5 py-0.5 text-[10px] font-bold tracking-[0.16em] border bg-[#070707]/95 animate-callout-rise"
+              className="pointer-events-none absolute top-8 right-3 z-30 px-2.5 py-0.5 text-[10px] font-bold tracking-[0.16em] border bg-[#070707]/95 animate-callout-rise"
               style={{
                 borderColor:
                   fxPulse.kind === "damage" || fxPulse.kind === "explosion" || fxPulse.kind === "bust"
@@ -665,6 +921,11 @@ export function GameShell({
           playerName={prefs.playerName}
           playerId={prefs.playerId}
           screenShake={prefs.screenShake && !resolveReducedMotion(prefs.reducedMotion)}
+          gameId={game.id}
+          difficulty={config.difficulty}
+          runMode={remote ? null : runMode}
+          dailyStreak={dailyStats.currentStreak}
+          onRetrySeed={!remote ? onRetrySeed : undefined}
           onRematch={() => {
             setDismissedForKey(null);
             onReset();

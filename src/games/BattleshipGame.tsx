@@ -107,7 +107,7 @@ function isShipSunk(b: CellState[][], shipId: number): boolean {
   return b.every((row) => row.every((c) => c.shipId !== shipId || c.hit));
 }
 
-function redactBoardForAttacker(board: CellState[][]): CellState[][] {
+export function redactBoardForAttacker(board: CellState[][]): CellState[][] {
   return board.map((row) =>
     row.map((cell) => ({
       // Host strips unhit shipId (0) so Guest never receives enemy ship locations
@@ -116,6 +116,56 @@ function redactBoardForAttacker(board: CellState[][]): CellState[][] {
       miss: cell.miss,
     })),
   );
+}
+
+export function buildBattleshipSnapshotForSeat(
+  seat: SeatNumber | "spectator",
+  src: {
+    p1Board: CellState[][];
+    p2Board: CellState[][];
+    turn: 1 | 2;
+    p1Shots: number;
+    p2Shots: number;
+    winner: 1 | 2 | null;
+    shotSummary: string | null;
+    blastCell: string | null;
+  },
+): BattleshipRedactedForGuest {
+  const revealAll = src.winner !== null;
+  if (seat === "spectator") {
+    return {
+      myOwnBoard: revealAll ? src.p2Board : redactBoardForAttacker(src.p2Board),
+      enemyRadarBoard: revealAll ? src.p1Board : redactBoardForAttacker(src.p1Board),
+      turn: src.turn,
+      p1Shots: src.p1Shots,
+      p2Shots: src.p2Shots,
+      winner: src.winner,
+      shotSummary: src.shotSummary,
+      blastCell: src.blastCell,
+    };
+  }
+  if (seat === 2) {
+    return {
+      myOwnBoard: src.p2Board,
+      enemyRadarBoard: revealAll ? src.p1Board : redactBoardForAttacker(src.p1Board),
+      turn: src.turn,
+      p1Shots: src.p1Shots,
+      p2Shots: src.p2Shots,
+      winner: src.winner,
+      shotSummary: src.shotSummary,
+      blastCell: src.blastCell,
+    };
+  }
+  return {
+    myOwnBoard: src.p1Board,
+    enemyRadarBoard: revealAll ? src.p2Board : redactBoardForAttacker(src.p2Board),
+    turn: src.turn,
+    p1Shots: src.p1Shots,
+    p2Shots: src.p2Shots,
+    winner: src.winner,
+    shotSummary: src.shotSummary,
+    blastCell: src.blastCell,
+  };
 }
 
 interface BattleshipRedactedForGuest {
@@ -188,43 +238,17 @@ export function BattleshipGame({
       nextWinner: 1 | 2 | null = winner,
       nextShotSummary: string | null = shotSummary,
       nextBlast: string | null = blastCell,
-    ): BattleshipRedactedForGuest => {
-      const revealAll = nextWinner !== null;
-      if (seat === "spectator") {
-        return {
-          myOwnBoard: revealAll ? nextP2 : redactBoardForAttacker(nextP2),
-          enemyRadarBoard: revealAll ? nextP1 : redactBoardForAttacker(nextP1),
-          turn: nextTurn,
-          p1Shots: nextP1Shots,
-          p2Shots: nextP2Shots,
-          winner: nextWinner,
-          shotSummary: nextShotSummary,
-          blastCell: nextBlast,
-        };
-      }
-      if (seat === 2) {
-        return {
-          myOwnBoard: nextP2,
-          enemyRadarBoard: revealAll ? nextP1 : redactBoardForAttacker(nextP1),
-          turn: nextTurn,
-          p1Shots: nextP1Shots,
-          p2Shots: nextP2Shots,
-          winner: nextWinner,
-          shotSummary: nextShotSummary,
-          blastCell: nextBlast,
-        };
-      }
-      return {
-        myOwnBoard: nextP1,
-        enemyRadarBoard: revealAll ? nextP2 : redactBoardForAttacker(nextP2),
+    ): BattleshipRedactedForGuest =>
+      buildBattleshipSnapshotForSeat(seat, {
+        p1Board: nextP1,
+        p2Board: nextP2,
         turn: nextTurn,
         p1Shots: nextP1Shots,
         p2Shots: nextP2Shots,
         winner: nextWinner,
         shotSummary: nextShotSummary,
         blastCell: nextBlast,
-      };
-    },
+      }),
     [p1Board, p2Board, turn, p1Shots, p2Shots, winner, shotSummary, blastCell],
   );
 
@@ -233,6 +257,36 @@ export function BattleshipGame({
     remote,
     getSnapshot: () => buildSnapshotForSeat(2),
     getSnapshotForSeat: (seat) => buildSnapshotForSeat(seat),
+    getHostCheckpoint: () => ({
+      p1Board,
+      p2Board,
+      turn,
+      p1Shots,
+      p2Shots,
+      winner,
+      shotSummary,
+      blastCell,
+    }),
+    restoreHostCheckpoint: (saved) => {
+      const cp = saved as {
+        p1Board: CellState[][];
+        p2Board: CellState[][];
+        turn: 1 | 2;
+        p1Shots: number;
+        p2Shots: number;
+        winner: 1 | 2 | null;
+        shotSummary: string | null;
+        blastCell: string | null;
+      };
+      setP1Board(cp.p1Board);
+      setP2Board(cp.p2Board);
+      setTurn(cp.turn);
+      setP1Shots(cp.p1Shots);
+      setP2Shots(cp.p2Shots);
+      setWinner(cp.winner);
+      setShotSummary(cp.shotSummary);
+      setBlastCell(cp.blastCell);
+    },
     applySnapshot: (snap) => {
       // Guest holds own fleet (or redacted P2 fleet for spectator) + redacted P1 grid
       setP2Board(snap.myOwnBoard);

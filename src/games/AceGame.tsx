@@ -47,7 +47,7 @@ interface AceRedactedSnapshot {
 
 type AceIntent = { type: "PLAY_CARD"; cardId: number };
 
-function buildAceSnapshotForSeat(
+export function buildAceSnapshotForSeat(
   targetSeat: SeatNumber | "spectator",
   src: {
     seatCount: 2 | 3 | 4;
@@ -192,6 +192,46 @@ export function AceGame({
         actionLog,
         callout,
       }),
+    getHostCheckpoint: () => ({
+      seatCount,
+      hands,
+      turnSeat,
+      trick,
+      tricksPlayed,
+      banner,
+      winnerSeat,
+      oppAction,
+      seatActions,
+      actionLog,
+      callout,
+    }),
+    restoreHostCheckpoint: (saved) => {
+      const cp = saved as {
+        seatCount: 2 | 3 | 4;
+        hands: PlayingCard[][];
+        turnSeat: number;
+        trick: Array<{ by: number; card: PlayingCard }>;
+        tricksPlayed: number;
+        banner: string;
+        winnerSeat: number | null;
+        oppAction: string;
+        seatActions: Record<number, string>;
+        actionLog: string[];
+        callout: { id: number; text: string; color: string } | null;
+      };
+      setSeatCount(cp.seatCount);
+      setHands(cp.hands);
+      setTurnSeat(cp.turnSeat);
+      setTrick(cp.trick);
+      setTricksPlayed(cp.tricksPlayed);
+      setResolving(false);
+      setBanner(cp.banner);
+      setWinnerSeat(cp.winnerSeat);
+      setOppAction(cp.oppAction);
+      setSeatActions(cp.seatActions);
+      setActionLog(cp.actionLog);
+      setCallout(cp.callout);
+    },
     applySnapshot: (snap) => {
       setSeatCount(snap.seatCount);
       setGuestSeatCounts(snap.seatCounts);
@@ -218,7 +258,7 @@ export function AceGame({
         } else {
           sfx.lose();
         }
-        onMatchEnd?.({ kind: won ? "win" : "lose" });
+        onMatchEnd?.({ kind: won ? "win" : "lose", winnerSeat: (snap.winnerSeat + 1) as SeatNumber });
       }
     },
     onGuestIntent: (act, fromSeat) => guestHandlerRef.current(act, fromSeat),
@@ -284,7 +324,7 @@ export function AceGame({
       } else {
         sfx.lose();
       }
-      onMatchEnd?.({ kind: localWon ? "win" : "lose" });
+      onMatchEnd?.({ kind: localWon ? "win" : "lose", winnerSeat: (winSeat + 1) as SeatNumber });
     },
     [remote, localSeatIdx, config.opponent, onMatchEnd],
   );

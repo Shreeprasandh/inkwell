@@ -28,9 +28,9 @@ export function LegalModal({ tab, onChangeTab, onClose }: LegalModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Inkwell Legal Notice"
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-4"
     >
-      <div className="w-full max-w-2xl border border-[#2e2e2e] bg-[#0a0a0a] text-[#ededed] flex flex-col max-h-[85vh]">
+      <div className="w-full max-w-2xl border border-[#2e2e2e] bg-[#0a0a0a] text-[#ededed] flex flex-col max-h-[85vh] animate-banner-wipe">
         <div className="px-4 py-3 border-b border-[#242424] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <button

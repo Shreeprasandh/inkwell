@@ -1,12 +1,37 @@
 import type { Metadata, Viewport } from "next";
+import { Geist_Mono } from "next/font/google";
 import { PwaRegistrar } from "@/components/PwaRegistrar";
 import "./globals.css";
 
+const geistMono = Geist_Mono({
+  subsets: ["latin"],
+  variable: "--font-geist-mono",
+  display: "swap",
+});
+
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://playinkwell.vercel.app";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(APP_URL),
   title: "INKWELL — ASCII Arcade",
   description:
     "32-game reactive ASCII arcade — Solo AI, Pass & Play, Local Ollama, and Global Online Multiplayer.",
   manifest: "/manifest.webmanifest",
+  openGraph: {
+    title: "INKWELL — ASCII Arcade",
+    description:
+      "32 classic board, card, strategy, paper, mind, and 60fps arcade games — Solo AI, Pass & Play, Daily Seeds, and Global Online Multiplayer.",
+    url: APP_URL,
+    siteName: "INKWELL",
+    type: "website",
+    images: [{ url: "/icons/icon-512.png", width: 512, height: 512, alt: "INKWELL ASCII Arcade" }],
+  },
+  twitter: {
+    card: "summary",
+    title: "INKWELL — ASCII Arcade",
+    description: "32 playable ASCII classics — Solo AI, Pass & Play, Daily Seeds & Global Online Rooms.",
+    images: ["/icons/icon-512.png"],
+  },
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
@@ -35,7 +60,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="antialiased dark">
+    <html lang="en" className={`antialiased dark ${geistMono.variable}`}>
       <body className="min-h-dvh bg-[#070707] text-[#ededed] font-mono flex flex-col safe-area-shell">
         <PwaRegistrar />
         {children}

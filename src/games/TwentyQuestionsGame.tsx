@@ -5,6 +5,11 @@ import type { MatchConfig, RemoteSession, SeatNumber } from "@/lib/ai/types";
 import { askOllama } from "@/lib/ai/ollamaClient";
 import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { createCommitment, verifyCommitment } from "@/lib/net/commitReveal";
+import {
+  clearGuestSecretCheckpoint,
+  readGuestSecretCheckpoint,
+  saveGuestSecretCheckpoint,
+} from "@/lib/net/roomPersistence";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { sfx } from "@/lib/sound/sfx";
@@ -235,8 +240,19 @@ export function TwentyQuestionsGame({
         setQuestionInput("");
         setFinalGuessInput("");
         setMyLocalSecretDisplay("");
-      } else if (snap.history.length > prevHistLenRef.current && snap.phase === "asking") {
-        sfx.click();
+      } else {
+        if (snap.history.length > prevHistLenRef.current && snap.phase === "asking") {
+          sfx.click();
+        }
+        const mySeat = remote?.localSeat ?? 1;
+        if (mySeat === snap.thinkerSeat && !localSecretRef.current && remote?.roomCode) {
+          const restored = readGuestSecretCheckpoint(remote.roomCode, "twenty-q", snap.round);
+          if (restored) {
+            localSecretRef.current = restored.secret;
+            localSaltRef.current = restored.salt;
+            setMyLocalSecretDisplay(restored.displayLabel || restored.secret);
+          }
+        }
       }
       prevHistLenRef.current = snap.history.length;
 
@@ -264,7 +280,7 @@ export function TwentyQuestionsGame({
         }
       }
     },
-    [remote?.localSeat, onMatchEnd, onScoreChange],
+    [remote, onMatchEnd, onScoreChange],
   );
 
   const { isRemote, isHost, isSpectator, localSeat, pushState, sendIntent } = useRemoteGameSync<
@@ -276,6 +292,24 @@ export function TwentyQuestionsGame({
     getSnapshot,
     applySnapshot,
     onGuestIntent: (action, fromSeat) => guestHandlerRef.current(action, fromSeat),
+    getHostCheckpoint: () => ({
+      onlineState,
+      localSecret: localSecretRef.current,
+      localSalt: localSaltRef.current,
+      displayLabel: myLocalSecretDisplay,
+    }),
+    restoreHostCheckpoint: (saved) => {
+      const cp = saved as {
+        onlineState: TwentyQOnlineState;
+        localSecret: string;
+        localSalt: string;
+        displayLabel: string;
+      };
+      localSecretRef.current = cp.localSecret || "";
+      localSaltRef.current = cp.localSalt || "";
+      setMyLocalSecretDisplay(cp.displayLabel || cp.localSecret || "");
+      setOnlineState(cp.onlineState);
+    },
   });
 
   const p1Name = remote?.seats?.[1]?.name || (isRemote ? "HOST" : "P1");
@@ -684,6 +718,16 @@ export function TwentyQuestionsGame({
       localSecretRef.current = clean.toUpperCase();
       localSaltRef.current = salt;
       setMyLocalSecretDisplay(clean.toUpperCase());
+      if (remote?.roomCode) {
+        saveGuestSecretCheckpoint({
+          roomCode: remote.roomCode,
+          gameId: "twenty-q",
+          round: onlineState.round,
+          secret: clean.toUpperCase(),
+          salt,
+          displayLabel: clean.toUpperCase(),
+        });
+      }
       setSecretWord("");
       const hintText = categoryInput.trim().slice(0, 60) || "Mystery Subject";
       setCategoryInput("");
@@ -1098,6 +1142,7 @@ export function TwentyQuestionsGame({
             type="button"
             onClick={() => {
               sfx.click();
+              clearGuestSecretCheckpoint();
               localSecretRef.current = "";
               localSaltRef.current = "";
               reportedRoundRef.current = 0;
