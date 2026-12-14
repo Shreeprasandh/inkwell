@@ -6,6 +6,7 @@ import type { GameComponentProps, RemotePacket, SeatNumber } from "@/lib/ai/type
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { useCanvasStage } from "@/lib/ascii/useCanvasStage";
 import {
+  computePullBackShot,
   CUE_FIXED_DT,
   quantizeCoord,
   stepCueWorld,
@@ -95,6 +96,7 @@ export function EightBallGame({
   const [snap, setSnap] = useState<EightBallSnapshot>(boot.snapshot);
   const [isPortrait, setIsPortrait] = useState(false);
   const [fineAim, setFineAim] = useState(false);
+  const [pullMode, setPullMode] = useState(false);
   const [powerPull, setPowerPull] = useState(0);
   const [aimDegDisplay, setAimDegDisplay] = useState(0);
   const [spinState, setSpinState] = useState<{ x: number; y: number }>({ x: 0, y: 0.12 });
@@ -109,7 +111,12 @@ export function EightBallGame({
   const aimAngleRef = useRef(0);
   const pullPowerRef = useRef(0);
   const spinRef = useRef<{ x: number; y: number }>({ x: 0, y: 0.12 });
-  const draggingFeltRef = useRef<{ mode: "aim" | "place-cue"; lastAngle: number } | null>(null);
+  const draggingFeltRef = useRef<{
+    mode: "aim" | "place-cue" | "pull";
+    lastAngle: number;
+    anchorX?: number;
+    anchorY?: number;
+  } | null>(null);
   const draggingPowerRef = useRef(false);
   const shotInProgressRef = useRef(false);
   const pendingCanonicalRef = useRef<EightBallSnapshot | null>(null);
@@ -739,6 +746,19 @@ export function EightBallGame({
       return;
     }
 
+    const distToCue = Math.hypot(pt.x - cue.x, pt.y - cue.y);
+    const pullCheck = computePullBackShot(cue.x, cue.y, pt.x, pt.y, aimAngleRef.current, 165, 10);
+    if (!needsPocketCall && (pullMode || (pullCheck.isBehindCue && distToCue >= EIGHT_BALL_RADIUS * 1.1 && distToCue <= 220))) {
+      const anchorX = pullMode ? pt.x : cue.x;
+      const anchorY = pullMode ? pt.y : cue.y;
+      const initPull = computePullBackShot(cue.x, cue.y, pt.x, pt.y, aimAngleRef.current, 155, 8, anchorX, anchorY);
+      draggingFeltRef.current = { mode: "pull", lastAngle: aimAngleRef.current, anchorX, anchorY };
+      pullPowerRef.current = initPull.power;
+      setPowerPull(initPull.power);
+      broadcastAim(aimAngleRef.current, initPull.power, spinRef.current.x, spinRef.current.y, true);
+      return;
+    }
+
     const a = Math.atan2(pt.y - cue.y, pt.x - cue.x);
     if (!fineAim) {
       aimAngleRef.current = a;
@@ -766,6 +786,24 @@ export function EightBallGame({
       return;
     }
 
+    if (drag.mode === "pull") {
+      const pullCheck = computePullBackShot(
+        cue.x,
+        cue.y,
+        pt.x,
+        pt.y,
+        aimAngleRef.current,
+        155,
+        8,
+        drag.anchorX ?? cue.x,
+        drag.anchorY ?? cue.y,
+      );
+      pullPowerRef.current = pullCheck.power;
+      setPowerPull(pullCheck.power);
+      broadcastAim(aimAngleRef.current, pullCheck.power, spinRef.current.x, spinRef.current.y);
+      return;
+    }
+
     const rawA = Math.atan2(pt.y - cue.y, pt.x - cue.x);
     let delta = rawA - drag.lastAngle;
     while (delta > Math.PI) delta -= Math.PI * 2;
@@ -779,12 +817,23 @@ export function EightBallGame({
   };
 
   const handleFeltPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (draggingFeltRef.current) {
+    const drag = draggingFeltRef.current;
+    if (drag) {
       draggingFeltRef.current = null;
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
       } catch {
         // Ignore
+      }
+      if (drag.mode === "pull") {
+        const shotPow = pullPowerRef.current;
+        if (shotPow >= 0.05) {
+          fireHumanShot(shotPow);
+        } else {
+          pullPowerRef.current = 0;
+          setPowerPull(0);
+          broadcastAim(aimAngleRef.current, 0, spinRef.current.x, spinRef.current.y, true);
+        }
       }
     }
   };
@@ -974,7 +1023,7 @@ export function EightBallGame({
           onPointerCancel={handleFeltPointerUp}
           className={`touch-none select-none border border-[#242e33] bg-[#070707] shadow-[0_18px_50px_rgba(0,0,0,0.85)] ${
             isPortrait
-              ? "w-[min(84vw,296px,calc(45dvh*6/11))] aspect-[6/11]"
+              ? "w-[min(78vw,270px,calc(38dvh*6/11))] aspect-[6/11]"
               : "w-[min(100%,880px,calc(56dvh*11/6))] aspect-[11/6]"
           } ${canActTurn ? "cursor-crosshair" : "cursor-default"}`}
           aria-label="Eight-Ball Pool canvas"
@@ -989,22 +1038,37 @@ export function EightBallGame({
         </div>
       )}
 
-      {/* Controls Strip: Fine Aim + Strike Power + Tip Spin */}
-      <div className="w-full max-w-[920px] border border-[#222c30] bg-[#080b0d]/95 p-2.5 sm:p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 select-none">
-        <div className="flex items-center gap-2 shrink-0">
+      {/* Controls Strip: Fine Aim + Pull Mode + Strike Power + Tip Spin */}
+      <div className="w-full max-w-[920px] border border-[#222c30] bg-[#080b0d]/95 p-2 sm:p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 select-none">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => {
               sfx.click();
               setFineAim((v) => !v);
             }}
-            className={`px-2.5 py-2 text-[10px] sm:text-xs font-bold border cursor-pointer ${
+            className={`px-2 py-1.5 sm:px-2.5 sm:py-2 text-[10px] sm:text-xs font-bold border cursor-pointer ${
               fineAim
                 ? "border-[#f5c451] text-[#f5c451] bg-[#f5c451]/15"
                 : "border-[#2a3338] text-[#9aa5aa] hover:text-[#ededed]"
             }`}
           >
-            {fineAim ? "⌖ FINE 0.16×" : "⌖ FINE AIM"}
+            {fineAim ? "⌖ 0.16×" : "⌖ FINE"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              sfx.click();
+              setPullMode((v) => !v);
+            }}
+            title="Toggle Pull-Shot to drag backward anywhere on felt to strike"
+            className={`px-2 py-1.5 sm:px-2.5 sm:py-2 text-[10px] sm:text-xs font-bold border cursor-pointer ${
+              pullMode
+                ? "border-[#34d399] text-[#34d399] bg-[#34d399]/15"
+                : "border-[#2a3338] text-[#9aa5aa] hover:text-[#ededed]"
+            }`}
+          >
+            {pullMode ? "↺ PULL ON" : "↺ PULL"}
           </button>
           <span className="text-[10px] text-[#7c888c] tabular-nums hidden sm:inline">{aimDegDisplay}°</span>
         </div>
@@ -1050,9 +1114,9 @@ export function EightBallGame({
             }`}
           >
             <div
-              className="absolute inset-y-0 left-0 pointer-events-none transition-[width] duration-75"
+              className="absolute inset-y-0 left-0 pointer-events-none"
               style={{
-                width: `${Math.round(powerPull * 100)}%`,
+                width: `${(powerPull * 100).toFixed(1)}%`,
                 background:
                   powerPull < 0.05
                     ? "rgba(239,68,68,0.28)"
@@ -1115,6 +1179,38 @@ export function EightBallGame({
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Pocketed Ball Return Tray */}
+      <div className="w-full max-w-[920px] flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 border border-[#192024] bg-[#060809] text-[9px] sm:text-[10px]">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-[#7c888c] font-bold">POCKETED:</span>
+          {snap.bodies.filter((b) => b.id !== 0 && b.pocketed).length === 0 ? (
+            <span className="text-[#525e63]">NONE YET · PULL BEHIND CUE BALL OR DRAG BAR TO STRIKE</span>
+          ) : (
+            snap.bodies
+              .filter((b) => b.id !== 0 && b.pocketed)
+              .map((b) => {
+                const col = POOL_BALL_COLORS[b.id]?.fill ?? "#f5f5f5";
+                const isStripe = b.id > 8;
+                return (
+                  <span
+                    key={b.id}
+                    className="w-4 h-4 rounded-full text-[7px] font-black flex items-center justify-center border border-[#070707]"
+                    style={{
+                      backgroundColor: isStripe ? "#f5f5f5" : col,
+                      color: b.id === 8 ? "#ffffff" : "#070707",
+                      boxShadow: isStripe ? `inset 0 0 0 2.5px ${col}` : undefined,
+                    }}
+                    title={`Ball #${b.id}`}
+                  >
+                    {b.id}
+                  </span>
+                );
+              })
+          )}
+        </div>
+        <span className="text-[#697479] hidden sm:inline">PULL BEHIND CUE BALL ON FELT TO SHOOT</span>
       </div>
     </div>
   );
@@ -1285,6 +1381,12 @@ function drawEightBallTable(
       aim.power,
       aim.strikeRecoil,
       EIGHT_BALL_RADIUS,
+      {
+        ferrule: "#f5f5f5",
+        shaft: "#e6d2a2",
+        butt: "#1b2429",
+        spin: aim.spin,
+      },
     );
   }
 

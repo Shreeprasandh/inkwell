@@ -7,6 +7,7 @@ import { emitAsciiFx } from "@/lib/ascii/fx";
 import { useCanvasStage } from "@/lib/ascii/useCanvasStage";
 import {
   applyShotInput,
+  computePullBackShot,
   CUE_FIXED_DT,
   quantizeCoord,
   raycastCueAim,
@@ -98,6 +99,7 @@ export function SnookerGame({
   const [snap, setSnap] = useState<SnookerSnapshot>(boot.snapshot);
   const [isPortrait, setIsPortrait] = useState(false);
   const [fineAim, setFineAim] = useState(false);
+  const [pullMode, setPullMode] = useState(false);
   const [powerPull, setPowerPull] = useState(0);
   const [aimDegDisplay, setAimDegDisplay] = useState(0);
   const [spinState, setSpinState] = useState<{ x: number; y: number }>({ x: 0, y: 0.15 });
@@ -113,7 +115,12 @@ export function SnookerGame({
   const aimAngleRef = useRef(0);
   const pullPowerRef = useRef(0);
   const spinRef = useRef<{ x: number; y: number }>({ x: 0, y: 0.15 });
-  const draggingFeltRef = useRef<{ mode: "aim" | "place-cue"; lastAngle: number } | null>(null);
+  const draggingFeltRef = useRef<{
+    mode: "aim" | "place-cue" | "pull";
+    lastAngle: number;
+    anchorX?: number;
+    anchorY?: number;
+  } | null>(null);
   const draggingPowerRef = useRef(false);
   const shotInProgressRef = useRef(false);
   const pendingCanonicalRef = useRef<SnookerSnapshot | null>(null);
@@ -729,6 +736,19 @@ export function SnookerGame({
       return;
     }
 
+    // Direct on-canvas pull-back slingshot when dragging behind the cue stick OR in Pull Mode
+    const pullCheck = computePullBackShot(cue.x, cue.y, pt.x, pt.y, aimAngleRef.current, 165, 10);
+    if (pullMode || (pullCheck.isBehindCue && distToCue >= SNOOKER_BALL_RADIUS * 1.1 && distToCue <= 220)) {
+      const anchorX = pullMode ? pt.x : cue.x;
+      const anchorY = pullMode ? pt.y : cue.y;
+      const initPull = computePullBackShot(cue.x, cue.y, pt.x, pt.y, aimAngleRef.current, 155, 8, anchorX, anchorY);
+      draggingFeltRef.current = { mode: "pull", lastAngle: aimAngleRef.current, anchorX, anchorY };
+      pullPowerRef.current = initPull.power;
+      setPowerPull(initPull.power);
+      broadcastAim(aimAngleRef.current, initPull.power, spinRef.current.x, spinRef.current.y, true);
+      return;
+    }
+
     // Direct aim toward touch point in normal mode; relative micro-adjust when Fine Aim is active
     const a = Math.atan2(pt.y - cue.y, pt.x - cue.x);
     if (!fineAim) {
@@ -767,6 +787,24 @@ export function SnookerGame({
       return;
     }
 
+    if (drag.mode === "pull") {
+      const pullCheck = computePullBackShot(
+        cue.x,
+        cue.y,
+        pt.x,
+        pt.y,
+        aimAngleRef.current,
+        155,
+        8,
+        drag.anchorX ?? cue.x,
+        drag.anchorY ?? cue.y,
+      );
+      pullPowerRef.current = pullCheck.power;
+      setPowerPull(pullCheck.power);
+      broadcastAim(aimAngleRef.current, pullCheck.power, spinRef.current.x, spinRef.current.y);
+      return;
+    }
+
     const rawA = Math.atan2(pt.y - cue.y, pt.x - cue.x);
     let delta = rawA - drag.lastAngle;
     while (delta > Math.PI) delta -= Math.PI * 2;
@@ -780,12 +818,23 @@ export function SnookerGame({
   };
 
   const handleFeltPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (draggingFeltRef.current) {
+    const drag = draggingFeltRef.current;
+    if (drag) {
       draggingFeltRef.current = null;
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
       } catch {
         // Ignore if not captured
+      }
+      if (drag.mode === "pull") {
+        const shotPow = pullPowerRef.current;
+        if (shotPow >= 0.05) {
+          fireHumanShot(shotPow);
+        } else {
+          pullPowerRef.current = 0;
+          setPowerPull(0);
+          broadcastAim(aimAngleRef.current, 0, spinRef.current.x, spinRef.current.y, true);
+        }
       }
     }
   };
@@ -839,7 +888,7 @@ export function SnookerGame({
     }, 0);
 
   return (
-    <div className="flex flex-col items-center gap-3 w-full">
+    <div className="flex flex-col items-center gap-2 sm:gap-3 w-full">
       {/* Top Scoreboard & Frame Target HUD */}
       <div className="w-full max-w-[920px] grid grid-cols-3 items-center gap-2 border border-[#252420] bg-[#0a0b09]/95 px-2.5 sm:px-4 py-2 tabular-nums">
         {/* P1 Score */}
@@ -969,8 +1018,8 @@ export function SnookerGame({
           onPointerCancel={handleFeltPointerUp}
           className={`touch-none select-none border border-[#2e261c] bg-[#070707] shadow-[0_18px_50px_rgba(0,0,0,0.85)] ${
             isPortrait
-              ? "w-[min(92vw,356px,calc(64dvh*6/11))] aspect-[6/11]"
-              : "w-[min(100%,920px,calc(64dvh*11/6))] aspect-[11/6]"
+              ? "w-[min(78vw,270px,calc(38dvh*6/11))] aspect-[6/11]"
+              : "w-[min(100%,920px,calc(58dvh*11/6))] aspect-[11/6]"
           } ${canActTurn ? "cursor-crosshair" : "cursor-default"}`}
           aria-label="Snooker table canvas"
         />
@@ -986,23 +1035,38 @@ export function SnookerGame({
         )}
       </div>
 
-      {/* Ergonomic Strike Pull-Bar + Fine Aim + Cue Tip Spin Selector */}
-      <div className="w-full max-w-[920px] border border-[#252420] bg-[#0a0b09]/95 p-2.5 sm:p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 select-none">
-        {/* Fine Aim & Quick Angle Info */}
-        <div className="flex items-center gap-2 shrink-0">
+      {/* Ergonomic Strike Pull-Bar + Fine Aim + Pull-Shot + Cue Tip Spin Selector */}
+      <div className="w-full max-w-[920px] border border-[#252420] bg-[#0a0b09]/95 p-2 sm:p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 select-none">
+        {/* Fine Aim & Direct Pull Mode */}
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => {
               sfx.click();
               setFineAim((v) => !v);
             }}
-            className={`px-2.5 py-2 text-[10px] sm:text-xs font-bold border cursor-pointer ${
+            className={`px-2 py-1.5 sm:px-2.5 sm:py-2 text-[10px] sm:text-xs font-bold border cursor-pointer ${
               fineAim
                 ? "border-[#f5c451] text-[#f5c451] bg-[#f5c451]/15"
                 : "border-[#2e2e2e] text-[#9a9589] hover:text-[#ededed]"
             }`}
           >
-            {fineAim ? "⌖ FINE 0.16×" : "⌖ FINE AIM"}
+            {fineAim ? "⌖ 0.16×" : "⌖ FINE"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              sfx.click();
+              setPullMode((v) => !v);
+            }}
+            title="Aim anywhere on table, or toggle Pull-Shot to drag backward anywhere on felt to strike"
+            className={`px-2 py-1.5 sm:px-2.5 sm:py-2 text-[10px] sm:text-xs font-bold border cursor-pointer ${
+              pullMode
+                ? "border-[#34d399] text-[#34d399] bg-[#34d399]/15"
+                : "border-[#2e2e2e] text-[#9a9589] hover:text-[#ededed]"
+            }`}
+          >
+            {pullMode ? "↺ PULL ON" : "↺ PULL"}
           </button>
           <span className="text-[10px] text-[#7a756b] tabular-nums hidden sm:inline">
             {aimDegDisplay}°
@@ -1050,11 +1114,11 @@ export function SnookerGame({
                   : "border-[#3a3326] bg-[#0c0b09]"
             }`}
           >
-            {/* Dynamic Fill Gradient */}
+            {/* Dynamic Fill Gradient (lag-free immediate pointer response) */}
             <div
-              className="absolute inset-y-0 left-0 pointer-events-none transition-[width] duration-75"
+              className="absolute inset-y-0 left-0 pointer-events-none"
               style={{
-                width: `${Math.round(powerPull * 100)}%`,
+                width: `${(powerPull * 100).toFixed(1)}%`,
                 background:
                   powerPull < 0.05
                     ? "rgba(239,68,68,0.28)"
@@ -1116,6 +1180,51 @@ export function SnookerGame({
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Pocketed Ball Return Tray */}
+      <div className="w-full max-w-[920px] flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 border border-[#1d1c18] bg-[#070706] text-[9px] sm:text-[10px]">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-[#7a756b] font-bold">POCKETED:</span>
+          {(() => {
+            const redsPocketed = snap.bodies.filter((b) => b.kind === "red" && b.pocketed).length;
+            const colorsPocketed = snap.bodies.filter(
+              (b) => b.kind !== "red" && b.kind !== "cue" && b.pocketed,
+            );
+            if (redsPocketed === 0 && colorsPocketed.length === 0) {
+              return <span className="text-[#56534b]">NONE YET · PULL BEHIND CUE BALL OR DRAG BAR</span>;
+            }
+            return (
+              <>
+                {Array.from({ length: redsPocketed }, (_, idx) => (
+                  <span
+                    key={`r-${idx}`}
+                    className="w-3 h-3 rounded-full border border-[#450a0a] shadow-inner"
+                    style={{ background: "radial-gradient(circle at 30% 30%, #fca5a5, #dc2626 45%, #7f1d1d)" }}
+                    title="Pocketed Red (1 pt)"
+                  />
+                ))}
+                {colorsPocketed.map((b) => {
+                  const st = BALL_STYLES[b.kind] ?? BALL_STYLES.red;
+                  return (
+                    <span
+                      key={b.id}
+                      className="w-3.5 h-3.5 rounded-full border border-[#070707] text-[7px] font-black flex items-center justify-center"
+                      style={{
+                        background: `radial-gradient(circle at 30% 30%, ${st.spec}, ${st.fill} 45%, ${st.shade})`,
+                        color: b.kind === "yellow" || b.kind === "pink" ? "#070707" : "#ffffff",
+                      }}
+                      title={`${b.kind.toUpperCase()} (${b.value})`}
+                    >
+                      {b.value}
+                    </span>
+                  );
+                })}
+              </>
+            );
+          })()}
+        </div>
+        <span className="text-[#787166] hidden sm:inline">PULL BEHIND CUE BALL ON FELT TO SHOOT</span>
       </div>
     </div>
   );

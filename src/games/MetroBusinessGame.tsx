@@ -22,16 +22,16 @@ import {
   computeBotBuyDecision,
   computeMaxLiquidation,
   createInitialMetroState,
-  DISTRICT_LABELS,
   evaluateBotTradeOffer,
   finishPostAction,
   getBankSupply,
+  getBoardTiles,
   getDistrictSibling,
   getDistrictTiles,
   getUnmortgageCost,
   isOwnableTile,
+  METRO_BOARD_META,
   METRO_SEAT_META,
-  METRO_TILES,
   ownsFullDistrict,
   PAYDAY_PASS_BONUS,
   pickBotLiquidationAction,
@@ -41,6 +41,7 @@ import {
   settleOrBankrupt,
   startTileAuction,
   WIRE_CARDS,
+  type MetroBoardId,
   type MetroCardSpec,
   type MetroDistrict,
   type MetroHostCheckpoint,
@@ -114,7 +115,7 @@ function getTileIcon(tile: MetroTileSpec): string {
     case "payday":
       return "↗ PAYDAY";
     case "lockup":
-      return "▦ LOCKUP";
+      return "▦ LOCK";
     case "plaza":
       return "◈ PLAZA";
     case "warrant":
@@ -133,6 +134,8 @@ function getTileIcon(tile: MetroTileSpec): string {
       return "";
   }
 }
+
+const BOARD_IDS: readonly MetroBoardId[] = ["metropolis", "neotokyo", "sovereign", "shuffled"];
 
 export function MetroBusinessGame({
   config,
@@ -155,7 +158,7 @@ export function MetroBusinessGame({
   const [boot] = useState(() => {
     const seed = getActiveMatchSeed() ?? generateMatchSeed();
     const prng = mulberry32(hashSeed(seed));
-    const init = createInitialMetroState(defaultSeatCount, "blitz", prng);
+    const init = createInitialMetroState(defaultSeatCount, "blitz", prng, "metropolis", seed);
     return { seed, prng, init };
   });
 
@@ -438,16 +441,23 @@ export function MetroBusinessGame({
   );
 
   const reinitPreMatch = useCallback(
-    (newSeats: 2 | 3 | 4, newPreset: MetroPreset) => {
+    (newSeats: 2 | 3 | 4, newPreset: MetroPreset, newBoardId: MetroBoardId = snapRef.current.boardId ?? "metropolis") => {
       if (remote && remote.role !== "host") return;
       if (snapRef.current.hasStarted || snapRef.current.rolling || hopJob) return;
-      const freshPrng = mulberry32(hashSeed(seedRef.current));
+      const freshSeed = newBoardId === "shuffled" ? `${seedRef.current}-${Date.now() % 10000}` : seedRef.current;
+      const freshPrng = mulberry32(hashSeed(freshSeed));
       rngStepRef.current = 0;
       prngRef.current = freshPrng;
-      const init = createInitialMetroState(newSeats, newPreset, () => {
-        rngStepRef.current += 1;
-        return prngRef.current();
-      });
+      const init = createInitialMetroState(
+        newSeats,
+        newPreset,
+        () => {
+          rngStepRef.current += 1;
+          return prngRef.current();
+        },
+        newBoardId,
+        freshSeed,
+      );
       wireOrderRef.current = init.wireOrder;
       auditOrderRef.current = init.auditOrder;
       wireCursorRef.current = 0;
@@ -622,7 +632,7 @@ export function MetroBusinessGame({
         hopJob.rollSum,
       );
       setHopJob(null);
-      const arrivedTile = METRO_TILES[resolved.players[hopJob.playerIdx]?.pos ?? 0];
+      const arrivedTile = getBoardTiles(resolved.boardId, resolved.boardSeed)[resolved.players[hopJob.playerIdx]?.pos ?? 0];
       if (arrivedTile?.kind === "warrant" || resolved.phase === "DEBT_SETTLE") {
         commitState(resolved, { sound: "bust" });
       } else if (arrivedTile?.kind === "wire" || arrivedTile?.kind === "audit") {
@@ -651,11 +661,15 @@ export function MetroBusinessGame({
       if (s.phase === "GAME_OVER" || s.rolling || hopJob) return;
 
       if (act.type === "SET_SEATS") {
-        reinitPreMatch(act.seatCount, s.preset);
+        reinitPreMatch(act.seatCount, s.preset, s.boardId ?? "metropolis");
         return;
       }
       if (act.type === "SET_PRESET") {
-        reinitPreMatch(s.seatCount, act.preset);
+        reinitPreMatch(s.seatCount, act.preset, s.boardId ?? "metropolis");
+        return;
+      }
+      if (act.type === "SET_BOARD") {
+        reinitPreMatch(s.seatCount, s.preset, act.boardId);
         return;
       }
 
@@ -722,7 +736,9 @@ export function MetroBusinessGame({
       }
 
       if (act.type === "BUY_DEED" && s.phase === "BUY_OR_AUCTION") {
-        const tile = METRO_TILES[actor.pos];
+        const tiles = getBoardTiles(s.boardId, s.boardSeed);
+        const meta = METRO_BOARD_META[s.boardId ?? "metropolis"];
+        const tile = tiles[actor.pos];
         if (!isOwnableTile(tile) || s.owners[actor.pos] !== -1 || actor.cash < tile.price) return;
         const next = cloneSnapshot(s);
         next.players[actorIdx].cash -= tile.price;
@@ -731,7 +747,7 @@ export function MetroBusinessGame({
         next.logs = [`${getSharedSeatLabel(actorIdx)} BOUGHT ${tile.name} FOR $${tile.price}`, ...next.logs].slice(0, 6);
         const completed = tile.district && ownsFullDistrict(next, actorIdx, tile.district);
         if (completed) {
-          next.lastCallout = `★ ${getSharedSeatLabel(actorIdx)} COMPLETED ${DISTRICT_LABELS[tile.district!]} PAIR!`;
+          next.lastCallout = `★ ${getSharedSeatLabel(actorIdx)} COMPLETED ${meta.districtLabels[tile.district!]} PAIR!`;
         }
         commitState(finishPostAction(next), { sound: completed ? "build" : "coin" });
         return;
@@ -746,7 +762,7 @@ export function MetroBusinessGame({
       if (act.type === "BUILD_HOUSE" && s.phase === "MANAGE") {
         if (!canBuildHouse(s, actorIdx, act.tileIdx).ok) return;
         const next = cloneSnapshot(s);
-        const tile = METRO_TILES[act.tileIdx];
+        const tile = getBoardTiles(next.boardId, next.boardSeed)[act.tileIdx];
         next.players[actorIdx].cash -= tile.buildCost;
         next.houses[act.tileIdx] += 1;
         const level = next.houses[act.tileIdx];
@@ -761,7 +777,7 @@ export function MetroBusinessGame({
       if (act.type === "SELL_HOUSE" && (s.phase === "MANAGE" || s.phase === "DEBT_SETTLE")) {
         if (!canSellHouse(s, actorIdx, act.tileIdx).ok) return;
         const next = cloneSnapshot(s);
-        const tile = METRO_TILES[act.tileIdx];
+        const tile = getBoardTiles(next.boardId, next.boardSeed)[act.tileIdx];
         const refund = Math.floor(tile.buildCost / 2);
         next.houses[act.tileIdx] -= 1;
         next.players[actorIdx].cash += refund;
@@ -774,7 +790,7 @@ export function MetroBusinessGame({
       if (act.type === "MORTGAGE" && (s.phase === "MANAGE" || s.phase === "DEBT_SETTLE")) {
         if (!canMortgageTile(s, actorIdx, act.tileIdx).ok) return;
         const next = cloneSnapshot(s);
-        const tile = METRO_TILES[act.tileIdx];
+        const tile = getBoardTiles(next.boardId, next.boardSeed)[act.tileIdx];
         next.mortgaged[act.tileIdx] = 1;
         next.players[actorIdx].cash += tile.mortgage;
         next.lastCallout = `${getSharedSeatLabel(actorIdx)} MORTGAGED ${tile.short} (+$${tile.mortgage})`;
@@ -786,7 +802,7 @@ export function MetroBusinessGame({
       if (act.type === "UNMORTGAGE" && s.phase === "MANAGE") {
         if (!canUnmortgageTile(s, actorIdx, act.tileIdx).ok) return;
         const next = cloneSnapshot(s);
-        const tile = METRO_TILES[act.tileIdx];
+        const tile = getBoardTiles(next.boardId, next.boardSeed)[act.tileIdx];
         const cost = getUnmortgageCost(tile);
         next.mortgaged[act.tileIdx] = 0;
         next.players[actorIdx].cash -= cost;
@@ -1050,21 +1066,28 @@ export function MetroBusinessGame({
     ? tradeTargetIdx
     : (validTradeTargets[0]?.i ?? 0);
 
-  const inspectedTile = inspectedTileIdx !== null ? METRO_TILES[inspectedTileIdx] : null;
+  const boardId: MetroBoardId = snap.boardId ?? "metropolis";
+  const boardMeta = METRO_BOARD_META[boardId];
+  const boardTiles = useMemo(
+    () => getBoardTiles(boardId, snap.boardSeed),
+    [boardId, snap.boardSeed],
+  );
+
+  const inspectedTile = inspectedTileIdx !== null ? boardTiles[inspectedTileIdx] : null;
   const canInspectManage =
     inspectedTile &&
     snap.owners[inspectedTile.idx] === snap.turnIdx &&
     snap.phase === "MANAGE" &&
     canControlActor(snap.turnIdx);
 
-  const buyTile = snap.phase === "BUY_OR_AUCTION" && activePlayer ? METRO_TILES[activePlayer.pos] : null;
+  const buyTile = snap.phase === "BUY_OR_AUCTION" && activePlayer ? boardTiles[activePlayer.pos] : null;
   const buySibling = buyTile ? getDistrictSibling(buyTile.idx) : null;
   const buyCompletesPair = buySibling !== null && snap.owners[buySibling] === snap.turnIdx;
   const buyBlocksRival = buySibling !== null && snap.owners[buySibling] >= 0 && snap.owners[buySibling] !== snap.turnIdx;
   const canBuyAct = canControlActor(snap.turnIdx);
 
   const auctionState = snap.phase === "AUCTION" ? snap.auction : null;
-  const auctionTile = auctionState ? METRO_TILES[auctionState.tileIdx] : null;
+  const auctionTile = auctionState ? boardTiles[auctionState.tileIdx] : null;
   const auctionMinNext = auctionState ? (auctionState.highIdx === null ? auctionState.minBid : auctionState.highBid + 5) : 0;
   const auctionBidder = auctionState ? snap.players[auctionState.turnIdx] : null;
   const canBidNow = auctionState ? canControlActor(auctionState.turnIdx) : false;
@@ -1080,586 +1103,712 @@ export function MetroBusinessGame({
 
   const quickBuildIdx =
     snap.phase === "MANAGE" && activePlayer
-      ? METRO_TILES.findIndex((t) => t.kind === "street" && canBuildHouse(snap, snap.turnIdx, t.idx).ok)
+      ? boardTiles.findIndex((t) => t.kind === "street" && canBuildHouse(snap, snap.turnIdx, t.idx).ok)
       : -1;
 
   return (
-    <div className="flex flex-col xl:flex-row items-center xl:items-start justify-center gap-4 sm:gap-5 w-full">
+    <div className="flex flex-col xl:flex-row items-center xl:items-start justify-center gap-3.5 sm:gap-5 w-full">
       {/* ================================================================= */}
-      {/* LEFT / TOP: 7x7 NOIR BOARD WITH CENTER 5x5 EXCHANGE CONSOLE       */}
+      {/* LEFT / TOP: MAP SELECTOR + 7x7 BOARD WITH ARCHITECTURAL PLAZA     */}
       {/* ================================================================= */}
-      <div className="w-full max-w-[366px] sm:max-w-[500px] xl:max-w-[520px] border-2 border-[#3b2f1a] bg-[#080706]/95 p-1 sm:p-2 shadow-[0_18px_48px_rgba(0,0,0,0.72)] shrink-0">
-        <div
-          className="relative grid gap-[2px] sm:gap-[3px] aspect-square"
-          style={{
-            gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
-            gridTemplateRows: "repeat(7, minmax(0, 1fr))",
-          }}
-        >
-          {/* 24 Perimeter Tiles */}
-          {METRO_TILES.map((tile) => {
-            const ownerIdx = snap.owners[tile.idx];
-            const isMortgaged = snap.mortgaged[tile.idx] === 1;
-            const houseCount = snap.houses[tile.idx] ?? 0;
-            const ownerMeta = ownerIdx >= 0 ? METRO_SEAT_META[ownerIdx % 4] : null;
-            const riders = playersByTile.get(tile.idx) ?? [];
-            const activeStanding = riders.includes(snap.turnIdx) && snap.phase !== "GAME_OVER";
-            const isInspected = inspectedTileIdx === tile.idx;
-            const liveRent = ownerIdx >= 0 && !isMortgaged ? calculateTileRentText(snap, tile) : null;
-
-            const isCorner =
-              tile.idx === 0 || tile.idx === 6 || tile.idx === 12 || tile.idx === 18;
-
-            return (
-              <button
-                key={tile.idx}
-                type="button"
-                onClick={() => {
-                  sfx.click();
-                  setInspectedTileIdx((prev) => (prev === tile.idx ? null : tile.idx));
-                }}
-                style={{
-                  gridRowStart: tile.row + 1,
-                  gridColumnStart: tile.col + 1,
-                  borderColor: isInspected
-                    ? "#f5c451"
-                    : activeStanding
-                      ? activeSeatMeta.hex
-                      : ownerMeta
-                        ? `${ownerMeta.hex}80`
-                        : "#23211e",
-                  backgroundColor: isCorner ? "#12100d" : "#0d0c0a",
-                }}
-                className={`relative border flex flex-col justify-between p-[2px] sm:p-1 text-left overflow-hidden cursor-pointer transition-all hover:brightness-125 ${
-                  isMortgaged ? "opacity-50" : ""
-                } ${activeStanding ? "ring-1 ring-[#f5c451]/60 z-10" : ""}`}
-                title={`${tile.name}${tile.price ? ` · $${tile.price}` : ""}`}
-              >
-                {/* Top District Ribbon / House Pips */}
-                {tile.kind === "street" ? (
-                  <div
-                    className="w-full h-[6px] sm:h-[9px] flex items-center justify-center gap-[2px] px-[2px]"
-                    style={{ backgroundColor: tile.colorHex }}
-                  >
-                    {houseCount === 4 ? (
-                      <span className="text-[7px] sm:text-[9px] leading-none font-black text-[#070707]">
-                        ★
-                      </span>
-                    ) : (
-                      Array.from({ length: houseCount }).map((_, hIdx) => (
-                        <span
-                          key={hIdx}
-                          className="w-1 h-1 sm:w-1.5 sm:h-1.5 bg-[#070707] border border-white/50"
-                        />
-                      ))
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between text-[7px] sm:text-[9px] leading-none font-bold px-[1px]">
-                    <span style={{ color: tile.colorHex }}>
-                      {isCorner ? getTileIcon(tile) : getTileIcon(tile)}
-                    </span>
-                    {ownerMeta && (
-                      <span
-                        className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full"
-                        style={{ backgroundColor: ownerMeta.hex }}
-                      />
-                    )}
-                  </div>
-                )}
-
-                {/* Title & Price/Rent */}
-                <div className="flex flex-col items-center justify-center leading-tight my-auto">
-                  <span className="text-[8px] sm:text-[10px] font-bold tracking-tight text-[#ededed] truncate max-w-full">
-                    {tile.short}
-                  </span>
-                  {tile.price > 0 ? (
-                    <span
-                      className="text-[7px] sm:text-[9px] font-bold tabular-nums"
-                      style={{ color: isMortgaged ? "#ef4444" : ownerMeta ? ownerMeta.hex : "#9a9486" }}
-                    >
-                      {isMortgaged ? "MORT" : liveRent ?? `$${tile.price}`}
-                    </span>
-                  ) : tile.taxAmount ? (
-                    <span className="text-[7px] sm:text-[9px] font-bold text-[#f87171] tabular-nums">
-                      -${tile.taxAmount}
-                    </span>
-                  ) : tile.idx === 0 ? (
-                    <span className="text-[6px] sm:text-[8px] text-[#f5c451]">+$150</span>
-                  ) : null}
-                </div>
-
-                {/* Owner corner bar for streets */}
-                {tile.kind === "street" && ownerMeta && (
-                  <div
-                    className="absolute bottom-0 right-0 w-2 h-2 sm:w-2.5 sm:h-2.5 border-t border-l border-[#080706]"
-                    style={{ backgroundColor: ownerMeta.hex }}
-                  />
-                )}
-
-                {/* Player Tokens (Auto-sized so all tokens stay clearly spotted!) */}
-                {riders.length > 0 && (
-                  <div
-                    className={`absolute inset-x-0 bottom-[2px] flex items-center justify-center pointer-events-none z-20 ${
-                      riders.length > 2 ? "flex-wrap gap-[1px]" : "gap-[2px]"
+      <div className="w-full max-w-[368px] sm:max-w-[520px] xl:max-w-[556px] flex flex-col gap-1.5 shrink-0">
+        {(!remote || remote.role === "host") && !snap.hasStarted && !snap.rolling && !hopJob && (
+          <div className="flex flex-wrap items-center justify-between gap-1.5 px-2 py-1.5 border border-[#2a241b] bg-[#0a0907]/95 text-[9px] sm:text-[10px]">
+            <span className="text-[#8f897c] font-bold tracking-wider">CITY BOARD:</span>
+            <div className="flex flex-wrap items-center gap-1">
+              {BOARD_IDS.map((id) => {
+                const m = METRO_BOARD_META[id];
+                const active = boardId === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => fireForActor(snap.turnIdx, { type: "SET_BOARD", boardId: id })}
+                    title={m.tagline}
+                    className={`px-2 py-0.5 border font-bold uppercase cursor-pointer transition-colors ${
+                      active
+                        ? "bg-white/10 text-[#f5f5f5]"
+                        : "border-[#26231d] text-[#858075] hover:text-[#ededed]"
                     }`}
+                    style={active ? { borderColor: m.accent, color: m.accent } : undefined}
                   >
-                    {riders.map((rIdx) => {
-                      const rm = METRO_SEAT_META[rIdx % 4];
-                      const isHopping = hopJob !== null && hopJob.playerIdx === rIdx;
-                      const inJail = tile.idx === 6 && snap.players[rIdx]?.inLockup;
-                      const small = riders.length > 1;
-                      return (
-                        <span
-                          key={`tok-${rIdx}`}
-                          className={`rounded-full border border-[#070707] flex items-center justify-center font-black shadow-[0_2px_6px_rgba(0,0,0,0.95)] ${
-                            small
-                              ? "w-3 h-3 sm:w-4 sm:h-4 text-[7px] sm:text-[9px]"
-                              : "w-4 h-4 sm:w-[22px] sm:h-[22px] text-[9px] sm:text-xs"
-                          } ${rIdx === localIdx ? "ring-1 sm:ring-2 ring-white" : ""} ${
-                            isHopping ? "animate-token-hop" : ""
-                          } ${inJail ? "opacity-80 ring-1 ring-[#ef4444]" : ""}`}
-                          style={{ backgroundColor: rm.hex, color: "#070707" }}
-                        >
-                          {rm.emblem}
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
-              </button>
-            );
-          })}
-
-          {/* =============================================================== */}
-          {/* CENTER 5x5 COMMAND CONSOLE (Interactive Exchange Floor)         */}
-          {/* =============================================================== */}
-          <div
-            style={{ gridColumn: "2 / 7", gridRow: "2 / 7" }}
-            className="border border-[#2a241b] bg-[#0a0908]/95 p-2 sm:p-3.5 flex flex-col justify-between relative overflow-hidden"
-          >
-            {/* Top Turn & Round Header */}
-            <div className="flex items-center justify-between gap-1 border-b border-[#1f1c17] pb-1.5 text-[9px] sm:text-[11px] tabular-nums">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: activeSeatMeta.hex }}
-                />
-                <span className="font-bold truncate" style={{ color: activeSeatMeta.hex }}>
-                  {snap.phase === "AUCTION"
-                    ? `BID: ${getSeatLabel(activeActorIdx)}`
-                    : snap.phase === "TRADE_RESPONSE"
-                      ? `DEAL: ${getSeatLabel(activeActorIdx)}`
-                      : getSeatLabel(snap.turnIdx)}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0 text-[#9c9587]">
-                <span>{snap.maxRounds ? `R${snap.round}/${snap.maxRounds}` : `R${snap.round}`}</span>
-                {secondsLeft !== null && (
-                  <span
-                    className={`px-1 border ${
-                      secondsLeft <= 5 ? "border-[#ef4444] text-[#ef4444] animate-urgency-pulse" : "border-[#2a241b]"
-                    }`}
-                  >
-                    {secondsLeft}s
-                  </span>
-                )}
-              </div>
+                    {id === "shuffled" && active ? "↻ REMIX" : m.short}
+                  </button>
+                );
+              })}
             </div>
+          </div>
+        )}
 
-            {/* Tile Inspector View (When player taps any perimeter tile) */}
-            {inspectedTile ? (
-              <div className="flex-1 flex flex-col justify-between py-1.5 gap-1">
-                <div className="flex items-center justify-between gap-1 border-b border-[#221f1a] pb-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 shrink-0"
-                      style={{ backgroundColor: inspectedTile.colorHex }}
-                    />
-                    <span className="text-[11px] sm:text-xs font-bold text-[#f2f2f2] truncate">
-                      {inspectedTile.name}
+        <div
+          className="border-2 bg-[#070605]/95 p-1 sm:p-2 shadow-[0_20px_54px_rgba(0,0,0,0.82)]"
+          style={{ borderColor: `${boardMeta.accent}44` }}
+        >
+          <div
+            className="relative grid gap-[2px] sm:gap-[3px] aspect-square"
+            style={{
+              gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
+              gridTemplateRows: "repeat(7, minmax(0, 1fr))",
+            }}
+          >
+            {/* 24 Architectural Perimeter Tiles */}
+            {boardTiles.map((tile) => {
+              const ownerIdx = snap.owners[tile.idx];
+              const isMortgaged = snap.mortgaged[tile.idx] === 1;
+              const houseCount = snap.houses[tile.idx] ?? 0;
+              const ownerMeta = ownerIdx >= 0 ? METRO_SEAT_META[ownerIdx % 4] : null;
+              const riders = playersByTile.get(tile.idx) ?? [];
+              const activeStanding = riders.includes(snap.turnIdx) && snap.phase !== "GAME_OVER";
+              const isInspected = inspectedTileIdx === tile.idx;
+              const liveRent = ownerIdx >= 0 && !isMortgaged ? calculateTileRentText(snap, tile, boardTiles) : null;
+
+              const isCorner =
+                tile.idx === 0 || tile.idx === 6 || tile.idx === 12 || tile.idx === 18;
+
+              return (
+                <button
+                  key={tile.idx}
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    setInspectedTileIdx((prev) => (prev === tile.idx ? null : tile.idx));
+                  }}
+                  style={{
+                    gridRowStart: tile.row + 1,
+                    gridColumnStart: tile.col + 1,
+                    borderColor: isInspected
+                      ? "#f5c451"
+                      : activeStanding
+                        ? activeSeatMeta.hex
+                        : ownerMeta
+                          ? `${ownerMeta.hex}99`
+                          : "#24211c",
+                    backgroundColor: isCorner
+                      ? "#12100c"
+                      : ownerMeta
+                        ? `${ownerMeta.hex}0b`
+                        : "#0c0b09",
+                  }}
+                  className={`relative border flex flex-col justify-between p-[2px] sm:p-1 text-left overflow-hidden cursor-pointer transition-all hover:brightness-125 ${
+                    isMortgaged ? "opacity-50" : ""
+                  } ${activeStanding ? "ring-1 ring-[#f5c451]/70 z-10" : ""}`}
+                  title={`${tile.name}${tile.price ? ` · $${tile.price}` : ""}`}
+                >
+                  {/* Top District Header Ribbon / Sculpted Houses / Special Header */}
+                  {tile.kind === "street" ? (
+                    <div
+                      className="w-full h-[8px] sm:h-[11px] flex items-center justify-between px-[3px] shrink-0 shadow-[inset_0_-1px_0_rgba(0,0,0,0.45)]"
+                      style={{ backgroundColor: tile.colorHex }}
+                    >
+                      <div className="flex items-center gap-[1.5px]">
+                        {houseCount === 4 ? (
+                          <span className="text-[8px] sm:text-[10px] leading-none font-black text-[#070707]">
+                            🏛
+                          </span>
+                        ) : (
+                          Array.from({ length: houseCount }).map((_, hIdx) => (
+                            <span
+                              key={hIdx}
+                              className="text-[7px] sm:text-[9px] leading-none font-black text-[#070707]"
+                            >
+                              ⌂
+                            </span>
+                          ))
+                        )}
+                      </div>
+                      {ownerMeta && (
+                        <span
+                          className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full border border-[#070707]"
+                          style={{ backgroundColor: ownerMeta.hex }}
+                        />
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between text-[6.5px] sm:text-[8.5px] leading-none font-bold px-[1px] shrink-0">
+                      <span style={{ color: tile.colorHex }} className="truncate">
+                        {isCorner ? (
+                          <>
+                            <span className="sm:hidden">{getTileIcon(tile).split(" ")[0]}</span>
+                            <span className="hidden sm:inline">{getTileIcon(tile)}</span>
+                          </>
+                        ) : (
+                          getTileIcon(tile)
+                        )}
+                      </span>
+                      {ownerMeta && (
+                        <span
+                          className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: ownerMeta.hex }}
+                        />
+                      )}
+                    </div>
+                  )}
+
+                  {/* Center Property / Landmark Title & Economy Figure */}
+                  <div className="flex flex-col items-center justify-center leading-tight px-[1px] my-auto">
+                    <span className="text-[7.5px] sm:text-[9.5px] font-bold tracking-tight text-[#f0ede6] truncate max-w-full">
+                      {isCorner && tile.idx === 0
+                        ? "START"
+                        : tile.short}
                     </span>
+                    {tile.price > 0 ? (
+                      <span
+                        className="text-[6.5px] sm:text-[8.5px] font-bold tabular-nums"
+                        style={{ color: isMortgaged ? "#ef4444" : ownerMeta ? ownerMeta.hex : "#9e9688" }}
+                      >
+                        {isMortgaged ? "MORT" : liveRent ?? `$${tile.price}`}
+                      </span>
+                    ) : tile.taxAmount ? (
+                      <span className="text-[6.5px] sm:text-[8.5px] font-bold text-[#f87171] tabular-nums">
+                        -${tile.taxAmount}
+                      </span>
+                    ) : tile.idx === 0 ? (
+                      <span className="text-[6.5px] sm:text-[8px] font-bold text-[#f5c451]">+$150</span>
+                    ) : tile.idx === 6 ? (
+                      <span className="text-[6px] sm:text-[7.5px] text-[#94a3b8]">BAIL $50</span>
+                    ) : null}
                   </div>
+
+                  {/* Dedicated Non-Overlapping Token Dock along Bottom Strip */}
+                  <div className="min-h-[11px] sm:min-h-[16px] w-full flex items-center justify-center shrink-0">
+                    {riders.length > 0 && (
+                      <div className="flex items-center justify-center gap-[1px] sm:gap-[1.5px] pointer-events-none z-20">
+                        {riders.map((rIdx) => {
+                          const rm = METRO_SEAT_META[rIdx % 4];
+                          const isHopping = hopJob !== null && hopJob.playerIdx === rIdx;
+                          const inJail = tile.idx === 6 && snap.players[rIdx]?.inLockup;
+                          const compact = riders.length > 2;
+                          return (
+                            <span
+                              key={`tok-${rIdx}`}
+                              className={`rounded-full border border-[#070707] flex items-center justify-center font-black shadow-[0_2px_6px_rgba(0,0,0,0.95)] ${
+                                compact
+                                  ? "w-[9px] h-[9px] sm:w-3.5 sm:h-3.5 text-[5.5px] sm:text-[8px]"
+                                  : riders.length === 2
+                                    ? "w-3 h-3 sm:w-4 sm:h-4 text-[7px] sm:text-[9px]"
+                                    : "w-3.5 h-3.5 sm:w-[20px] sm:h-[20px] text-[8px] sm:text-[11px]"
+                              } ${rIdx === localIdx ? "ring-1 sm:ring-2 ring-white" : ""} ${
+                                isHopping ? "animate-token-hop" : ""
+                              } ${inJail ? "opacity-80 ring-1 ring-[#ef4444]" : ""}`}
+                              style={{ backgroundColor: rm.hex, color: "#070707" }}
+                            >
+                              {rm.emblem}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+
+            {/* =============================================================== */}
+            {/* CENTER 5x5 ARCHITECTURAL PLAZA (Deed Certificate / Cards / Dice)*/}
+            {/* =============================================================== */}
+            <div
+              style={{
+                gridColumn: "2 / 7",
+                gridRow: "2 / 7",
+                backgroundImage:
+                  "radial-gradient(circle at 50% 42%, rgba(255,255,255,0.03), transparent 72%), linear-gradient(rgba(255,255,255,0.018) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.018) 1px, transparent 1px)",
+                backgroundSize: "100% 100%, 24px 24px, 24px 24px",
+              }}
+              className="border border-[#2a241b] bg-[#090807] p-2 sm:p-3.5 flex flex-col justify-between relative overflow-hidden"
+            >
+              {/* Top City Crest, Turn & Bank Counter */}
+              <div className="flex items-center justify-between gap-1 border-b border-[#1f1c17] pb-1.5 text-[8.5px] sm:text-[11px] tabular-nums">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: activeSeatMeta.hex }}
+                  />
+                  <span className="font-bold truncate" style={{ color: activeSeatMeta.hex }}>
+                    {snap.phase === "AUCTION"
+                      ? `BID: ${getSeatLabel(activeActorIdx)}`
+                      : snap.phase === "TRADE_RESPONSE"
+                        ? `DEAL: ${getSeatLabel(activeActorIdx)}`
+                        : getSeatLabel(snap.turnIdx)}
+                  </span>
+                  <span
+                    className="hidden sm:inline px-1.5 py-[1px] text-[8px] border font-bold"
+                    style={{ borderColor: `${boardMeta.accent}55`, color: boardMeta.accent }}
+                  >
+                    {boardMeta.short}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0 text-[#9c9587]">
+                  <span className="hidden sm:inline text-[9px] text-[#7a7468]">
+                    ⌂{bankSupply.housesLeft} 🏛{bankSupply.towersLeft}
+                  </span>
+                  <span>{snap.maxRounds ? `R${snap.round}/${snap.maxRounds}` : `R${snap.round}`}</span>
+                  {secondsLeft !== null && (
+                    <span
+                      className={`px-1 border ${
+                        secondsLeft <= 5 ? "border-[#ef4444] text-[#ef4444] animate-urgency-pulse" : "border-[#2a241b]"
+                      }`}
+                    >
+                      {secondsLeft}s
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Inspected Title Deed Certificate Overlay */}
+              {inspectedTile ? (
+                <div className="flex-1 flex flex-col justify-between py-1.5 gap-1.5">
+                  <div
+                    className="border-t-4 border-x border-b border-[#2c271d] bg-[#070706] p-2 space-y-1.5"
+                    style={{ borderTopColor: inspectedTile.colorHex }}
+                  >
+                    <div className="flex items-start justify-between gap-1">
+                      <div className="min-w-0">
+                        <div className="text-[11px] sm:text-xs font-black text-[#f5f3ee] truncate">
+                          {inspectedTile.name}
+                        </div>
+                        <div className="text-[8px] sm:text-[9px] text-[#918a7c]">
+                          {inspectedTile.district
+                            ? `${boardMeta.districtLabels[inspectedTile.district]} DISTRICT`
+                            : inspectedTile.kind.toUpperCase()}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setInspectedTileIdx(null)}
+                        className="px-1.5 py-0.5 text-[9px] border border-[#2c2822] text-[#9c9587] hover:text-[#ededed] cursor-pointer shrink-0"
+                      >
+                        ✕
+                      </button>
+                    </div>
+
+                    {isOwnableTile(inspectedTile) ? (
+                      <div className="text-[8.5px] sm:text-[10.5px] space-y-1.5 text-[#c7c0b0] tabular-nums">
+                        <div className="flex justify-between border-b border-[#1c1914] pb-1">
+                          <span>
+                            OWNER:{" "}
+                            <strong
+                              style={{
+                                color:
+                                  snap.owners[inspectedTile.idx] >= 0
+                                    ? METRO_SEAT_META[snap.owners[inspectedTile.idx] % 4].hex
+                                    : "#9c9587",
+                              }}
+                            >
+                              {snap.owners[inspectedTile.idx] >= 0
+                                ? getSeatLabel(snap.owners[inspectedTile.idx])
+                                : `BANK $${inspectedTile.price}`}
+                            </strong>
+                          </span>
+                          <span>MORT ${inspectedTile.mortgage}</span>
+                        </div>
+                        {inspectedTile.kind === "street" ? (
+                          (() => {
+                            const hCur = snap.houses[inspectedTile.idx] ?? 0;
+                            const oCur = snap.owners[inspectedTile.idx];
+                            const isMono =
+                              oCur >= 0 &&
+                              inspectedTile.district &&
+                              ownsFullDistrict(snap, oCur, inspectedTile.district);
+                            const activeTier =
+                              oCur < 0 || snap.mortgaged[inspectedTile.idx] === 1
+                                ? -1
+                                : hCur > 0
+                                  ? Math.min(5, hCur + 1)
+                                  : isMono
+                                    ? 1
+                                    : 0;
+                            const tierNames = ["BASE", "PAIR ×2", "1 ⌂", "2 ⌂", "3 ⌂", "🏛 TWR"];
+                            return (
+                              <div className="grid grid-cols-3 gap-1 text-[8px] sm:text-[9.5px]">
+                                {tierNames.map((lbl, tIdx) => (
+                                  <div
+                                    key={lbl}
+                                    className={`px-1 py-0.5 border flex justify-between ${
+                                      activeTier === tIdx
+                                        ? "border-[#f5c451] bg-[#f5c451]/15 text-[#fef08a] font-bold"
+                                        : "border-[#1c1a16] bg-[#0a0908] text-[#9b9384]"
+                                    }`}
+                                  >
+                                    <span>{lbl}</span>
+                                    <span>${inspectedTile.rents[tIdx]}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            );
+                          })()
+                        ) : inspectedTile.kind === "transit" ? (
+                          <div className="border border-[#1d1b17] bg-[#0a0908] p-1.5 text-center">
+                            1 HUB: <strong className="text-[#ededed]">$35</strong> · BOTH HUBS:{" "}
+                            <strong className="text-[#f5c451]">$90</strong>
+                          </div>
+                        ) : (
+                          <div className="border border-[#1d1b17] bg-[#0a0908] p-1.5 text-center">
+                            1 UTIL: <strong className="text-[#ededed]">4× DICE</strong> · BOTH:{" "}
+                            <strong className="text-[#f5c451]">10× DICE</strong>
+                          </div>
+                        )}
+                        {canInspectManage && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {canBuildHouse(snap, snap.turnIdx, inspectedTile.idx).ok && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  fireForActor(snap.turnIdx, { type: "BUILD_HOUSE", tileIdx: inspectedTile.idx })
+                                }
+                                className="px-2 py-1 text-[9px] font-bold border border-[#34d399] text-[#34d399] hover:bg-[#34d399]/10 cursor-pointer"
+                              >
+                                +BUILD (${inspectedTile.buildCost})
+                              </button>
+                            )}
+                            {canSellHouse(snap, snap.turnIdx, inspectedTile.idx).ok && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  fireForActor(snap.turnIdx, { type: "SELL_HOUSE", tileIdx: inspectedTile.idx })
+                                }
+                                className="px-2 py-1 text-[9px] font-bold border border-[#f5c451] text-[#f5c451] hover:bg-[#f5c451]/10 cursor-pointer"
+                              >
+                                -SELL (+${Math.floor(inspectedTile.buildCost / 2)})
+                              </button>
+                            )}
+                            {snap.mortgaged[inspectedTile.idx] === 0 &&
+                              canMortgageTile(snap, snap.turnIdx, inspectedTile.idx).ok && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    fireForActor(snap.turnIdx, { type: "MORTGAGE", tileIdx: inspectedTile.idx })
+                                  }
+                                  className="px-2 py-1 text-[9px] font-bold border border-[#fb7185] text-[#fb7185] hover:bg-[#fb7185]/10 cursor-pointer"
+                                >
+                                  MORT (+${inspectedTile.mortgage})
+                                </button>
+                              )}
+                            {snap.mortgaged[inspectedTile.idx] === 1 && (
+                              <button
+                                type="button"
+                                disabled={!canUnmortgageTile(snap, snap.turnIdx, inspectedTile.idx).ok}
+                                onClick={() =>
+                                  fireForActor(snap.turnIdx, { type: "UNMORTGAGE", tileIdx: inspectedTile.idx })
+                                }
+                                className="px-2 py-1 text-[9px] font-bold border border-[#38bdf8] text-[#38bdf8] disabled:opacity-40 cursor-pointer"
+                              >
+                                REDEEM (-${getUnmortgageCost(inspectedTile)})
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-[10px] sm:text-xs text-[#a69f90] py-2 leading-snug">
+                        {inspectedTile.idx === 0 && "Pass Start for +$150. Land directly for +$200."}
+                        {inspectedTile.idx === 6 && "Visiting only unless arrested. Bail via Doubles, Pass, or $50."}
+                        {inspectedTile.idx === 12 && "Safe harbor plaza. Collect zero fees & plan next move."}
+                        {inspectedTile.idx === 18 && "Direct warrant — sends active player straight to Lockup."}
+                        {inspectedTile.kind === "wire" && `Draw a ${boardMeta.wireLabel} syndicate card.`}
+                        {inspectedTile.kind === "audit" && `Draw a ${boardMeta.auditLabel} treasury card.`}
+                        {inspectedTile.kind === "tax" && `Mandatory treasury levy (-$${inspectedTile.taxAmount}).`}
+                      </div>
+                    )}
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => setInspectedTileIdx(null)}
-                    className="px-1.5 py-0.5 text-[9px] border border-[#2c2822] text-[#9c9587] hover:text-[#ededed] cursor-pointer"
+                    className="w-full py-1 text-[9px] sm:text-[10px] font-bold border border-[#322d24] text-[#ededed] hover:bg-white/5 cursor-pointer"
                   >
-                    [ × ]
+                    RETURN TO EXCHANGE FLOOR
                   </button>
                 </div>
-
-                {isOwnableTile(inspectedTile) ? (
-                  <div className="text-[9px] sm:text-[11px] space-y-1 text-[#b7b0a2] tabular-nums">
-                    <div className="flex justify-between">
-                      <span>
-                        OWNER:{" "}
-                        <strong
-                          style={{
-                            color:
-                              snap.owners[inspectedTile.idx] >= 0
-                                ? METRO_SEAT_META[snap.owners[inspectedTile.idx] % 4].hex
-                                : "#9c9587",
-                          }}
-                        >
-                          {snap.owners[inspectedTile.idx] >= 0
-                            ? getSeatLabel(snap.owners[inspectedTile.idx])
-                            : "BANK ($" + inspectedTile.price + ")"}
-                        </strong>
-                      </span>
-                      <span>MORT: ${inspectedTile.mortgage}</span>
-                    </div>
-                    {inspectedTile.kind === "street" ? (
-                      <div className="grid grid-cols-3 gap-1 text-[8px] sm:text-[10px] border border-[#1d1b17] bg-[#070706] p-1.5">
-                        <span>BASE ${inspectedTile.rents[0]}</span>
-                        <span className="text-[#f5c451]">PAIR ${inspectedTile.rents[1]}</span>
-                        <span>1H ${inspectedTile.rents[2]}</span>
-                        <span>2H ${inspectedTile.rents[3]}</span>
-                        <span>3H ${inspectedTile.rents[4]}</span>
-                        <span className="text-[#34d399]">TWR ${inspectedTile.rents[5]}</span>
-                      </div>
-                    ) : inspectedTile.kind === "transit" ? (
-                      <div className="border border-[#1d1b17] bg-[#070706] p-1.5">
-                        1 HUB: $35 RENT · BOTH HUBS: $90 RENT
-                      </div>
-                    ) : (
-                      <div className="border border-[#1d1b17] bg-[#070706] p-1.5">
-                        1 UTIL: 4× DICE · BOTH UTILS: 10× DICE
-                      </div>
-                    )}
-                    {canInspectManage && (
-                      <div className="flex flex-wrap gap-1 pt-0.5">
-                        {canBuildHouse(snap, snap.turnIdx, inspectedTile.idx).ok && (
-                          <button
-                            type="button"
-                            onClick={() => fireForActor(snap.turnIdx, { type: "BUILD_HOUSE", tileIdx: inspectedTile.idx })}
-                            className="px-2 py-1 text-[9px] font-bold border border-[#34d399] text-[#34d399] hover:bg-[#34d399]/10 cursor-pointer"
-                          >
-                            +BUILD (${inspectedTile.buildCost})
-                          </button>
-                        )}
-                        {canSellHouse(snap, snap.turnIdx, inspectedTile.idx).ok && (
-                          <button
-                            type="button"
-                            onClick={() => fireForActor(snap.turnIdx, { type: "SELL_HOUSE", tileIdx: inspectedTile.idx })}
-                            className="px-2 py-1 text-[9px] font-bold border border-[#f5c451] text-[#f5c451] hover:bg-[#f5c451]/10 cursor-pointer"
-                          >
-                            -SELL (+${Math.floor(inspectedTile.buildCost / 2)})
-                          </button>
-                        )}
-                        {snap.mortgaged[inspectedTile.idx] === 0 &&
-                          canMortgageTile(snap, snap.turnIdx, inspectedTile.idx).ok && (
-                            <button
-                              type="button"
-                              onClick={() => fireForActor(snap.turnIdx, { type: "MORTGAGE", tileIdx: inspectedTile.idx })}
-                              className="px-2 py-1 text-[9px] font-bold border border-[#fb7185] text-[#fb7185] hover:bg-[#fb7185]/10 cursor-pointer"
-                            >
-                              MORT (+${inspectedTile.mortgage})
-                            </button>
-                          )}
-                        {snap.mortgaged[inspectedTile.idx] === 1 && (
-                          <button
-                            type="button"
-                            disabled={!canUnmortgageTile(snap, snap.turnIdx, inspectedTile.idx).ok}
-                            onClick={() => fireForActor(snap.turnIdx, { type: "UNMORTGAGE", tileIdx: inspectedTile.idx })}
-                            className="px-2 py-1 text-[9px] font-bold border border-[#38bdf8] text-[#38bdf8] disabled:opacity-40 cursor-pointer"
-                          >
-                            REDEEM (-${getUnmortgageCost(inspectedTile)})
-                          </button>
-                        )}
-                      </div>
-                    )}
+              ) : (
+                /* Active Phase Console View */
+                <div className="flex-1 flex flex-col justify-between py-1.5 gap-1.5 min-h-0">
+                  {/* Callout Banner */}
+                  <div
+                    key={calloutKey}
+                    className="text-center text-[9px] sm:text-[11px] font-bold text-[#f5c451] truncate animate-float-callout"
+                  >
+                    {snap.lastCallout}
                   </div>
-                ) : (
-                  <div className="text-[10px] sm:text-xs text-[#9c9587] py-2">
-                    {inspectedTile.idx === 0 && "Pass Payday for +$150. Land directly for +$200."}
-                    {inspectedTile.idx === 6 && "Just Visiting unless arrested. Escape via Doubles, Bail Pass, or $50."}
-                    {inspectedTile.idx === 12 && "Safe harbor. Rest safely with $0 fee."}
-                    {inspectedTile.idx === 18 && "Arrest Warrant — sends token immediately to Precinct 7."}
-                    {inspectedTile.kind === "wire" && "Draw a Press Wire event card."}
-                    {inspectedTile.kind === "audit" && "Draw a City Audit treasury card."}
-                    {inspectedTile.kind === "tax" && `City tax drain (-$${inspectedTile.taxAmount}).`}
-                  </div>
-                )}
 
-                <button
-                  type="button"
-                  onClick={() => setInspectedTileIdx(null)}
-                  className="w-full py-1 text-[9px] sm:text-[10px] font-bold border border-[#322d24] text-[#ededed] hover:bg-white/5 cursor-pointer"
-                >
-                  BACK TO CONSOLE
-                </button>
-              </div>
-            ) : (
-              /* Active Phase Console View */
-              <div className="flex-1 flex flex-col justify-between py-1.5 gap-1.5 min-h-0">
-                {/* Callout Banner */}
-                <div
-                  key={calloutKey}
-                  className="text-center text-[9px] sm:text-[11px] font-bold text-[#f5c451] truncate animate-float-callout"
-                >
-                  {snap.lastCallout}
-                </div>
-
-                {/* Phase-Specific Center Card */}
-                {buyTile && activePlayer ? (
-                  <div className="flex-1 flex flex-col justify-between border border-[#2b261d] bg-[#070706] p-2">
-                    <div className="border-t-4 pt-1.5 flex items-start justify-between gap-1" style={{ borderColor: buyTile.colorHex }}>
-                      <div>
-                        <div className="text-[10px] sm:text-xs font-bold text-[#ededed]">{buyTile.name}</div>
-                        <div className="text-[8px] sm:text-[10px] text-[#8f897c]">
-                          {buyTile.district ? `${DISTRICT_LABELS[buyTile.district]} DISTRICT` : buyTile.kind.toUpperCase()}
+                  {/* Phase-Specific Center Card */}
+                  {buyTile && activePlayer ? (
+                    <div className="flex-1 flex flex-col justify-between border border-[#2b261d] bg-[#070706] p-2">
+                      <div className="border-t-4 pt-1.5 flex items-start justify-between gap-1" style={{ borderColor: buyTile.colorHex }}>
+                        <div>
+                          <div className="text-[10px] sm:text-xs font-bold text-[#ededed]">{buyTile.name}</div>
+                          <div className="text-[8px] sm:text-[10px] text-[#8f897c]">
+                            {buyTile.district ? `${boardMeta.districtLabels[buyTile.district]} DISTRICT` : buyTile.kind.toUpperCase()}
+                          </div>
+                        </div>
+                        <div className="text-right tabular-nums">
+                          <div className="text-xs sm:text-sm font-black text-[#f5c451]">${buyTile.price}</div>
+                          <div className="text-[8px] sm:text-[10px] text-[#8f897c]">RENT ${buyTile.rents[0]}</div>
                         </div>
                       </div>
-                      <div className="text-right tabular-nums">
-                        <div className="text-xs sm:text-sm font-black text-[#f5c451]">${buyTile.price}</div>
-                        <div className="text-[8px] sm:text-[10px] text-[#8f897c]">RENT ${buyTile.rents[0]}</div>
-                      </div>
-                    </div>
-                    {(buyCompletesPair || buyBlocksRival) && (
-                      <div className="text-[8px] sm:text-[10px] font-bold px-1.5 py-0.5 border border-[#f5c451]/40 text-[#f5c451] bg-[#f5c451]/10 text-center">
-                        {buyCompletesPair ? "★ COMPLETES MONOPOLY PAIR (2× RENT + BUILDS)" : "◆ BLOCKS RIVAL MONOPOLY"}
-                      </div>
-                    )}
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        disabled={!canBuyAct || activePlayer.cash < buyTile.price}
-                        onClick={() => fireForActor(snap.turnIdx, { type: "BUY_DEED" })}
-                        className="py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold border border-[#34d399] text-[#34d399] hover:bg-[#34d399]/12 disabled:opacity-35 cursor-pointer"
-                      >
-                        BUY ${buyTile.price}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!canBuyAct}
-                        onClick={() => fireForActor(snap.turnIdx, { type: "START_AUCTION" })}
-                        className="py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold border border-[#f5c451] text-[#f5c451] hover:bg-[#f5c451]/12 disabled:opacity-35 cursor-pointer"
-                      >
-                        AUCTION
-                      </button>
-                    </div>
-                  </div>
-                ) : auctionState && auctionTile ? (
-                  <div className="flex-1 flex flex-col justify-between border border-[#f5c451]/45 bg-[#090806] p-2">
-                    <div className="flex items-center justify-between text-[9px] sm:text-[11px]">
-                      <span className="font-bold text-[#f5c451]">AUCTION: {auctionTile.name}</span>
-                      <span className="text-[#8f897c]">VAL ${auctionTile.price}</span>
-                    </div>
-                    <div className="text-center py-1 tabular-nums">
-                      <div className="text-sm sm:text-base font-black text-[#ededed]">
-                        {auctionState.highIdx !== null ? `$${auctionState.highBid}` : `OPEN $${auctionState.minBid}`}
-                      </div>
-                      <div className="text-[8px] sm:text-[10px] text-[#9c9587]">
-                        {auctionState.highIdx !== null ? `LEADING: ${getSeatLabel(auctionState.highIdx)}` : "NO BIDS YET"}
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap justify-center gap-1">
-                      {[auctionMinNext, auctionMinNext + 20, auctionMinNext + 45].map((amt, i) => (
+                      {(buyCompletesPair || buyBlocksRival) && (
+                        <div className="text-[8px] sm:text-[10px] font-bold px-1.5 py-0.5 border border-[#f5c451]/40 text-[#f5c451] bg-[#f5c451]/10 text-center">
+                          {buyCompletesPair ? "★ COMPLETES MONOPOLY PAIR (2× RENT + BUILDS)" : "◆ BLOCKS RIVAL MONOPOLY"}
+                        </div>
+                      )}
+                      <div className="grid grid-cols-2 gap-1.5">
                         <button
-                          key={amt}
                           type="button"
-                          disabled={!canBidNow || !auctionBidder || auctionBidder.cash < amt}
-                          onClick={() => fireForActor(auctionState.turnIdx, { type: "AUCTION_BID", amount: amt })}
-                          className="px-2 py-1 text-[9px] sm:text-[11px] font-bold border border-[#34d399] text-[#34d399] hover:bg-[#34d399]/12 disabled:opacity-30 cursor-pointer"
+                          disabled={!canBuyAct || activePlayer.cash < buyTile.price}
+                          onClick={() => fireForActor(snap.turnIdx, { type: "BUY_DEED" })}
+                          className="py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold border border-[#34d399] text-[#34d399] hover:bg-[#34d399]/12 disabled:opacity-35 cursor-pointer"
                         >
-                          {i === 0 ? `BID $${amt}` : `+$${amt - (auctionState.highIdx === null ? auctionState.minBid : auctionState.highBid)}`}
+                          BUY ${buyTile.price}
                         </button>
-                      ))}
-                      <button
-                        type="button"
-                        disabled={!canBidNow}
-                        onClick={() => fireForActor(auctionState.turnIdx, { type: "AUCTION_PASS" })}
-                        className="px-2 py-1 text-[9px] sm:text-[11px] font-bold border border-[#fb7185] text-[#fb7185] hover:bg-[#fb7185]/12 disabled:opacity-30 cursor-pointer"
-                      >
-                        PASS
-                      </button>
+                        <button
+                          type="button"
+                          disabled={!canBuyAct}
+                          onClick={() => fireForActor(snap.turnIdx, { type: "START_AUCTION" })}
+                          className="py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold border border-[#f5c451] text-[#f5c451] hover:bg-[#f5c451]/12 disabled:opacity-35 cursor-pointer"
+                        >
+                          AUCTION
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ) : debtState && debtorPlayer ? (
-                  <div className="flex-1 flex flex-col justify-between border border-[#ef4444]/60 bg-[#120707] p-2">
-                    <div className="text-[9px] sm:text-[11px] font-bold text-[#f87171]">
-                      DEBT DUE: ${debtState.amount} ({debtState.reason})
+                  ) : auctionState && auctionTile ? (
+                    <div className="flex-1 flex flex-col justify-between border border-[#f5c451]/45 bg-[#090806] p-2">
+                      <div className="flex items-center justify-between text-[9px] sm:text-[11px]">
+                        <span className="font-bold text-[#f5c451]">AUCTION: {auctionTile.name}</span>
+                        <span className="text-[#8f897c]">VAL ${auctionTile.price}</span>
+                      </div>
+                      <div className="text-center py-1 tabular-nums">
+                        <div className="text-sm sm:text-base font-black text-[#ededed]">
+                          {auctionState.highIdx !== null ? `$${auctionState.highBid}` : `OPEN $${auctionState.minBid}`}
+                        </div>
+                        <div className="text-[8px] sm:text-[10px] text-[#9c9587]">
+                          {auctionState.highIdx !== null ? `LEADING: ${getSeatLabel(auctionState.highIdx)}` : "NO BIDS YET"}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap justify-center gap-1">
+                        {[auctionMinNext, auctionMinNext + 20, auctionMinNext + 45].map((amt, i) => (
+                          <button
+                            key={amt}
+                            type="button"
+                            disabled={!canBidNow || !auctionBidder || auctionBidder.cash < amt}
+                            onClick={() => fireForActor(auctionState.turnIdx, { type: "AUCTION_BID", amount: amt })}
+                            className="px-2 py-1 text-[9px] sm:text-[11px] font-bold border border-[#34d399] text-[#34d399] hover:bg-[#34d399]/12 disabled:opacity-30 cursor-pointer"
+                          >
+                            {i === 0 ? `BID $${amt}` : `+$${amt - (auctionState.highIdx === null ? auctionState.minBid : auctionState.highBid)}`}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          disabled={!canBidNow}
+                          onClick={() => fireForActor(auctionState.turnIdx, { type: "AUCTION_PASS" })}
+                          className="px-2 py-1 text-[9px] sm:text-[11px] font-bold border border-[#fb7185] text-[#fb7185] hover:bg-[#fb7185]/12 disabled:opacity-30 cursor-pointer"
+                        >
+                          PASS
+                        </button>
+                      </div>
                     </div>
-                    <div className="text-[9px] sm:text-[10px] text-[#d4d4d4] tabular-nums">
-                      CASH: ${debtorPlayer.cash} · MAX LIQUID: ${debtMaxPossible}
-                      {!debtLiquidOk && debtMaxPossible >= debtState.amount && (
-                        <div className="text-[#f5c451] mt-0.5">Use Portfolio below to sell houses or mortgage!</div>
+                  ) : debtState && debtorPlayer ? (
+                    <div className="flex-1 flex flex-col justify-between border border-[#ef4444]/60 bg-[#120707] p-2">
+                      <div className="text-[9px] sm:text-[11px] font-bold text-[#f87171]">
+                        DEBT DUE: ${debtState.amount} ({debtState.reason})
+                      </div>
+                      <div className="text-[9px] sm:text-[10px] text-[#d4d4d4] tabular-nums">
+                        CASH: ${debtorPlayer.cash} · MAX LIQUID: ${debtMaxPossible}
+                        {!debtLiquidOk && debtMaxPossible >= debtState.amount && (
+                          <div className="text-[#f5c451] mt-0.5">Sell houses or mortgage deeds below!</div>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={!canSettleDebt || !debtLiquidOk}
+                          onClick={() => fireForActor(debtState.debtorIdx, { type: "PAY_DEBT" })}
+                          className="py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#34d399] text-[#34d399] disabled:opacity-30 cursor-pointer"
+                        >
+                          PAY ${debtState.amount}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canSettleDebt}
+                          onClick={() => fireForActor(debtState.debtorIdx, { type: "DECLARE_BANKRUPTCY" })}
+                          className="py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#ef4444] text-[#ef4444] hover:bg-[#ef4444]/15 disabled:opacity-30 cursor-pointer"
+                        >
+                          BANKRUPT
+                        </button>
+                      </div>
+                    </div>
+                  ) : tradeState ? (
+                    <div className="flex-1 flex flex-col justify-between border border-[#38bdf8]/50 bg-[#070b0f] p-2">
+                      <div className="text-[9px] sm:text-[11px] font-bold text-[#38bdf8]">
+                        TRADE PROPOSAL · FROM {getSeatLabel(tradeState.fromIdx)}
+                      </div>
+                      <div className="text-[8px] sm:text-[10px] text-[#e5e5e5] space-y-0.5">
+                        <div>
+                          GIVES: {tradeState.offerCash > 0 ? `$${tradeState.offerCash}` : ""}{" "}
+                          {tradeState.offerDeeds.map((i) => boardTiles[i].short).join(", ") || (tradeState.offerCash ? "" : "$0")}
+                        </div>
+                        <div>
+                          WANTS: {tradeState.askCash > 0 ? `$${tradeState.askCash}` : ""}{" "}
+                          {tradeState.askDeeds.map((i) => boardTiles[i].short).join(", ") || (tradeState.askCash ? "" : "$0")}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={!canRespondTrade}
+                          onClick={() => fireForActor(tradeState.toIdx, { type: "RESPOND_TRADE", accept: true })}
+                          className="py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#34d399] text-[#34d399] disabled:opacity-30 cursor-pointer"
+                        >
+                          ACCEPT
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canRespondTrade}
+                          onClick={() => fireForActor(tradeState.toIdx, { type: "RESPOND_TRADE", accept: false })}
+                          className="py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#fb7185] text-[#fb7185] disabled:opacity-30 cursor-pointer"
+                        >
+                          DECLINE
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    /* Center Exchange Felt: Flanking Deck Cards + Dice Tray + Event Card */
+                    <div className="flex-1 flex flex-col items-center justify-center gap-2">
+                      <div className="w-full flex items-center justify-center gap-2 sm:gap-3.5">
+                        {/* Left Wire Deck Stack */}
+                        <div className="hidden sm:flex flex-col items-center justify-center w-14 h-16 border border-[#fbbf24]/35 bg-[#120e07] shadow-[2px_2px_0_#2a2212] text-center p-1">
+                          <span className="text-xs text-[#fbbf24]">✉</span>
+                          <span className="text-[7px] font-bold text-[#e5c158] leading-tight mt-0.5">
+                            {boardMeta.wireLabel}
+                          </span>
+                        </div>
+
+                        {/* Recessed Dice Felt Pad */}
+                        <div className="flex items-center justify-center gap-2 sm:gap-3 border border-[#2b241a] bg-[#0e0c09]/95 px-3 py-2 sm:px-4 sm:py-2.5 shadow-[inset_0_2px_8px_rgba(0,0,0,0.7)]">
+                          <MiniPipDie
+                            value={snap.rolling ? spinDice[0] : (snap.dice?.[0] ?? spinDice[0])}
+                            rolling={snap.rolling}
+                            settled={!snap.rolling && snap.dice !== null}
+                            accentHex={activeSeatMeta.hex}
+                          />
+                          <MiniPipDie
+                            value={snap.rolling ? spinDice[1] : (snap.dice?.[1] ?? spinDice[1])}
+                            rolling={snap.rolling}
+                            settled={!snap.rolling && snap.dice !== null}
+                            accentHex={activeSeatMeta.hex}
+                          />
+                        </div>
+
+                        {/* Right Audit Deck Stack */}
+                        <div className="hidden sm:flex flex-col items-center justify-center w-14 h-16 border border-[#38bdf8]/35 bg-[#070f15] shadow-[2px_2px_0_#132634] text-center p-1">
+                          <span className="text-xs text-[#38bdf8]">⚖</span>
+                          <span className="text-[7px] font-bold text-[#7dd3fc] leading-tight mt-0.5">
+                            {boardMeta.auditLabel}
+                          </span>
+                        </div>
+                      </div>
+
+                      {snap.lastCard && (
+                        <div className="w-full border-l-2 border border-[#2c271d] bg-[#0e0c09] px-2 py-1 text-center animate-card-draw" style={{ borderLeftColor: snap.lastCard.deck === "wire" ? "#fbbf24" : "#38bdf8" }}>
+                          <div className="text-[8px] sm:text-[9px] font-bold text-[#f5c451]">
+                            {snap.lastCard.deck === "wire" ? `✉ ${boardMeta.wireLabel}` : `⚖ ${boardMeta.auditLabel}`}: {snap.lastCard.title}
+                          </div>
+                          <div className="text-[8px] sm:text-[10px] text-[#b7b0a2] leading-tight">
+                            {snap.lastCard.text}
+                          </div>
+                        </div>
+                      )}
+
+                      {!snap.lastCard && snap.phase !== "GAME_OVER" && activePlayer && (
+                        <div className="text-[8px] sm:text-[10px] text-[#9b9384] text-center leading-tight">
+                          {activePlayer.inLockup
+                            ? `LOCKUP (${activePlayer.jailTurns}/3 TURNS)`
+                            : snap.dice
+                              ? `ROLLED ${snap.dice[0]} + ${snap.dice[1]} = ${snap.dice[0] + snap.dice[1]}${snap.rolledDoublesThisTurn ? " · DOUBLES!" : ""}`
+                              : `${boardMeta.label} · TAP ANY TILE TO INSPECT`}
+                        </div>
                       )}
                     </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        disabled={!canSettleDebt || !debtLiquidOk}
-                        onClick={() => fireForActor(debtState.debtorIdx, { type: "PAY_DEBT" })}
-                        className="py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#34d399] text-[#34d399] disabled:opacity-30 cursor-pointer"
-                      >
-                        PAY ${debtState.amount}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!canSettleDebt}
-                        onClick={() => fireForActor(debtState.debtorIdx, { type: "DECLARE_BANKRUPTCY" })}
-                        className="py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#ef4444] text-[#ef4444] hover:bg-[#ef4444]/15 disabled:opacity-30 cursor-pointer"
-                      >
-                        BANKRUPT
-                      </button>
-                    </div>
-                  </div>
-                ) : tradeState ? (
-                  <div className="flex-1 flex flex-col justify-between border border-[#38bdf8]/50 bg-[#070b0f] p-2">
-                    <div className="text-[9px] sm:text-[11px] font-bold text-[#38bdf8]">
-                      TRADE PROPOSAL · FROM {getSeatLabel(tradeState.fromIdx)}
-                    </div>
-                    <div className="text-[8px] sm:text-[10px] text-[#e5e5e5] space-y-0.5">
-                      <div>
-                        GIVES: {tradeState.offerCash > 0 ? `$${tradeState.offerCash}` : ""}{" "}
-                        {tradeState.offerDeeds.map((i) => METRO_TILES[i].short).join(", ") || (tradeState.offerCash ? "" : "$0")}
-                      </div>
-                      <div>
-                        WANTS: {tradeState.askCash > 0 ? `$${tradeState.askCash}` : ""}{" "}
-                        {tradeState.askDeeds.map((i) => METRO_TILES[i].short).join(", ") || (tradeState.askCash ? "" : "$0")}
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        disabled={!canRespondTrade}
-                        onClick={() => fireForActor(tradeState.toIdx, { type: "RESPOND_TRADE", accept: true })}
-                        className="py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#34d399] text-[#34d399] disabled:opacity-30 cursor-pointer"
-                      >
-                        ACCEPT
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!canRespondTrade}
-                        onClick={() => fireForActor(tradeState.toIdx, { type: "RESPOND_TRADE", accept: false })}
-                        className="py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#fb7185] text-[#fb7185] disabled:opacity-30 cursor-pointer"
-                      >
-                        DECLINE
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  /* ROLL_OR_BAIL / MOVING / MANAGE / GAME_OVER */
-                  <div className="flex-1 flex flex-col items-center justify-center gap-2">
-                    <div className="flex items-center justify-center gap-2.5 sm:gap-3">
-                      <MiniPipDie
-                        value={snap.rolling ? spinDice[0] : (snap.dice?.[0] ?? spinDice[0])}
-                        rolling={snap.rolling}
-                        settled={!snap.rolling && snap.dice !== null}
-                        accentHex={activeSeatMeta.hex}
-                      />
-                      <MiniPipDie
-                        value={snap.rolling ? spinDice[1] : (snap.dice?.[1] ?? spinDice[1])}
-                        rolling={snap.rolling}
-                        settled={!snap.rolling && snap.dice !== null}
-                        accentHex={activeSeatMeta.hex}
-                      />
-                    </div>
+                  )}
 
-                    {snap.lastCard && (
-                      <div className="w-full border border-[#2c271d] bg-[#0e0c09] px-2 py-1 text-center animate-card-draw">
-                        <div className="text-[8px] sm:text-[9px] font-bold text-[#f5c451]">
-                          {snap.lastCard.deck === "wire" ? "✉ PRESS WIRE" : "⚖ CITY AUDIT"}: {snap.lastCard.title}
-                        </div>
-                        <div className="text-[8px] sm:text-[10px] text-[#b7b0a2] leading-tight">
-                          {snap.lastCard.text}
-                        </div>
-                      </div>
-                    )}
+                  {/* Bottom Action Strip for ROLL / LOCKUP / MANAGE */}
+                  {snap.phase === "ROLL_OR_BAIL" && activePlayer && (
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
+                      {activePlayer.inLockup && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={!canControlActor(snap.turnIdx) || activePlayer.cash < BAIL_FEE}
+                            onClick={() => fireForActor(snap.turnIdx, { type: "PAY_BAIL" })}
+                            className="px-2.5 py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#f5c451] text-[#f5c451] disabled:opacity-30 cursor-pointer"
+                          >
+                            BAIL ${BAIL_FEE}
+                          </button>
+                          {activePlayer.bailPasses > 0 && (
+                            <button
+                              type="button"
+                              disabled={!canControlActor(snap.turnIdx)}
+                              onClick={() => fireForActor(snap.turnIdx, { type: "USE_BAIL_PASS" })}
+                              className="px-2.5 py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#34d399] text-[#34d399] disabled:opacity-30 cursor-pointer"
+                            >
+                              USE PASS
+                            </button>
+                          )}
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        disabled={!canControlActor(snap.turnIdx)}
+                        onClick={() => fireForActor(snap.turnIdx, { type: "ROLL" })}
+                        className="flex-1 min-w-[120px] py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold border hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+                        style={{ borderColor: activeSeatMeta.hex, color: activeSeatMeta.hex }}
+                      >
+                        {snap.rolling
+                          ? "ROLLING..."
+                          : activePlayer.inLockup
+                            ? "ROLL DOUBLES"
+                            : "ROLL DICE (SPACE)"}
+                      </button>
+                    </div>
+                  )}
 
-                    {!snap.lastCard && snap.phase !== "GAME_OVER" && activePlayer && (
-                      <div className="text-[8px] sm:text-[10px] text-[#8f897c] text-center">
-                        {activePlayer.inLockup
-                          ? `PRECINCT 7 LOCKUP (${activePlayer.jailTurns}/3 TURNS)`
-                          : snap.dice
-                            ? `ROLLED ${snap.dice[0]} + ${snap.dice[1]} = ${snap.dice[0] + snap.dice[1]}${snap.rolledDoublesThisTurn ? " · DOUBLES!" : ""}`
-                            : "TAP ANY TILE TO INSPECT DEED"}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Bottom Action Strip for ROLL / LOCKUP / MANAGE */}
-                {snap.phase === "ROLL_OR_BAIL" && activePlayer && (
-                  <div className="flex flex-wrap items-center justify-center gap-1.5">
-                    {activePlayer.inLockup && (
-                      <>
+                  {snap.phase === "MANAGE" && activePlayer && (
+                    <div className="flex flex-col gap-1">
+                      {quickBuildIdx !== -1 && canControlActor(snap.turnIdx) && (
                         <button
                           type="button"
-                          disabled={!canControlActor(snap.turnIdx) || activePlayer.cash < BAIL_FEE}
-                          onClick={() => fireForActor(snap.turnIdx, { type: "PAY_BAIL" })}
-                          className="px-2.5 py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#f5c451] text-[#f5c451] disabled:opacity-30 cursor-pointer"
+                          onClick={() =>
+                            fireForActor(snap.turnIdx, { type: "BUILD_HOUSE", tileIdx: quickBuildIdx })
+                          }
+                          className="w-full py-1 text-[9px] sm:text-[10px] font-bold border border-[#f5c451]/70 text-[#f5c451] bg-[#f5c451]/10 hover:bg-[#f5c451]/15 cursor-pointer"
                         >
-                          BAIL ${BAIL_FEE}
+                          ★ BUILD ON {boardTiles[quickBuildIdx].short} (-${boardTiles[quickBuildIdx].buildCost})
                         </button>
-                        {activePlayer.bailPasses > 0 && (
+                      )}
+                      <div className="flex items-center justify-center gap-1.5">
+                        {snap.rolledDoublesThisTurn && !activePlayer.inLockup ? (
                           <button
                             type="button"
                             disabled={!canControlActor(snap.turnIdx)}
-                            onClick={() => fireForActor(snap.turnIdx, { type: "USE_BAIL_PASS" })}
-                            className="px-2.5 py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#34d399] text-[#34d399] disabled:opacity-30 cursor-pointer"
+                            onClick={() => fireForActor(snap.turnIdx, { type: "ROLL" })}
+                            className="flex-1 py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold border border-[#f5c451] text-[#f5c451] hover:bg-[#f5c451]/10 disabled:opacity-35 cursor-pointer"
                           >
-                            USE PASS
+                            ROLL DOUBLES AGAIN
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!canControlActor(snap.turnIdx)}
+                            onClick={() => fireForActor(snap.turnIdx, { type: "END_TURN" })}
+                            className="flex-1 py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold border border-[#34d399] text-[#34d399] hover:bg-[#34d399]/10 disabled:opacity-35 cursor-pointer"
+                          >
+                            END TURN
                           </button>
                         )}
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      disabled={!canControlActor(snap.turnIdx)}
-                      onClick={() => fireForActor(snap.turnIdx, { type: "ROLL" })}
-                      className="flex-1 min-w-[120px] py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold border hover:bg-white/10 disabled:opacity-35 cursor-pointer"
-                      style={{ borderColor: activeSeatMeta.hex, color: activeSeatMeta.hex }}
-                    >
-                      {snap.rolling
-                        ? "ROLLING..."
-                        : activePlayer.inLockup
-                          ? "ROLL DOUBLES"
-                          : "ROLL DICE (SPACE)"}
-                    </button>
-                  </div>
-                )}
-
-                {snap.phase === "MANAGE" && activePlayer && (
-                  <div className="flex flex-col gap-1">
-                    {quickBuildIdx !== -1 && canControlActor(snap.turnIdx) && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          fireForActor(snap.turnIdx, { type: "BUILD_HOUSE", tileIdx: quickBuildIdx })
-                        }
-                        className="w-full py-1 text-[9px] sm:text-[10px] font-bold border border-[#f5c451]/70 text-[#f5c451] bg-[#f5c451]/10 hover:bg-[#f5c451]/15 cursor-pointer"
-                      >
-                        ★ BUILD ON {METRO_TILES[quickBuildIdx].short} (-${METRO_TILES[quickBuildIdx].buildCost})
-                      </button>
-                    )}
-                    <div className="flex items-center justify-center gap-1.5">
-                      {snap.rolledDoublesThisTurn && !activePlayer.inLockup ? (
-                        <button
-                          type="button"
-                          disabled={!canControlActor(snap.turnIdx)}
-                          onClick={() => fireForActor(snap.turnIdx, { type: "ROLL" })}
-                          className="flex-1 py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold border border-[#f5c451] text-[#f5c451] hover:bg-[#f5c451]/10 disabled:opacity-35 cursor-pointer"
-                        >
-                          ROLL DOUBLES AGAIN
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={!canControlActor(snap.turnIdx)}
-                          onClick={() => fireForActor(snap.turnIdx, { type: "END_TURN" })}
-                          className="flex-1 py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold border border-[#34d399] text-[#34d399] hover:bg-[#34d399]/10 disabled:opacity-35 cursor-pointer"
-                        >
-                          END TURN
-                        </button>
-                      )}
+                      </div>
                     </div>
-                  </div>
-                )}
-              </div>
-            )}
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -1667,7 +1816,7 @@ export function MetroBusinessGame({
       {/* ================================================================= */}
       {/* RIGHT / BOTTOM: STANDINGS, BANK SUPPLY, PORTFOLIO, TRADE & LOG    */}
       {/* ================================================================= */}
-      <div className="w-full max-w-[366px] sm:max-w-[500px] xl:max-w-[380px] border border-[#2a241b] bg-[#090807]/95 p-3 sm:p-4 flex flex-col gap-3">
+      <div className="w-full max-w-[368px] sm:max-w-[520px] xl:max-w-[380px] border border-[#2a241b] bg-[#090807]/95 p-3 sm:p-4 flex flex-col gap-3">
         {/* Pre-Match Seat Count & Preset Switcher */}
         {(!remote || remote.role === "host") && !snap.hasStarted && !snap.rolling && !hopJob && (
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#1d1a15] text-[10px]">
@@ -1779,8 +1928,8 @@ export function MetroBusinessGame({
             {/* 6 Color District Pairs Summary */}
             {DISTRICTS_ORDER.map((dist) => {
               const pair = getDistrictTiles(dist);
-              const tA = METRO_TILES[pair[0]];
-              const tB = METRO_TILES[pair[1]];
+              const tA = boardTiles[pair[0]];
+              const tB = boardTiles[pair[1]];
               const ownerA = snap.owners[tA.idx];
               const ownerB = snap.owners[tB.idx];
               if (ownerA === -1 && ownerB === -1) return null;
@@ -1791,7 +1940,7 @@ export function MetroBusinessGame({
                   <div className="flex items-center justify-between text-[9px] font-bold">
                     <span className="flex items-center gap-1">
                       <span className="w-2 h-2" style={{ backgroundColor: tA.colorHex }} />
-                      <span className="text-[#d4d4d4]">{DISTRICT_LABELS[dist]}</span>
+                      <span className="text-[#d4d4d4]">{boardMeta.districtLabels[dist]}</span>
                     </span>
                     {monopolyOwner !== null && (
                       <span style={{ color: METRO_SEAT_META[monopolyOwner % 4].hex }}>
@@ -1876,7 +2025,7 @@ export function MetroBusinessGame({
             })}
 
             {/* Transit Hubs & Utilities Owned */}
-            {METRO_TILES.filter(
+            {boardTiles.filter(
               (t) => (t.kind === "transit" || t.kind === "utility") && snap.owners[t.idx] >= 0,
             ).map((t) => {
               const o = snap.owners[t.idx];
@@ -1981,7 +2130,7 @@ export function MetroBusinessGame({
                   ))}
                 </div>
                 <div className="flex flex-wrap gap-1">
-                  {METRO_TILES.filter((t) => canTradeTile(snap, snap.turnIdx, t.idx)).map((t) => {
+                  {boardTiles.filter((t) => canTradeTile(snap, snap.turnIdx, t.idx)).map((t) => {
                     const selected = tradeOfferDeeds.includes(t.idx);
                     return (
                       <button
@@ -2029,7 +2178,7 @@ export function MetroBusinessGame({
                   ))}
                 </div>
                 <div className="flex flex-wrap gap-1">
-                  {METRO_TILES.filter((t) => canTradeTile(snap, resolvedTradeTarget, t.idx)).map((t) => {
+                  {boardTiles.filter((t) => canTradeTile(snap, resolvedTradeTarget, t.idx)).map((t) => {
                     const selected = tradeAskDeeds.includes(t.idx);
                     return (
                       <button
@@ -2115,22 +2264,26 @@ export function MetroBusinessGame({
   );
 }
 
-function calculateTileRentText(snap: MetroSnapshot, tile: MetroTileSpec): string | null {
+function calculateTileRentText(
+  snap: MetroSnapshot,
+  tile: MetroTileSpec,
+  tiles: readonly MetroTileSpec[],
+): string | null {
   const owner = snap.owners[tile.idx];
   if (owner < 0 || snap.mortgaged[tile.idx] === 1) return null;
   if (tile.kind === "street") {
     const h = snap.houses[tile.idx] ?? 0;
-    if (h > 0) return `RENT $${tile.rents[Math.min(5, h + 1)]}`;
+    if (h > 0) return `R$${tile.rents[Math.min(5, h + 1)]}`;
     const amt = tile.district && ownsFullDistrict(snap, owner, tile.district) ? tile.rents[1] : tile.rents[0];
-    return `RENT $${amt}`;
+    return `R$${amt}`;
   }
   if (tile.kind === "transit") {
-    const count = METRO_TILES.filter((t) => t.kind === "transit" && snap.owners[t.idx] === owner).length;
-    return `RENT $${count >= 2 ? 90 : 35}`;
+    const count = tiles.filter((t) => t.kind === "transit" && snap.owners[t.idx] === owner).length;
+    return `R$${count >= 2 ? 90 : 35}`;
   }
   if (tile.kind === "utility") {
-    const count = METRO_TILES.filter((t) => t.kind === "utility" && snap.owners[t.idx] === owner).length;
-    return count >= 2 ? "10× ROLL" : "4× ROLL";
+    const count = tiles.filter((t) => t.kind === "utility" && snap.owners[t.idx] === owner).length;
+    return count >= 2 ? "10×" : "4×";
   }
   return null;
 }

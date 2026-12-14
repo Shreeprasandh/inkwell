@@ -29,6 +29,7 @@ import {
   type CarromSnapshot,
 } from "@/lib/games/carromEngine";
 import {
+  computePullBackShot,
   CUE_FIXED_DT,
   quantizeCoord,
   stepCueWorld,
@@ -79,6 +80,7 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
   const [powerPull, setPowerPull] = useState(0);
   const [strikerSlider, setStrikerSlider] = useState(0.5);
   const [fineAim, setFineAim] = useState(false);
+  const [pullMode, setPullMode] = useState(false);
   const [aimDegDisplay, setAimDegDisplay] = useState(270);
   const [clientShooting, setClientShooting] = useState(false);
 
@@ -101,7 +103,12 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
   const lastAimNetRef = useRef(0);
   const shotCounterRef = useRef(0);
 
-  const draggingBoardRef = useRef<{ mode: "aim" | "slide"; lastAngle: number } | null>(null);
+  const draggingBoardRef = useRef<{
+    mode: "aim" | "slide" | "pull";
+    lastAngle: number;
+    anchorX?: number;
+    anchorY?: number;
+  } | null>(null);
   const draggingPowerRef = useRef(false);
   const guestHandlerRef = useRef<(action: CarromIntent, fromSeat: SeatNumber) => void>(() => {});
 
@@ -636,6 +643,19 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
     }
 
     if (striker) {
+      const dist = Math.hypot(pt.x - striker.x, pt.y - striker.y);
+      const pullCheck = computePullBackShot(striker.x, striker.y, pt.x, pt.y, aimAngleRef.current, 155, 10);
+      if (pullMode || (pullCheck.isBehindCue && dist > CARROM_STRIKER_RADIUS + 16 && dist <= 220)) {
+        const anchorX = pullMode ? pt.x : striker.x;
+        const anchorY = pullMode ? pt.y : striker.y;
+        const initPull = computePullBackShot(striker.x, striker.y, pt.x, pt.y, aimAngleRef.current, 150, 8, anchorX, anchorY);
+        draggingBoardRef.current = { mode: "pull", lastAngle: aimAngleRef.current, anchorX, anchorY };
+        pullPowerRef.current = initPull.power;
+        setPowerPull(initPull.power);
+        broadcastAim(aimAngleRef.current, initPull.power, striker.x, striker.y, true);
+        return;
+      }
+
       const nextAngle = Math.atan2(pt.y - striker.y, pt.x - striker.x);
       aimAngleRef.current = nextAngle;
       setAimDegDisplay(Math.round(((nextAngle * 180) / Math.PI + 360) % 360));
@@ -662,6 +682,24 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
       return;
     }
 
+    if (drag.mode === "pull") {
+      const pullCheck = computePullBackShot(
+        striker.x,
+        striker.y,
+        pt.x,
+        pt.y,
+        aimAngleRef.current,
+        150,
+        8,
+        drag.anchorX ?? striker.x,
+        drag.anchorY ?? striker.y,
+      );
+      pullPowerRef.current = pullCheck.power;
+      setPowerPull(pullCheck.power);
+      broadcastAim(aimAngleRef.current, pullCheck.power, striker.x, striker.y);
+      return;
+    }
+
     const rawA = Math.atan2(pt.y - striker.y, pt.x - striker.x);
     let delta = rawA - drag.lastAngle;
     while (delta > Math.PI) delta -= Math.PI * 2;
@@ -675,15 +713,26 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
   };
 
   const handleBoardPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (draggingBoardRef.current) {
-      if (draggingBoardRef.current.mode === "slide") {
-        dispatchAction({ type: "MOVE_STRIKER", slider: sliderRef.current });
-      }
+    const drag = draggingBoardRef.current;
+    if (drag) {
       draggingBoardRef.current = null;
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
       } catch {
         // Ignore
+      }
+      if (drag.mode === "slide") {
+        dispatchAction({ type: "MOVE_STRIKER", slider: sliderRef.current });
+      } else if (drag.mode === "pull") {
+        const shotPow = pullPowerRef.current;
+        if (shotPow >= 0.05) {
+          fireHumanShot(shotPow);
+        } else {
+          pullPowerRef.current = 0;
+          setPowerPull(0);
+          const st = bodiesRef.current.find((b) => b.id === 0);
+          broadcastAim(aimAngleRef.current, 0, st?.x ?? 400, st?.y ?? 668, true);
+        }
       }
     }
   };
@@ -838,8 +887,11 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
 
       {/* Compact Control Dock */}
       <div className="w-full max-w-[720px] border border-[#2d251d] bg-[#0b0907]/95 p-2 sm:p-2.5 flex flex-col gap-2 select-none">
-        <div className="flex items-center gap-2.5">
-          <span className="text-[10px] font-bold text-[#c7b38b] whitespace-nowrap">SLIDE STRIKER</span>
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <span className="text-[10px] font-bold text-[#c7b38b] whitespace-nowrap">
+            <span className="sm:hidden">SLIDE</span>
+            <span className="hidden sm:inline">SLIDE STRIKER</span>
+          </span>
           <input
             type="range"
             aria-label="Carrom striker baseline slider"
@@ -850,7 +902,7 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
             value={Math.round(strikerSlider * 100)}
             onChange={(e) => handleSliderInput(Number(e.target.value) / 100)}
             onPointerUp={() => dispatchAction({ type: "MOVE_STRIKER", slider: sliderRef.current })}
-            className="flex-1 accent-[#f5c451] cursor-pointer disabled:opacity-40"
+            className="flex-1 min-w-[90px] accent-[#f5c451] cursor-pointer disabled:opacity-40"
           />
           <button
             type="button"
@@ -862,7 +914,20 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
               fineAim ? "border-[#f5c451] text-[#f5c451] bg-[#f5c451]/15" : "border-[#322921] text-[#a39481] hover:text-[#ededed]"
             }`}
           >
-            {fineAim ? "⌖ FINE 0.18×" : "⌖ FINE AIM"}
+            {fineAim ? "⌖ 0.18×" : "⌖ FINE"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              sfx.click();
+              setPullMode((v) => !v);
+            }}
+            title="Toggle Pull-Shot to drag backward anywhere on the board to strike"
+            className={`px-2 py-1 text-[10px] font-bold border cursor-pointer shrink-0 ${
+              pullMode ? "border-[#34d399] text-[#34d399] bg-[#34d399]/15" : "border-[#322921] text-[#a39481] hover:text-[#ededed]"
+            }`}
+          >
+            {pullMode ? "↺ PULL ON" : "↺ PULL"}
           </button>
           <span className="text-[10px] text-[#7c7163] tabular-nums hidden sm:inline w-8 text-right">{aimDegDisplay}°</span>
         </div>
@@ -903,13 +968,15 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
           }`}
         >
           <div
-            className="absolute inset-y-0 left-0 transition-[width] duration-75"
+            className="absolute inset-y-0 left-0 pointer-events-none"
             style={{
-              width: `${Math.round(powerPull * 100)}%`,
+              width: `${(powerPull * 100).toFixed(1)}%`,
               background:
-                powerPull > 0.78
-                  ? "linear-gradient(90deg, #92400e, #e11d48)"
-                  : "linear-gradient(90deg, #78350f, #f5c451)",
+                powerPull < 0.05
+                  ? "rgba(239,68,68,0.32)"
+                  : powerPull > 0.78
+                    ? "linear-gradient(90deg, #92400e, #e11d48)"
+                    : "linear-gradient(90deg, #78350f, #f5c451)",
             }}
           />
           <div className="relative z-10 h-full px-3 flex items-center justify-between text-[10px] sm:text-xs font-bold tracking-wider">
@@ -925,6 +992,33 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
             <span className="text-[#8d7d69] hidden sm:inline">[A/D] SLIDE · [←/→] AIM · [SPACE]</span>
           </div>
         </div>
+      </div>
+
+      {/* Captured Coin Rack */}
+      <div className="w-full max-w-[720px] flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 border border-[#231d18] bg-[#080706] text-[9px] sm:text-[10px]">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-[#8e8070] font-bold">POTTED:</span>
+          {snap.bodies.filter((b) => b.id !== 0 && b.pocketed).length === 0 ? (
+            <span className="text-[#5e5449]">NONE YET · SLIDE STRIKER OR PULL BEHIND IT TO FLICK</span>
+          ) : (
+            snap.bodies
+              .filter((b) => b.id !== 0 && b.pocketed)
+              .map((b) => (
+                <span
+                  key={b.id}
+                  className={`w-3 h-3 rounded-full border ${
+                    b.kind === "queen"
+                      ? "bg-[#e11d48] border-[#fda4af]"
+                      : b.kind === "carrom-white"
+                        ? "bg-[#f7f3e8] border-[#8b7e6a]"
+                        : "bg-[#26282e] border-[#71717a]"
+                  }`}
+                  title={b.kind.replace("carrom-", "").toUpperCase()}
+                />
+              ))
+          )}
+        </div>
+        <span className="text-[#7c7163] hidden sm:inline">DRAG BEHIND STRIKER FOR SLINGSHOT FLICK</span>
       </div>
 
       {snap.mode === "classic" && snap.playerCount === 4 && (

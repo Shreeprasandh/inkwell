@@ -371,8 +371,8 @@ function resolveBallBallCollision(
   if (table.hasRollingSpin) {
     const tx = -ny;
     const ty = nx;
-    const vtPatch = rvx * tx + rvy * ty + 0.35 * (a.sz + b.sz);
-    const maxJt = 0.04 * (jn < 0 ? -jn : jn);
+    const vtPatch = rvx * tx + rvy * ty + 0.42 * (a.sz + b.sz);
+    const maxJt = 0.045 * (jn < 0 ? -jn : jn);
     let jt = -vtPatch / invMassSum;
     if (jt > maxJt) jt = maxJt;
     else if (jt < -maxJt) jt = -maxJt;
@@ -406,8 +406,14 @@ function resolveStaticCircleBounce(
   }
   const vn = b.vx * nx + b.vy * ny;
   if (vn >= 0) return 0;
-  b.vx -= (1 + eRail) * vn * nx;
-  b.vy -= (1 + eRail) * vn * ny;
+  // Pocket knuckle jaw absorption + normal bounce
+  const tx = -ny;
+  const ty = nx;
+  const vt = (b.vx * tx + b.vy * ty) * 0.94;
+  const nextVn = -eRail * 0.92 * vn;
+  b.vx = nextVn * nx + vt * tx;
+  b.vy = nextVn * ny + vt * ty;
+  b.sz *= 0.88;
   return -vn;
 }
 
@@ -577,16 +583,43 @@ function applyClothFriction(bodies: CueBody[], table: TableGeometry, dt: number)
       }
     }
 
-    // Side English decay
+    // Side English massé swerve & spin decay
     if (b.sz !== 0) {
+      const spdNow = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+      if (spdNow > 8 && (b.sz > 25 || b.sz < -25)) {
+        const perpX = -b.vy / spdNow;
+        const perpY = b.vx / spdNow;
+        const swerveAccel = 0.042 * b.sz * dt;
+        b.vx += perpX * swerveAccel;
+        b.vy += perpY * swerveAccel;
+      }
       const sign = b.sz > 0 ? 1 : -1;
       const mag = Math.max(0, (b.sz > 0 ? b.sz : -b.sz) - 38 * dt);
       b.sz = mag < 1.0 ? 0 : sign * mag;
     }
 
+    // Pocket bevel gravity pull when overhanging mouth (prevents hovering on pocket lips)
+    let inPocketLip = false;
+    for (let k = 0; k < table.pockets.length; k++) {
+      const p = table.pockets[k];
+      const pdx = p.x - b.x;
+      const pdy = p.y - b.y;
+      const pdSq = pdx * pdx + pdy * pdy;
+      const lipR = p.dropRadius + b.r * 0.42;
+      if (pdSq > 1e-6 && pdSq <= lipR * lipR) {
+        const pd = Math.sqrt(pdSq);
+        const depth = 1 - pd / lipR;
+        const pull = (table.preset === "carrom" ? 180 : 280) * depth * dt;
+        b.vx += (pdx / pd) * pull;
+        b.vy += (pdy / pd) * pull;
+        inPocketLip = true;
+        break;
+      }
+    }
+
     const finalV = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
     const finalW = Math.sqrt(b.wx * b.wx + b.wy * b.wy);
-    if (finalV <= table.stopSpeed && finalW <= table.stopSpeed) {
+    if (!inPocketLip && finalV <= table.stopSpeed && finalW <= table.stopSpeed) {
       b.vx = 0;
       b.vy = 0;
       b.wx = 0;
@@ -863,4 +896,49 @@ export function raycastCueAim(
   }
 
   return { hitType: hitKind, ghostX, ghostY };
+}
+
+export interface PullBackShotResult {
+  power: number;
+  inCancelZone: boolean;
+  isBehindCue: boolean;
+  pullDist: number;
+}
+
+/**
+ * Computes normalized shot power [0, 1] for direct on-canvas cue/striker pull-back drag.
+ * Projects pointer offset from optional drag anchor (or cue center) behind the aim vector
+ * with perceptual soft-touch sensitivity.
+ */
+export function computePullBackShot(
+  cueX: number,
+  cueY: number,
+  ptrX: number,
+  ptrY: number,
+  aimAngle: number,
+  maxPullPx = 165,
+  slackPx = 10,
+  anchorX = cueX,
+  anchorY = cueY,
+): PullBackShotResult {
+  const dx = ptrX - anchorX;
+  const dy = ptrY - anchorY;
+  const cueDx = ptrX - cueX;
+  const cueDy = ptrY - cueY;
+  const cueDist = Math.hypot(cueDx, cueDy);
+  const ux = Math.cos(aimAngle);
+  const uy = Math.sin(aimAngle);
+  const backDot = -(dx * ux + dy * uy);
+  const cueBackDot = -(cueDx * ux + cueDy * uy);
+  const cosBehind = cueDist > 1e-4 ? cueBackDot / cueDist : 0;
+  const isBehindCue = cosBehind > 0.65;
+  const effectivePull = Math.max(0, backDot - slackPx);
+  const linear = Math.max(0, Math.min(1, effectivePull / Math.max(20, maxPullPx)));
+  const curved = linear <= 0 ? 0 : Math.min(1, Math.pow(linear, 1.15));
+  return {
+    power: Math.round(curved * 1000) / 1000,
+    inCancelZone: curved > 0 && curved < 0.05,
+    isBehindCue,
+    pullDist: backDot,
+  };
 }

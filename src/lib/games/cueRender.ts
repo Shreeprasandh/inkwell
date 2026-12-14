@@ -127,6 +127,7 @@ export function drawGhostAimAndStick(
     targetStroke?: string;
     deflectStroke?: string;
     hideStick?: boolean;
+    spin?: { x: number; y: number };
   } = {
     ferrule: "#e6d2a2",
     shaft: "#e6d2a2",
@@ -138,6 +139,61 @@ export function drawGhostAimAndStick(
   const ux = Math.cos(angle);
   const uy = Math.sin(angle);
   const hit = raycastCueAim(bodies, table, strikerId, ux, uy);
+
+  // Subtle cue-tip English target point on cue ball face
+  if (!cueStickColors.hideStick && cueStickColors.spin && (Math.abs(cueStickColors.spin.x) > 0.05 || Math.abs(cueStickColors.spin.y) > 0.05)) {
+    ctx.save();
+    ctx.fillStyle = "rgba(220, 38, 38, 0.85)";
+    ctx.beginPath();
+    ctx.arc(
+      cue.x + cueStickColors.spin.x * ballRadius * 0.55,
+      cue.y - cueStickColors.spin.y * ballRadius * 0.55,
+      2.2,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Pull-back power tension halo & tether ring around cue ball/striker when charging a shot
+  if (power01 > 0.01) {
+    const cancel = power01 < 0.05;
+    const hot = power01 > 0.78;
+    const arcColor = cancel ? "rgba(239, 68, 68, 0.9)" : hot ? "rgba(244, 63, 94, 0.92)" : "rgba(245, 196, 81, 0.92)";
+    const haloR = ballRadius + 8 + power01 * 12;
+    ctx.save();
+    ctx.strokeStyle = "rgba(255,255,255,0.14)";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(cue.x, cue.y, haloR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = arcColor;
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(cue.x, cue.y, haloR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * power01);
+    ctx.stroke();
+
+    // Subtle pull-back elastic tether + readout chip
+    const tagDist = ballRadius + 24 + power01 * 34;
+    const tagX = cue.x - ux * tagDist;
+    const tagY = cue.y - uy * tagDist;
+    ctx.font = "700 10px monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const label = cancel ? "CANCEL" : `${Math.round(power01 * 100)}%`;
+    const w = ctx.measureText(label).width + 10;
+    ctx.fillStyle = "rgba(8, 8, 8, 0.88)";
+    ctx.fillRect(tagX - w / 2, tagY - 8, w, 16);
+    ctx.strokeStyle = arcColor;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(tagX - w / 2, tagY - 8, w, 16);
+    ctx.fillStyle = cancel ? "#fca5a5" : "#fef08a";
+    ctx.fillText(label, tagX, tagY + 0.5);
+    ctx.restore();
+  }
 
   if (hit) {
     ctx.save();
@@ -183,7 +239,7 @@ export function drawGhostAimAndStick(
   if (cueStickColors.hideStick) return;
 
   // Carved tapered cue stick
-  const pullBack = ballRadius * 1.9 + power01 * 68 - strikeRecoil * 12;
+  const pullBack = ballRadius * 1.9 + power01 * 78 - strikeRecoil * 14;
   const tipX = cue.x - ux * pullBack;
   const tipY = cue.y - uy * pullBack;
   const buttX = cue.x - ux * (pullBack + 210);

@@ -187,11 +187,16 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     await expect(host.locator("header").getByText("METRO BUSINESS")).toBeVisible();
     await expect(p2.locator("header").getByText("METRO BUSINESS")).toBeVisible();
 
-    // Tap SOVEREIGN TWR tile -> verifies Deed inspector & Back button
+    // Tap SOVEREIGN TWR tile -> verifies upgraded Deed Certificate & return button
     await host.locator('button[title^="SOVEREIGN TWR"]').click();
-    await expect(host.getByRole("button", { name: "BACK TO CONSOLE" })).toBeVisible();
+    await expect(host.getByRole("button", { name: "RETURN TO EXCHANGE FLOOR" })).toBeVisible();
     await expect(host.getByText("SOVEREIGN TWR").first()).toBeVisible();
-    await host.getByRole("button", { name: "BACK TO CONSOLE" }).click();
+    await host.getByRole("button", { name: "RETURN TO EXCHANGE FLOOR" }).click();
+
+    // Switch city map to NEO TOKYO and verify tile syncs cleanly
+    await host.getByRole("button", { name: "NEO TOKYO" }).click();
+    await expect(host.locator('button[title^="IMPERIAL CROWN"]')).toBeVisible();
+    await expect(p2.locator('button[title^="IMPERIAL CROWN"]')).toBeVisible();
 
     // Roll dice on Host -> resolves turn cleanly (may buy/end turn or pass turn on card/lockup) and syncs to P2
     await host.getByRole("button", { name: /ROLL DICE/i }).click();
@@ -319,7 +324,7 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     await page.getByRole("button", { name: "[ ← INKWELL ]" }).click();
 
     await page.getByRole("button", { name: /SOLITAIRE.*Klondike Draw/i }).click();
-    await expect(page.getByText(/DRAW-1/)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/DRAW-1/).first()).toBeVisible({ timeout: 10_000 });
     expect(consoleErrors).toEqual([]);
   });
 });

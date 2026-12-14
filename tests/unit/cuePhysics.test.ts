@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyShotInput,
   areAllBodiesAtRest,
+  computePullBackShot,
   createSixPocketTable,
   CUE_FIXED_DT,
   stepCueWorld,
@@ -397,5 +398,60 @@ describe("Carrom 2v2 / 3P FFA Engine, Queen Cover & Fouls", () => {
     const table = createCarromBoardTable();
     const aiShot = computeCarromAiShot({ ...snapshot, hasShotOnce: true }, bodies, table, "ruthless", mulberry32(hashSeed("CARROM-AI")));
     expect(Math.hypot(aiShot.shot.vx, aiShot.shot.vy)).toBeGreaterThan(200);
+  });
+
+  it("computes smooth slingshot pull-back power, pocket lip bevel capture, and English swerve", () => {
+    // 1. Pull-back slingshot geometry & sensitivity curve
+    const aimRight = 0;
+    const ahead = computePullBackShot(200, 200, 260, 200, aimRight);
+    expect(ahead.isBehindCue).toBe(false);
+    expect(ahead.power).toBe(0);
+
+    const microPull = computePullBackShot(200, 200, 185, 200, aimRight, 165, 10);
+    expect(microPull.isBehindCue).toBe(true);
+    expect(microPull.inCancelZone).toBe(true);
+    expect(microPull.power).toBeGreaterThan(0);
+    expect(microPull.power).toBeLessThan(0.05);
+
+    const fullPull = computePullBackShot(200, 200, 10, 200, aimRight, 165, 10);
+    expect(fullPull.power).toBe(1);
+
+    // 2. Pocket lip bevel drop-in captures slow overhanging balls cleanly
+    const table = createSixPocketTable("eight-ball");
+    const topLeftCorner = table.pockets[0];
+    const rimRadius = topLeftCorner.dropRadius + 2.5;
+    const lipBodies: CueBody[] = [
+      { id: 0, kind: "cue", value: 0, x: 500, y: 250, vx: 0, vy: 0, wx: 0, wy: 0, sz: 0, r: 13.5, m: 1, pocketed: false },
+      {
+        id: 1,
+        kind: "solid",
+        value: 1,
+        x: topLeftCorner.x + rimRadius * 0.72,
+        y: topLeftCorner.y + rimRadius * 0.72,
+        vx: -8,
+        vy: -8,
+        wx: 0,
+        wy: 0,
+        sz: 0,
+        r: 13.5,
+        m: 1,
+        pocketed: false,
+      },
+    ];
+    simulateUntilStop(lipBodies, table, 4);
+    expect(lipBodies[1].pocketed).toBe(true);
+
+    // 3. Side English swerve curves path away from y=250 centerline
+    const straightBodies: CueBody[] = [
+      { id: 0, kind: "cue", value: 0, x: 180, y: 250, vx: 0, vy: 0, wx: 0, wy: 0, sz: 0, r: 13.5, m: 1, pocketed: false },
+    ];
+    const swerveBodies: CueBody[] = [
+      { id: 0, kind: "cue", value: 0, x: 180, y: 250, vx: 0, vy: 0, wx: 0, wy: 0, sz: 0, r: 13.5, m: 1, pocketed: false },
+    ];
+    applyShotInput(straightBodies, { strikerId: 0, vx: 520, vy: 0, spinX: 0, spinY: 0 }, true);
+    applyShotInput(swerveBodies, { strikerId: 0, vx: 520, vy: 0, spinX: 0.75, spinY: 0 }, true);
+    simulateUntilStop(straightBodies, table, 6);
+    simulateUntilStop(swerveBodies, table, 6);
+    expect(Math.abs(swerveBodies[0].y - straightBodies[0].y)).toBeGreaterThan(3);
   });
 });

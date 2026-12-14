@@ -1,10 +1,14 @@
 /**
  * Pure, deterministic state engine & 24-tile economy for METRO BUSINESS.
  * Designed for 8–15 minute 2P–4P parlor matches with zero-deadlock auctions,
- * guided liquidation, and compact <2.6 KB P2P snapshots.
+ * guided liquidation, multiple city maps, and compact <2.6 KB P2P snapshots.
  */
 
+import { hashSeed, mulberry32 } from "./rng";
+
 export type MetroPreset = "blitz" | "classic";
+
+export type MetroBoardId = "metropolis" | "neotokyo" | "sovereign" | "shuffled";
 
 export type MetroPhase =
   | "SETUP"
@@ -103,6 +107,8 @@ export interface MetroTradeOffer {
 export interface MetroSnapshot {
   v: 1;
   preset: MetroPreset;
+  boardId?: MetroBoardId;
+  boardSeed?: string;
   seatCount: 2 | 3 | 4;
   round: number;
   maxRounds: number | null;
@@ -143,6 +149,7 @@ export interface MetroHostCheckpoint {
 export type MetroIntent =
   | { type: "SET_SEATS"; seatCount: 2 | 3 | 4 }
   | { type: "SET_PRESET"; preset: MetroPreset }
+  | { type: "SET_BOARD"; boardId: MetroBoardId }
   | { type: "ROLL" }
   | { type: "PAY_BAIL" }
   | { type: "USE_BAIL_PASS" }
@@ -182,6 +189,144 @@ export const DISTRICT_LABELS: Record<MetroDistrict, string> = {
   gold: "SOVEREIGN",
 };
 
+export interface MetroBoardMeta {
+  id: MetroBoardId;
+  label: string;
+  short: string;
+  tagline: string;
+  accent: string;
+  wireLabel: string;
+  auditLabel: string;
+  districtLabels: Record<MetroDistrict, string>;
+}
+
+export const METRO_BOARD_META: Record<MetroBoardId, MetroBoardMeta> = {
+  metropolis: {
+    id: "metropolis",
+    label: "METROPOLIS NOIR",
+    short: "METROPOLIS",
+    tagline: "Press Row & Obsidian Skyscrapers",
+    accent: "#f5c451",
+    wireLabel: "PRESS WIRE",
+    auditLabel: "CITY AUDIT",
+    districtLabels: {
+      copper: "COPPER",
+      sky: "SKYLINE",
+      rose: "FOUNDRY",
+      emerald: "EMERALD",
+      violet: "OPERA",
+      gold: "SOVEREIGN",
+    },
+  },
+  neotokyo: {
+    id: "neotokyo",
+    label: "NEO TOKYO",
+    short: "NEO TOKYO",
+    tagline: "Maglev Wards & Lantern Towers",
+    accent: "#f43f5e",
+    wireLabel: "AKIBA FEED",
+    auditLabel: "MINISTRY AUDIT",
+    districtLabels: {
+      copper: "SHITAMACHI",
+      sky: "ASAKUSA",
+      rose: "SHIBUYA",
+      emerald: "UENO GREEN",
+      violet: "KABUKI",
+      gold: "IMPERIAL",
+    },
+  },
+  sovereign: {
+    id: "sovereign",
+    label: "SOVEREIGN BAY",
+    short: "SOV. BAY",
+    tagline: "Harbor Docks & Vault Quays",
+    accent: "#38bdf8",
+    wireLabel: "HARBOR LOG",
+    auditLabel: "PORT CUSTOMS",
+    districtLabels: {
+      copper: "DRYDOCK",
+      sky: "BEACON",
+      rose: "WHARF",
+      emerald: "ORCHID COVE",
+      violet: "LIGHTHOUSE",
+      gold: "VAULT BAY",
+    },
+  },
+  shuffled: {
+    id: "shuffled",
+    label: "WILD ARCHIVE",
+    short: "SHUFFLED",
+    tagline: "Seeded Cross-City Remix Every Match",
+    accent: "#34d399",
+    wireLabel: "SYNDICATE WIRE",
+    auditLabel: "GLOBAL AUDIT",
+    districtLabels: {
+      copper: "BRONZE",
+      sky: "AZURE",
+      rose: "CRIMSON",
+      emerald: "VERDANT",
+      violet: "VELVET",
+      gold: "APEX GOLD",
+    },
+  },
+};
+
+type BoardNameMap = Partial<Record<number, { name: string; short: string }>>;
+
+const NEO_TOKYO_NAMES: BoardNameMap = {
+  0: { name: "SHINKANSEN", short: "PAYDAY" },
+  1: { name: "KOENJI ALLEY", short: "KOENJI" },
+  2: { name: "NAKANO ARCADE", short: "NAKANO" },
+  3: { name: "YAMANOTE RAIL", short: "YMNOTE" },
+  4: { name: "WARD LEVY", short: "WARD" },
+  5: { name: "AKIBA FEED", short: "AKIBA" },
+  6: { name: "SHINJUKU 7", short: "LOCK" },
+  7: { name: "ASAKUSA GATE", short: "ASAKSA" },
+  8: { name: "YANAKA LANE", short: "YANAKA" },
+  9: { name: "SHINAGAWA GRID", short: "GRID" },
+  10: { name: "SHIBUYA CROSS", short: "SHIBYA" },
+  11: { name: "HARAJUKU PIER", short: "HARAJK" },
+  12: { name: "GINZA PLAZA", short: "GINZA" },
+  13: { name: "UENO GARDEN", short: "UENO" },
+  14: { name: "OMOTESANDO", short: "OMOTE" },
+  15: { name: "TOKYO FERRY", short: "FERRY" },
+  16: { name: "KABUKI HALL", short: "KABUKI" },
+  17: { name: "ROPPONGI LOFT", short: "ROPPNG" },
+  18: { name: "SUBPOENA", short: "WARRNT" },
+  19: { name: "MINISTRY AUDIT", short: "AUDIT" },
+  20: { name: "GEISHA HYDRO", short: "HYDRO" },
+  21: { name: "MINATO TAX", short: "MINATO" },
+  22: { name: "AOYAMA CREST", short: "AOYAMA" },
+  23: { name: "IMPERIAL CROWN", short: "CROWN" },
+};
+
+const SOVEREIGN_BAY_NAMES: BoardNameMap = {
+  0: { name: "HARBOR PAY", short: "PAYDAY" },
+  1: { name: "DRYDOCK ST", short: "DRYDOCK" },
+  2: { name: "CANNERY ROW", short: "CANNRY" },
+  3: { name: "CAUSEWAY LINE", short: "CAUSWY" },
+  4: { name: "PORT TARIFF", short: "TARIFF" },
+  5: { name: "HARBOR WIRE", short: "H.WIRE" },
+  6: { name: "COAST BRIG 4", short: "LOCK" },
+  7: { name: "SALT BASIN", short: "SALT" },
+  8: { name: "BEACON AVE", short: "BEACON" },
+  9: { name: "TIDAL TURBINE", short: "TIDAL" },
+  10: { name: "MARINER WHARF", short: "WHARF" },
+  11: { name: "GUILD QUAYS", short: "QUAYS" },
+  12: { name: "MARINA PLAZA", short: "MARINA" },
+  13: { name: "ORCHID COVE", short: "ORCHID" },
+  14: { name: "EMERALD PIER", short: "E.PIER" },
+  15: { name: "CLIPPER FERRY", short: "CLIPPR" },
+  16: { name: "CAPTAIN OPERA", short: "CAPTN" },
+  17: { name: "LIGHTHOUSE PT", short: "LIGHT" },
+  18: { name: "WRIT OF SEIZURE", short: "WARRNT" },
+  19: { name: "PORT CUSTOMS", short: "CUSTMS" },
+  20: { name: "OFFSHORE WIND", short: "WIND" },
+  21: { name: "HARBOR DUTY", short: "DUTY" },
+  22: { name: "PLATINUM BAY", short: "PLATNM" },
+  23: { name: "SOVEREIGN SPIRE", short: "SPIRE" },
+};
+
 const RENTS_EMPTY: readonly [number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0];
 
 /**
@@ -214,6 +359,64 @@ export const METRO_TILES: readonly MetroTileSpec[] = [
   { idx: 22, row: 4, col: 6, kind: "street", name: "SILVER SUITES", short: "SLVR", district: "gold", colorHex: "#f5c451", price: 260, buildCost: 150, mortgage: 130, rents: [28, 56, 130, 300, 560, 900] },
   { idx: 23, row: 5, col: 6, kind: "street", name: "SOVEREIGN TWR", short: "SOVR", district: "gold", colorHex: "#f5c451", price: 300, buildCost: 150, mortgage: 150, rents: [35, 70, 160, 360, 650, 1000] },
 ];
+
+function mapNamedBoard(map: BoardNameMap): MetroTileSpec[] {
+  return METRO_TILES.map((t) => {
+    const ov = map[t.idx];
+    return ov ? { ...t, name: ov.name, short: ov.short } : t;
+  });
+}
+
+const NEO_TOKYO_TILES: readonly MetroTileSpec[] = mapNamedBoard(NEO_TOKYO_NAMES);
+const SOVEREIGN_BAY_TILES: readonly MetroTileSpec[] = mapNamedBoard(SOVEREIGN_BAY_NAMES);
+
+export function getBoardTiles(boardId: MetroBoardId = "metropolis", boardSeed?: string): readonly MetroTileSpec[] {
+  if (boardId === "neotokyo") return NEO_TOKYO_TILES;
+  if (boardId === "sovereign") return SOVEREIGN_BAY_TILES;
+  if (boardId === "shuffled") {
+    const prng = mulberry32(hashSeed(boardSeed || "WILD-METRO"));
+    const sourceBoards = [METRO_TILES, NEO_TOKYO_TILES, SOVEREIGN_BAY_TILES];
+    const streetSlots: Array<[number, number]> = [
+      [1, 2],
+      [7, 8],
+      [10, 11],
+      [13, 14],
+      [16, 17],
+      [22, 23],
+    ];
+    const poolPairs = streetSlots.map((pair, slotIdx) => {
+      const pick = sourceBoards[Math.floor(prng() * sourceBoards.length)];
+      return {
+        a: pick[pair[0]],
+        b: pick[pair[1]],
+        rank: slotIdx,
+      };
+    });
+    const transitSrcA = sourceBoards[Math.floor(prng() * sourceBoards.length)][3];
+    const transitSrcB = sourceBoards[Math.floor(prng() * sourceBoards.length)][15];
+    const utilSrcA = sourceBoards[Math.floor(prng() * sourceBoards.length)][9];
+    const utilSrcB = sourceBoards[Math.floor(prng() * sourceBoards.length)][20];
+
+    const out = METRO_TILES.map((t) => ({ ...t }));
+    streetSlots.forEach(([iA, iB], slotIdx) => {
+      const picked = poolPairs[slotIdx];
+      out[iA].name = picked.a.name;
+      out[iA].short = picked.a.short;
+      out[iB].name = picked.b.name;
+      out[iB].short = picked.b.short;
+    });
+    out[3].name = transitSrcA.name;
+    out[3].short = transitSrcA.short;
+    out[15].name = transitSrcB.name;
+    out[15].short = transitSrcB.short;
+    out[9].name = utilSrcA.name;
+    out[9].short = utilSrcA.short;
+    out[20].name = utilSrcB.name;
+    out[20].short = utilSrcB.short;
+    return out;
+  }
+  return METRO_TILES;
+}
 
 export const WIRE_CARDS: readonly MetroCardSpec[] = [
   { id: 0, deck: "wire", title: "SYNDICATE DIVIDEND", text: "Front-page stock surge. Collect $100.", effect: { kind: "cash", delta: 100 } },
@@ -283,10 +486,11 @@ export function getBankSupply(snap: MetroSnapshot): { housesLeft: number; towers
 export function playerNetWorth(snap: MetroSnapshot, pIdx: number): number {
   const p = snap.players[pIdx];
   if (!p || p.bankrupt) return 0;
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
   let worth = p.cash;
   for (let i = 0; i < 24; i++) {
     if (snap.owners[i] === pIdx) {
-      const tile = METRO_TILES[i];
+      const tile = tiles[i];
       worth += snap.mortgaged[i] ? tile.mortgage : tile.price;
       worth += (snap.houses[i] ?? 0) * Math.floor(tile.buildCost / 2);
     }
@@ -297,10 +501,11 @@ export function playerNetWorth(snap: MetroSnapshot, pIdx: number): number {
 export function computeMaxLiquidation(snap: MetroSnapshot, pIdx: number): number {
   const p = snap.players[pIdx];
   if (!p || p.bankrupt) return 0;
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
   let cash = p.cash;
   for (let i = 0; i < 24; i++) {
     if (snap.owners[i] === pIdx) {
-      const tile = METRO_TILES[i];
+      const tile = tiles[i];
       cash += (snap.houses[i] ?? 0) * Math.floor(tile.buildCost / 2);
       if (snap.mortgaged[i] === 0) cash += tile.mortgage;
     }
@@ -314,7 +519,8 @@ export function calculateTileRent(
   diceSum: number,
   transitMultiplier = 1,
 ): number {
-  const tile = METRO_TILES[tileIdx];
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
+  const tile = tiles[tileIdx];
   const owner = snap.owners[tileIdx];
   if (owner < 0 || snap.mortgaged[tileIdx] === 1) return 0;
 
@@ -326,13 +532,13 @@ export function calculateTileRent(
   }
 
   if (tile.kind === "transit") {
-    const count = METRO_TILES.filter((t) => t.kind === "transit" && snap.owners[t.idx] === owner).length;
+    const count = tiles.filter((t) => t.kind === "transit" && snap.owners[t.idx] === owner).length;
     const base = count >= 2 ? 90 : 35;
     return base * transitMultiplier;
   }
 
   if (tile.kind === "utility") {
-    const count = METRO_TILES.filter((t) => t.kind === "utility" && snap.owners[t.idx] === owner).length;
+    const count = tiles.filter((t) => t.kind === "utility" && snap.owners[t.idx] === owner).length;
     const mult = count >= 2 ? 10 : 4;
     return Math.max(2, diceSum) * mult;
   }
@@ -411,6 +617,8 @@ export function createInitialMetroState(
   seatCount: 2 | 3 | 4,
   preset: MetroPreset,
   rng: () => number,
+  boardId: MetroBoardId = "metropolis",
+  boardSeed?: string,
 ): MetroHostCheckpoint {
   const startCash = preset === "blitz" ? 1000 : 1200;
   const players: MetroPlayerState[] = Array.from({ length: seatCount }, (_, i) => ({
@@ -469,9 +677,14 @@ export function createInitialMetroState(
     [auditOrder[i], auditOrder[j2]] = [auditOrder[j2], auditOrder[i]];
   }
 
+  const boardMeta = METRO_BOARD_META[boardId];
+  const resolvedBoardSeed = boardSeed || (boardId === "shuffled" ? `MIX-${Math.floor(rng() * 999999)}` : undefined);
+
   const snapshot: MetroSnapshot = {
     v: 1,
     preset,
+    boardId,
+    boardSeed: resolvedBoardSeed,
     seatCount,
     round: 1,
     maxRounds: preset === "blitz" ? 20 : null,
@@ -490,11 +703,11 @@ export function createInitialMetroState(
     debt: null,
     trade: null,
     lastCard: null,
-    lastCallout: `${preset === "blitz" ? "BLITZ 20R" : "CLASSIC"} · ${seatCount}P SYNDICATE OPEN`,
+    lastCallout: `${boardMeta.short} · ${preset === "blitz" ? "BLITZ 20R" : "CLASSIC"} · ${seatCount}P`,
     logs: [
       preset === "blitz"
-        ? `BLITZ READY (${seatCount}P · $1,000 + 2 DEEDS EACH · 20R)`
-        : `CLASSIC READY (${seatCount}P · $1,200 · LAST TYCOON STANDING)`,
+        ? `${boardMeta.short} BLITZ (${seatCount}P · $1,000 + 2 DEEDS · 20R)`
+        : `${boardMeta.short} CLASSIC (${seatCount}P · $1,200 · LAST TYCOON)`,
     ],
     winnerIdx: null,
     isDraw: false,
@@ -650,20 +863,21 @@ export function resolveArrivalOnTile(
   let s = cloneSnapshot(baseSnap);
   const pIdx = s.turnIdx;
   const p = s.players[pIdx];
-  const tile = METRO_TILES[p.pos];
+  const tiles = getBoardTiles(s.boardId, s.boardSeed);
+  const tile = tiles[p.pos];
   const who = seatLabelFn(pIdx);
 
   if (tile.kind === "payday") {
     // Already received pass bonus during hop, add exact-land delta (+50 so total +200)
     const bonus = PAYDAY_LAND_BONUS - PAYDAY_PASS_BONUS;
     p.cash += bonus;
-    s.lastCallout = `${who} LANDED ON PAYDAY (+$${PAYDAY_LAND_BONUS} TOTAL)`;
-    s.logs = appendLog(s.logs, `${who} LANDED ON PAYDAY (+$${PAYDAY_LAND_BONUS})`);
+    s.lastCallout = `${who} LANDED ON ${tile.name} (+$${PAYDAY_LAND_BONUS} TOTAL)`;
+    s.logs = appendLog(s.logs, `${who} LANDED ON ${tile.name} (+$${PAYDAY_LAND_BONUS})`);
     return finishPostAction(s);
   }
 
   if (tile.kind === "plaza" || tile.kind === "lockup") {
-    s.lastCallout = tile.kind === "plaza" ? `${who} VISITING UNION PLAZA` : `${who} VISITING PRECINCT 7`;
+    s.lastCallout = `${who} VISITING ${tile.name}`;
     s.logs = appendLog(s.logs, `${who} AT ${tile.name}`);
     return finishPostAction(s);
   }
@@ -674,8 +888,8 @@ export function resolveArrivalOnTile(
     p.jailTurns = 0;
     s.rolledDoublesThisTurn = false;
     s.doublesStreak = 0;
-    s.lastCallout = `${who} ARRESTED — PRECINCT 7!`;
-    s.logs = appendLog(s.logs, `${who} SENT TO PRECINCT 7 LOCKUP`);
+    s.lastCallout = `${who} ARRESTED — ${tiles[6].name}!`;
+    s.logs = appendLog(s.logs, `${who} SENT TO ${tiles[6].name} LOCKUP`);
     return advanceTurn(s);
   }
 
@@ -783,7 +997,7 @@ export function resolveArrivalOnTile(
       return resolveArrivalOnTile(s, seatLabelFn, drawDeck, rollSum);
     }
     if (eff.kind === "nearest-transit") {
-      const target = METRO_TILES.find((t) => t.idx > p.pos && t.kind === "transit")?.idx ?? 3;
+      const target = tiles.find((t) => t.idx > p.pos && t.kind === "transit")?.idx ?? 3;
       if (target < p.pos) p.cash += PAYDAY_PASS_BONUS;
       p.pos = target;
       return resolveArrivalOnTile(s, seatLabelFn, drawDeck, rollSum, { transitMultiplier: 2 });
@@ -842,7 +1056,7 @@ export function startTileAuction(
   seatLabelFn: (idx: number) => string,
 ): MetroSnapshot {
   const s = cloneSnapshot(baseSnap);
-  const tile = METRO_TILES[tileIdx];
+  const tile = getBoardTiles(s.boardId, s.boardSeed)[tileIdx];
   const minBid = Math.max(10, Math.floor((tile.price * 0.5) / 5) * 5);
   const passed = s.players.map((p) => p.bankrupt);
   const startTurn = findNextActiveSeat(s.players, s.turnIdx);
@@ -872,7 +1086,7 @@ export function applyAuctionAction(
   const actor = s.players[actorIdx];
   if (!actor || actor.bankrupt || a.passed[actorIdx]) return baseSnap;
 
-  const tile = METRO_TILES[a.tileIdx];
+  const tile = getBoardTiles(s.boardId, s.boardSeed)[a.tileIdx];
 
   if (action.type === "BID") {
     const minRequired = a.highIdx === null ? a.minBid : a.highBid + 5;
@@ -953,10 +1167,11 @@ export function settleOrBankrupt(
   if (!declareBankrupt) return { snapshot: baseSnap };
 
   // Insolvency liquidation: auto-sell houses first, transfer remaining cash + deeds
+  const tiles = getBoardTiles(s.boardId, s.boardSeed);
   let raisedCash = debtor.cash;
   for (let i = 0; i < 24; i++) {
     if (s.owners[i] === debtorIdx) {
-      raisedCash += (s.houses[i] ?? 0) * Math.floor(METRO_TILES[i].buildCost / 2);
+      raisedCash += (s.houses[i] ?? 0) * Math.floor(tiles[i].buildCost / 2);
       s.houses[i] = 0;
     }
   }
@@ -1057,7 +1272,7 @@ export function computeBotBuyDecision(
   difficulty: "casual" | "tactical" | "ruthless",
 ): boolean {
   const bot = snap.players[botIdx];
-  const tile = METRO_TILES[tileIdx];
+  const tile = getBoardTiles(snap.boardId, snap.boardSeed)[tileIdx];
   if (!bot || bot.cash < tile.price) return false;
   const reserve = difficulty === "casual" ? 120 : difficulty === "tactical" ? 70 : 40;
   if (tile.district) {
@@ -1079,7 +1294,7 @@ export function computeBotAuctionBid(
   const a = snap.auction;
   const bot = snap.players[botIdx];
   if (!a || !bot) return { type: "PASS" };
-  const tile = METRO_TILES[a.tileIdx];
+  const tile = getBoardTiles(snap.boardId, snap.boardSeed)[a.tileIdx];
   const minRequired = a.highIdx === null ? a.minBid : a.highBid + 10;
 
   let mult = difficulty === "casual" ? 0.85 : difficulty === "tactical" ? 1.05 : 1.15;
@@ -1109,10 +1324,11 @@ export function pickBotLiquidationAction(
       return { kind: "SELL_HOUSE", tileIdx: i };
     }
   }
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
   const candidates: Array<{ idx: number; score: number }> = [];
   for (let i = 0; i < 24; i++) {
     if (canMortgageTile(snap, botIdx, i).ok) {
-      const t = METRO_TILES[i];
+      const t = tiles[i];
       const hasPair = t.district ? ownsFullDistrict(snap, botIdx, t.district) : false;
       candidates.push({ idx: i, score: hasPair ? t.price + 500 : t.price });
     }
@@ -1129,12 +1345,13 @@ export function pickBotManageAction(
 ): { kind: "BUILD_HOUSE" | "UNMORTGAGE"; tileIdx: number } | null {
   const bot = snap.players[botIdx];
   if (!bot) return null;
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
   const reserve = difficulty === "casual" ? 180 : difficulty === "tactical" ? 110 : 65;
 
   // Build highest-value legal street first while keeping cash reserve
   const buildOpts: number[] = [];
   for (let i = 23; i >= 0; i--) {
-    if (canBuildHouse(snap, botIdx, i).ok && bot.cash - METRO_TILES[i].buildCost >= reserve) {
+    if (canBuildHouse(snap, botIdx, i).ok && bot.cash - tiles[i].buildCost >= reserve) {
       buildOpts.push(i);
     }
   }
@@ -1142,7 +1359,7 @@ export function pickBotManageAction(
 
   // Unmortgage valuable pairs if flush with cash
   for (let i = 23; i >= 0; i--) {
-    if (canUnmortgageTile(snap, botIdx, i).ok && bot.cash - getUnmortgageCost(METRO_TILES[i]) >= reserve) {
+    if (canUnmortgageTile(snap, botIdx, i).ok && bot.cash - getUnmortgageCost(tiles[i]) >= reserve) {
       return { kind: "UNMORTGAGE", tileIdx: i };
     }
   }
@@ -1154,10 +1371,11 @@ export function evaluateBotTradeOffer(
   offer: MetroTradeOffer,
   difficulty: "casual" | "tactical" | "ruthless",
 ): boolean {
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
   const valueForSeat = (deeds: number[], cashDelta: number, perspectiveIdx: number): number => {
     let score = cashDelta;
     for (const id of deeds) {
-      const t = METRO_TILES[id];
+      const t = tiles[id];
       let v = t.price;
       if (t.district) {
         const sib = getDistrictSibling(id);

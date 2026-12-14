@@ -9,8 +9,10 @@ import {
   canSellHouse,
   computeMaxLiquidation,
   createInitialMetroState,
+  getBoardTiles,
   getDistrictTiles,
   getUnmortgageCost,
+  METRO_BOARD_META,
   METRO_TILES,
   ownsFullDistrict,
   playerNetWorth,
@@ -166,5 +168,31 @@ describe("Metro Business 24-tile board & economy", () => {
     s.logs = Array.from({ length: 6 }, (_, i) => `LOG ENTRY ${i}: P1 BOUGHT SOVEREIGN TWR FOR $300`);
     const bytes = new TextEncoder().encode(JSON.stringify({ kind: "GAME_STATE", gameId: "metro-business", seq: 42, state: s })).length;
     expect(bytes).toBeLessThan(3000);
+  });
+
+  it("supports multiple distinct city maps and deterministic seeded shuffled boards", () => {
+    const metro = getBoardTiles("metropolis");
+    const tokyo = getBoardTiles("neotokyo");
+    const bay = getBoardTiles("sovereign");
+    expect(metro).toHaveLength(24);
+    expect(tokyo).toHaveLength(24);
+    expect(bay).toHaveLength(24);
+
+    // Every map keeps distinct city flavor and identical fair 24-tile economic tiers
+    expect(tokyo[23].name).toBe("IMPERIAL CROWN");
+    expect(bay[23].name).toBe("SOVEREIGN SPIRE");
+    expect(tokyo[23].price).toBe(metro[23].price);
+    expect(bay[10].rents).toEqual(metro[10].rents);
+    expect(Object.keys(METRO_BOARD_META)).toEqual(["metropolis", "neotokyo", "sovereign", "shuffled"]);
+
+    // Seeded shuffle is deterministic across peers and distinct across seeds
+    const shufA = getBoardTiles("shuffled", "SEED-ALPHA");
+    const shufA2 = getBoardTiles("shuffled", "SEED-ALPHA");
+    expect(shufA.map((t) => t.name)).toEqual(shufA2.map((t) => t.name));
+
+    const rng = mulberry32(hashSeed("SHUF-PLAY"));
+    const shufState = createInitialMetroState(3, "classic", rng, "shuffled", "ROOM-999").snapshot;
+    expect(shufState.boardId).toBe("shuffled");
+    expect(shufState.boardSeed).toBe("ROOM-999");
   });
 });
