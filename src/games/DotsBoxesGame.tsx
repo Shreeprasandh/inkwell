@@ -317,19 +317,88 @@ export function DotsBoxesGame({
     return () => clearTimeout(t);
   }, [isAiTurn, hEdges, vEdges, boxes, config, countBoxSides, claimHostEdge, onCommentary]);
 
+  const p1Display = remote ? (localSeat === 1 ? "YOU" : remote.peerName) : "P1 CYAN";
+  const p2Display = remote
+    ? localSeat === 2
+      ? "YOU"
+      : remote.peerName
+    : config.opponent === "friend"
+      ? "P2 AMBER"
+      : "LUNA AI";
+  const p1Active = !winner && turn === 1;
+  const p2Active = !winner && turn === 2;
+
   return (
-    <div className="flex flex-col items-center gap-5">
-      <div className="flex items-center gap-6 text-xs">
-        <span className="text-[#38bdf8] font-bold">
-          [{remote ? (localSeat === 1 ? "YOU" : remote.peerName) : "P1"}] CYAN: {scores.p1}
-        </span>
-        <span className="text-[#7a7a7a]">|</span>
-        <span className="text-[#fb923c] font-bold">
-          [{remote ? (localSeat === 2 ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2" : "AI"}] AMBER: {scores.p2}
-        </span>
+    <div className="flex flex-col items-center gap-4">
+      <div className="w-full max-w-[440px] grid grid-cols-2 gap-2.5 text-xs tabular-nums">
+        <div
+          className={`px-3 py-2 border transition-all flex items-center justify-between gap-2 ${
+            p1Active
+              ? "border-[#38bdf8] bg-[#38bdf8]/12 shadow-[0_0_16px_-4px_rgba(56,189,248,0.45)]"
+              : "border-[#1c242e] bg-[#070a0e] opacity-75"
+          }`}
+        >
+          <div className="min-w-0">
+            <div className="text-[10px] tracking-[0.14em] text-[#38bdf8] font-bold truncate">
+              {p1Display}
+            </div>
+            <div className="text-[10px] font-bold text-[#bae6fd] mt-0.5">
+              {p1Active ? (remote && localSeat === 1 ? "▸ YOUR CHANCE" : "▸ ACTIVE TURN") : "STANDBY"}
+            </div>
+          </div>
+          <span className="text-lg font-black text-[#38bdf8]">{scores.p1}</span>
+        </div>
+
+        <div
+          className={`px-3 py-2 border transition-all flex items-center justify-between gap-2 ${
+            p2Active
+              ? "border-[#fb923c] bg-[#fb923c]/12 shadow-[0_0_16px_-4px_rgba(251,146,60,0.45)]"
+              : "border-[#1c242e] bg-[#070a0e] opacity-75"
+          }`}
+        >
+          <div className="min-w-0">
+            <div className="text-[10px] tracking-[0.14em] text-[#fb923c] font-bold truncate">
+              {p2Display}
+            </div>
+            <div className="text-[10px] font-bold text-[#fed7aa] mt-0.5">
+              {p2Active
+                ? isAiTurn
+                  ? "▸ THINKING..."
+                  : remote && localSeat === 2
+                    ? "▸ YOUR CHANCE"
+                    : "▸ ACTIVE TURN"
+                : "STANDBY"}
+            </div>
+          </div>
+          <span className="text-lg font-black text-[#fb923c]">{scores.p2}</span>
+        </div>
       </div>
 
-      <div className="border border-[#1c2b3a] bg-[#06090f] p-2.5 sm:p-5 select-none max-w-full">
+      {!winner && (
+        <div
+          className="px-3.5 py-1 border text-[11px] font-bold tracking-[0.12em] transition-colors"
+          style={{
+            borderColor: turn === 1 ? "#38bdf8" : "#fb923c",
+            backgroundColor: turn === 1 ? "rgba(56,189,248,0.1)" : "rgba(251,146,60,0.1)",
+            color: turn === 1 ? "#bae6fd" : "#fed7aa",
+          }}
+        >
+          {isAiTurn
+            ? "▸ LUNA IS THINKING · SCANNING CHAINS..."
+            : remote
+              ? turn === localSeat
+                ? "▸ YOUR CHANCE — CLICK ANY · · EDGE TO CLAIM"
+                : `▸ WAITING FOR ${remote.peerName} TO TRACE AN EDGE...`
+              : `▸ ${turn === 1 ? p1Display : p2Display} CHANCE — TRACE ANY EDGE · ·`}
+        </div>
+      )}
+
+      <div
+        className="border bg-[#06090f] p-3 sm:p-5 select-none max-w-full transition-colors"
+        style={{
+          borderColor: winner ? "#1c2b3a" : turn === 1 ? "rgba(56,189,248,0.45)" : "rgba(251,146,60,0.45)",
+        }}
+      >
         <div className="flex flex-col">
           {Array.from({ length: DOTS }).map((_, r) => (
             <div key={r}>
@@ -346,7 +415,7 @@ export function DotsBoxesGame({
                         disabled={hEdges[r][c] !== 0 || !canLocalAct}
                         onClick={() => handleEdgeClick("h", r, c)}
                         aria-label={`Horizontal edge ${r}-${c}`}
-                        className={`w-11 sm:w-16 h-6 sm:h-5 flex items-center justify-center text-xs font-bold transition-colors whitespace-nowrap overflow-hidden ${
+                        className={`w-13 sm:w-20 h-6 flex items-center justify-center text-xs font-bold transition-colors whitespace-nowrap overflow-hidden ${
                           hEdges[r][c] === 0 && canLocalAct
                             ? turn === 1
                               ? "cursor-pointer text-[#707070] hover:text-[#38bdf8]"
@@ -389,7 +458,7 @@ export function DotsBoxesGame({
                         disabled={vEdges[r][c] !== 0 || !canLocalAct}
                         onClick={() => handleEdgeClick("v", r, c)}
                         aria-label={`Vertical edge ${r}-${c}`}
-                        className={`w-6 sm:w-5 h-11 sm:h-16 flex items-center justify-center leading-none transition-colors ${
+                        className={`w-6 h-13 sm:h-20 flex items-center justify-center leading-none transition-colors ${
                           vEdges[r][c] === 0 && canLocalAct
                             ? turn === 1
                               ? "cursor-pointer text-[#707070] hover:text-[#38bdf8]"
@@ -413,7 +482,7 @@ export function DotsBoxesGame({
                       </button>
                       {c < BOXES && (
                         <div
-                          className={`w-11 sm:w-16 h-11 sm:h-16 flex items-center justify-center text-xs font-bold transition-colors ${
+                          className={`w-13 sm:w-20 h-13 sm:h-20 flex items-center justify-center text-xs sm:text-sm font-bold transition-colors ${
                             boxes[r][c] ? "animate-card-slam" : ""
                           }`}
                           style={{

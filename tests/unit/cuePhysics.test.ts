@@ -398,6 +398,30 @@ describe("Carrom 2v2 / 3P FFA Engine, Queen Cover & Fouls", () => {
     const table = createCarromBoardTable();
     const aiShot = computeCarromAiShot({ ...snapshot, hasShotOnce: true }, bodies, table, "ruthless", mulberry32(hashSeed("CARROM-AI")));
     expect(Math.hypot(aiShot.shot.vx, aiShot.shot.vy)).toBeGreaterThan(200);
+
+    // Rail-cut coin driven straight down top rail drops cleanly into top-left Carrom pocket
+    const railCutBodies: CueBody[] = [
+      { id: 0, kind: "striker", value: 0, x: 400, y: 668, vx: 0, vy: 0, wx: 0, wy: 0, sz: 0, r: 21.5, m: 2.6, pocketed: false },
+      { id: 1, kind: "carrom-white", value: 1, x: 140, y: 17.5, vx: 0, vy: 0, wx: 0, wy: 0, sz: 0, r: 17.2, m: 1, pocketed: false },
+    ];
+    applyShotInput(railCutBodies, { strikerId: 1, vx: -520, vy: 0, spinX: 0, spinY: 0 }, false);
+    simulateUntilStop(railCutBodies, table, 4);
+    expect(railCutBodies[1].pocketed).toBe(true);
+
+    // Points FFA mode: early striker foul by player with 0 pocketed adds debt without stealing rival score/coins
+    const ffaInit = createInitialCarromState({ mode: "points", playerCount: 3 });
+    const bList = ffaInit.bodies;
+    bList.find((b) => b.id === 1)!.pocketed = true;
+    const afterP1 = { ...ffaInit.snapshot, pocketedCounts: [1, 0, 0], scores: [1, 0, 0], turnIdx: 1 };
+    bList.find((b) => b.id === 0)!.pocketed = true;
+    const p2Foul = resolveCarromShot(
+      afterP1,
+      bList,
+      [{ type: "pocket", t: 0.2, aId: 0, bId: 0, speed: 300, x: 35, y: 35 }],
+      seatLabel,
+    );
+    expect(p2Foul.debtCoins[1]).toBe(1);
+    expect(p2Foul.bodies.find((b) => b.id === 1)!.pocketed).toBe(true);
   });
 
   it("computes smooth slingshot pull-back power, pocket lip bevel capture, and English swerve", () => {

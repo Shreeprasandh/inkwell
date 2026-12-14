@@ -2,9 +2,10 @@ import type { CueBody, PhysicsEvent, TableGeometry } from "@/lib/games/cuePhysic
 import { raycastCueAim } from "@/lib/games/cuePhysics";
 import { sfx } from "@/lib/sound/sfx";
 
-export const TABLE_PAD = 50;
-export const SIX_POCKET_CANVAS_W = 1100;
-export const SIX_POCKET_CANVAS_H = 600;
+export const TABLE_PAD = 86;
+export const CABINET_PAD = 50;
+export const SIX_POCKET_CANVAS_W = 1000 + TABLE_PAD * 2; // 1172
+export const SIX_POCKET_CANVAS_H = 500 + TABLE_PAD * 2; // 672
 
 export function drawDiamond(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
   ctx.beginPath();
@@ -42,15 +43,15 @@ export function drawSixPocketCabinet(
   const cc = theme.cornerCut;
   const sh = theme.sideHalf;
 
-  // Outer hardwood cabinet
+  // Outer hardwood cabinet (50px frame centered inside 86px room margin so cue sticks never clip at corners)
   ctx.fillStyle = theme.woodFill;
   ctx.beginPath();
-  ctx.roundRect(-TABLE_PAD, -TABLE_PAD, W + TABLE_PAD * 2, H + TABLE_PAD * 2, 18);
+  ctx.roundRect(-CABINET_PAD, -CABINET_PAD, W + CABINET_PAD * 2, H + CABINET_PAD * 2, 18);
   ctx.fill();
 
   ctx.strokeStyle = theme.woodStroke;
   ctx.lineWidth = 2;
-  ctx.strokeRect(-TABLE_PAD + 4, -TABLE_PAD + 4, W + TABLE_PAD * 2 - 8, H + TABLE_PAD * 2 - 8);
+  ctx.strokeRect(-CABINET_PAD + 4, -CABINET_PAD + 4, W + CABINET_PAD * 2 - 8, H + CABINET_PAD * 2 - 8);
 
   // Rail diamond sights
   ctx.fillStyle = theme.diamondFill;
@@ -156,6 +157,22 @@ export function drawGhostAimAndStick(
     ctx.restore();
   }
 
+  // Room boundary in table coordinates along the back-cue ray (-ux, -uy)
+  const roomMargin = table.preset === "carrom" ? 48 : TABLE_PAD - 4;
+  const minBoundX = -roomMargin;
+  const maxBoundX = table.width + roomMargin;
+  const minBoundY = -roomMargin;
+  const maxBoundY = table.height + roomMargin;
+  let tBorder = 360;
+  if (Math.abs(ux) > 1e-4) {
+    const txBound = -ux < 0 ? (minBoundX - cue.x) / -ux : (maxBoundX - cue.x) / -ux;
+    if (txBound > 0) tBorder = Math.min(tBorder, txBound);
+  }
+  if (Math.abs(uy) > 1e-4) {
+    const tyBound = -uy < 0 ? (minBoundY - cue.y) / -uy : (maxBoundY - cue.y) / -uy;
+    if (tyBound > 0) tBorder = Math.min(tBorder, tyBound);
+  }
+
   // Pull-back power tension halo & tether ring around cue ball/striker when charging a shot
   if (power01 > 0.01) {
     const cancel = power01 < 0.05;
@@ -176,15 +193,15 @@ export function drawGhostAimAndStick(
     ctx.arc(cue.x, cue.y, haloR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * power01);
     ctx.stroke();
 
-    // Subtle pull-back elastic tether + readout chip
-    const tagDist = ballRadius + 24 + power01 * 34;
-    const tagX = cue.x - ux * tagDist;
-    const tagY = cue.y - uy * tagDist;
+    // Subtle pull-back elastic tether + readout chip (clamped inside canvas so edges/corners never slice it)
+    const rawTagDist = ballRadius + 24 + power01 * 34;
+    const label = cancel ? "CANCEL" : `${Math.round(power01 * 100)}%`;
     ctx.font = "700 10px monospace";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    const label = cancel ? "CANCEL" : `${Math.round(power01 * 100)}%`;
     const w = ctx.measureText(label).width + 10;
+    const tagX = Math.max(minBoundX + w / 2 + 4, Math.min(maxBoundX - w / 2 - 4, cue.x - ux * rawTagDist));
+    const tagY = Math.max(minBoundY + 12, Math.min(maxBoundY - 12, cue.y - uy * rawTagDist));
     ctx.fillStyle = "rgba(8, 8, 8, 0.88)";
     ctx.fillRect(tagX - w / 2, tagY - 8, w, 16);
     ctx.strokeStyle = arcColor;
@@ -238,12 +255,17 @@ export function drawGhostAimAndStick(
 
   if (cueStickColors.hideStick) return;
 
-  // Carved tapered cue stick
-  const pullBack = ballRadius * 1.9 + power01 * 78 - strikeRecoil * 14;
+  // Carved tapered cue stick — keep tip + shaft always inside visible room bounds even in corners
+  const desiredPull = ballRadius * 1.9 + power01 * 78 - strikeRecoil * 14;
+  const maxVisiblePull = Math.max(ballRadius * 1.25, tBorder - 34);
+  const pullBack = Math.min(desiredPull, maxVisiblePull);
+  const buttDist = Math.max(pullBack + 32, Math.min(pullBack + 210, tBorder));
+  const midDist = pullBack + (buttDist - pullBack) * 0.67;
+
   const tipX = cue.x - ux * pullBack;
   const tipY = cue.y - uy * pullBack;
-  const buttX = cue.x - ux * (pullBack + 210);
-  const buttY = cue.y - uy * (pullBack + 210);
+  const buttX = cue.x - ux * buttDist;
+  const buttY = cue.y - uy * buttDist;
   const px = -uy;
   const py = ux;
 
@@ -258,19 +280,19 @@ export function drawGhostAimAndStick(
   ctx.beginPath();
   ctx.moveTo(tipX + px * 1.6, tipY + py * 1.6);
   ctx.lineTo(tipX - px * 1.6, tipY - py * 1.6);
-  ctx.lineTo(buttX - px * 4.2, buttY - py * 4.2);
-  ctx.lineTo(buttX + px * 4.2, buttY + py * 4.2);
+  ctx.lineTo(buttX - px * 4.0, buttY - py * 4.0);
+  ctx.lineTo(buttX + px * 4.0, buttY + py * 4.0);
   ctx.closePath();
   ctx.fill();
 
-  const midX = cue.x - ux * (pullBack + 140);
-  const midY = cue.y - uy * (pullBack + 140);
+  const midX = cue.x - ux * midDist;
+  const midY = cue.y - uy * midDist;
   ctx.fillStyle = cueStickColors.butt;
   ctx.beginPath();
-  ctx.moveTo(midX + px * 3.2, midY + py * 3.2);
-  ctx.lineTo(midX - px * 3.2, midY - py * 3.2);
-  ctx.lineTo(buttX - px * 4.2, buttY - py * 4.2);
-  ctx.lineTo(buttX + px * 4.2, buttY + py * 4.2);
+  ctx.moveTo(midX + px * 3.1, midY + py * 3.1);
+  ctx.lineTo(midX - px * 3.1, midY - py * 3.1);
+  ctx.lineTo(buttX - px * 4.0, buttY - py * 4.0);
+  ctx.lineTo(buttX + px * 4.0, buttY + py * 4.0);
   ctx.closePath();
   ctx.fill();
 

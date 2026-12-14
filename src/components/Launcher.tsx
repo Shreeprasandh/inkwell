@@ -395,7 +395,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
       </section>
 
       {config.opponent === "remote" && (
-        <div className="relative z-10">
+        <div className="relative z-20">
           <OnlineLobbyBar peerRoom={peerRoom} />
         </div>
       )}

@@ -241,6 +241,7 @@ export function GameShell({
   const [showKeys, setShowKeys] = useState(false);
   const [showRemoteChat, setShowRemoteChat] = useState(false);
   const [showStandings, setShowStandings] = useState(false);
+  const [expandedBoard, setExpandedBoard] = useState(false);
   const [remoteChatInput, setRemoteChatInput] = useState("");
   const [dismissedForKey, setDismissedForKey] = useState<string | null>(null);
   const [fxPulse, setFxPulse] = useState<{ kind: AsciiFxKind; label?: string; shake: boolean; seq: number } | null>(null);
@@ -504,6 +505,22 @@ export function GameShell({
               type="button"
               onClick={() => {
                 sfx.click();
+                setExpandedBoard((v) => !v);
+              }}
+              aria-pressed={expandedBoard}
+              title="Toggle enlarged game board view"
+              className={`px-2 sm:px-2.5 py-1.5 text-[11px] border cursor-pointer transition-colors ${
+                expandedBoard
+                  ? "border-[#f5c451] bg-[#f5c451]/15 text-[#f5c451] font-bold"
+                  : "border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed]"
+              }`}
+            >
+              {expandedBoard ? "[ ⊡ COMPACT ]" : "[ ⛶ ENLARGE ]"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                sfx.click();
                 setShowSettings(true);
               }}
               className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed] cursor-pointer"
@@ -553,7 +570,11 @@ export function GameShell({
         </div>
       </header>
 
-      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-1.5 sm:px-4 py-3 sm:py-4 flex flex-col gap-3">
+      <main
+        className={`relative z-10 flex-1 w-full mx-auto flex flex-col gap-3 transition-[max-width,padding] duration-200 ${
+          expandedBoard ? "max-w-[98vw] px-1 sm:px-2 py-2" : "max-w-6xl px-1.5 sm:px-4 py-3 sm:py-4"
+        }`}
+      >
         {!remote && runMode && (runMode.kind === "daily" || runMode.kind === "duel") && (
           <div className="border border-[#854d0e] bg-[#0a0a0a] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] tracking-wider tabular-nums">
             {runMode.kind === "daily" ? (
@@ -831,7 +852,12 @@ export function GameShell({
         {/* Unique Category & Per-Game Stage Bezel (stable tree — never key-remount children on shake) */}
         <div
           ref={stageRef}
-          className="relative border pt-9 pb-3.5 px-1.5 sm:pt-10 sm:pb-6 sm:px-6 flex-1 flex items-center justify-center transition-all duration-200 overflow-hidden"
+          data-board-expanded={expandedBoard ? "true" : "false"}
+          className={`inkwell-stage relative border flex-1 flex items-center justify-center transition-all duration-200 ${
+            expandedBoard
+              ? "pt-8 pb-2.5 px-1 sm:pt-9 sm:pb-4 sm:px-3 overflow-x-auto overflow-y-visible"
+              : "pt-9 pb-3.5 px-1.5 sm:pt-10 sm:pb-6 sm:px-6 overflow-hidden"
+          }`}
           style={{
             backgroundColor:
               prefs.feltTheme === "emerald"
@@ -931,7 +957,7 @@ export function GameShell({
             {frame.corners[3]}
           </span>
 
-          <div className="relative z-10 w-full">{children}</div>
+          <div className="inkwell-stage-body relative z-10 w-full">{children}</div>
         </div>
       </main>
 

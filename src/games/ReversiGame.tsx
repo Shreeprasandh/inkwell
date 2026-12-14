@@ -382,7 +382,7 @@ export function ReversiGame({
                   type="button"
                   disabled={!legal}
                   onClick={() => legal && applyMove(r, c, legal.flips, turn)}
-                  className={`w-8 h-8 sm:w-12 sm:h-12 md:w-14 md:h-14 border flex items-center justify-center text-sm sm:text-xl md:text-2xl transition-all ${
+                  className={`w-9 h-9 sm:w-13 sm:h-13 md:w-[60px] md:h-[60px] border flex items-center justify-center text-sm sm:text-xl md:text-2xl transition-all ${
                     legal ? "cursor-pointer hover:bg-emerald-500/20 hover:scale-105 active:scale-95" : "cursor-default"
                   } ${isFlip ? "scale-110" : ""}`}
                   style={{

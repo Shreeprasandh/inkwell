@@ -426,7 +426,7 @@ export function CheckersGame({
                       setSelected(null);
                     }
                   }}
-                  className={`w-8 h-8 sm:w-12 sm:h-12 md:w-14 md:h-14 flex items-center justify-center transition-all border ${
+                  className={`w-9 h-9 sm:w-13 sm:h-13 md:w-[60px] md:h-[60px] flex items-center justify-center transition-all border ${
                     targetMove || canSelect ? "cursor-pointer hover:scale-[1.04] active:scale-95" : "cursor-default"
                   }`}
                   style={{

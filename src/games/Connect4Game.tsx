@@ -434,7 +434,7 @@ export function Connect4Game({ config, remote, onStatusChange, onCommentary, onM
                   onMouseEnter={() => setHoverCol(c)}
                   onMouseLeave={() => setHoverCol(null)}
                   onClick={() => canDrop && executeDrop(c, turn)}
-                  className={`w-9 h-9 sm:w-12 sm:h-12 md:w-14 md:h-14 border flex items-center justify-center text-xl sm:text-2xl md:text-3xl transition-all ${
+                  className={`w-10 h-10 sm:w-14 sm:h-14 md:w-[62px] md:h-[62px] border flex items-center justify-center text-xl sm:text-2xl md:text-3xl transition-all ${
                     canDrop ? "cursor-pointer hover:scale-[1.04] active:scale-95" : "cursor-default"
                   } ${won ? "scale-105 ring-1 ring-[#fef08a]" : ""}`}
                   style={{

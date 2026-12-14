@@ -469,10 +469,11 @@ export const GAMES: GameMeta[] = [
     title: "BINGO",
     subtitle: "5×5 Notebook Classic",
     category: "PAPER",
-    players: "1P / 2P",
+    players: "1P–4P",
+    maxRemoteSeats: 4,
     hasPrivacyCurtain: true,
     capabilities: { mode: "duel", usesDifficulty: false, usesOllama: true },
-    controlsHint: "Shuffle card pre-match · Click any uncalled number 1–25 to complete 5 lines.",
+    controlsHint: "2P–4P supported · Distinct random cards per player · Click uncalled 1–25 to complete 5 lines.",
     palette: {
       primary: "#facc15",
       secondary: "#38bdf8",

@@ -226,19 +226,19 @@ export function createCarromTable(): TableGeometry {
     ],
     knuckles: [],
     pockets: [
-      { id: 0, x: 38, y: 38, drawRadius: 24.1, dropRadius: 21.5 },
-      { id: 1, x: S - 38, y: 38, drawRadius: 24.1, dropRadius: 21.5 },
-      { id: 2, x: 38, y: S - 38, drawRadius: 24.1, dropRadius: 21.5 },
-      { id: 3, x: S - 38, y: S - 38, drawRadius: 24.1, dropRadius: 21.5 },
+      { id: 0, x: 35, y: 35, drawRadius: 25.5, dropRadius: 25.2 },
+      { id: 1, x: S - 35, y: 35, drawRadius: 25.5, dropRadius: 25.2 },
+      { id: 2, x: 35, y: S - 35, drawRadius: 25.5, dropRadius: 25.2 },
+      { id: 3, x: S - 35, y: S - 35, drawRadius: 25.5, dropRadius: 25.2 },
     ],
     hasRollingSpin: false,
-    eBall: 0.88,
-    eRail: 0.82,
-    muSlide: 0.075,
-    muRoll: 0.075,
-    viscousDrag: 0.05,
+    eBall: 0.92,
+    eRail: 0.84,
+    muSlide: 0.062,
+    muRoll: 0.062,
+    viscousDrag: 0.032,
     gravity: GRAVITY_ACCEL,
-    stopSpeed: 2.5,
+    stopSpeed: 2.2,
   };
 }
 
@@ -609,7 +609,7 @@ function applyClothFriction(bodies: CueBody[], table: TableGeometry, dt: number)
       if (pdSq > 1e-6 && pdSq <= lipR * lipR) {
         const pd = Math.sqrt(pdSq);
         const depth = 1 - pd / lipR;
-        const pull = (table.preset === "carrom" ? 180 : 280) * depth * dt;
+        const pull = (table.preset === "carrom" ? 210 : 280) * depth * dt;
         b.vx += (pdx / pd) * pull;
         b.vy += (pdy / pd) * pull;
         inPocketLip = true;

@@ -290,3 +290,40 @@ button,
   );
   pointer-events: none;
 }
+
+/* Universal Game Stage Enlarge Controls (canvas keeps crisp pixel math via CSS vars; non-canvas boards zoom cleanly) */
+.inkwell-stage {
+  --inkwell-cue-dvh: 60dvh;
+  --inkwell-cue-mobile-dvh: 40dvh;
+  --inkwell-cue-max: 940px;
+  --inkwell-carrom-dvh: 48dvh;
+  --inkwell-carrom-max: 470px;
+  --inkwell-hockey-dvh: 64dvh;
+  --inkwell-hockey-max: 380px;
+  --inkwell-darts-dvh: 46dvh;
+  --inkwell-darts-max: 450px;
+}
+
+.inkwell-stage[data-board-expanded="true"] {
+  --inkwell-cue-dvh: 77dvh;
+  --inkwell-cue-mobile-dvh: 56dvh;
+  --inkwell-cue-max: 1340px;
+  --inkwell-carrom-dvh: 68dvh;
+  --inkwell-carrom-max: 680px;
+  --inkwell-hockey-dvh: 78dvh;
+  --inkwell-hockey-max: 520px;
+  --inkwell-darts-dvh: 66dvh;
+  --inkwell-darts-max: 640px;
+}
+
+@media (min-width: 768px) {
+  .inkwell-stage[data-board-expanded="true"]:not(:has(canvas)) .inkwell-stage-body {
+    zoom: 1.18;
+  }
+}
+
+@media (min-width: 1280px) {
+  .inkwell-stage[data-board-expanded="true"]:not(:has(canvas)) .inkwell-stage-body {
+    zoom: 1.26;
+  }
+}

@@ -347,6 +347,10 @@ export function resolveCarromShot(
   let queenHolderIdx = prevSnap.queenHolderIdx;
 
   const returnOnePenaltyCoin = (kind: "carrom-white" | "carrom-black" | "any", preferredShooter: number): boolean => {
+    // In Points FFA mode, only return a coin if this player actually owns pocketed credit
+    if (mode === "points" && pocketedCounts[preferredShooter] <= 0) {
+      return false;
+    }
     const candidate = bodies.find((c) => {
       if (!c.pocketed || c.id === 0 || c.kind === "queen") return false;
       if (kind === "any") return true;
@@ -660,9 +664,31 @@ export function computeCarromAiShot(
   }
 
   if (bestScore === -Infinity && targets.length > 0) {
-    const t = targets[0];
-    bestAngle = Math.atan2(t.y - bestSlot.y, t.x - bestSlot.x);
-    bestPower = 0.68;
+    // Second pass: find an unobstructed striker->target shot pushing target toward any pocket hemisphere
+    let fallbackScore = -Infinity;
+    for (const sl of sliderSamples) {
+      const pt = getBaselinePoint(seat, n, sl);
+      if (!isStrikerPositionValid(work, pt.x, pt.y)) continue;
+      for (const t of targets) {
+        if (!isCarromPathClear(work, pt.x, pt.y, t.x, t.y, t.id)) continue;
+        for (const p of table.pockets) {
+          const dBP = Math.hypot(p.x - t.x, p.y - t.y) || 1;
+          const dST = Math.hypot(t.x - pt.x, t.y - pt.y) || 1;
+          const align = ((t.x - pt.x) / dST) * ((p.x - t.x) / dBP) + ((t.y - pt.y) / dST) * ((p.y - t.y) / dBP);
+          if (align > fallbackScore) {
+            fallbackScore = align;
+            bestSlot = { ...pt, slider: sl };
+            bestAngle = Math.atan2(t.y - pt.y, t.x - pt.x);
+            bestPower = 0.72;
+          }
+        }
+      }
+    }
+    if (fallbackScore === -Infinity) {
+      const t = targets[0];
+      bestAngle = Math.atan2(t.y - bestSlot.y, t.x - bestSlot.x);
+      bestPower = 0.68;
+    }
   }
 
   const sigmaDeg = difficulty === "casual" ? 3.2 : difficulty === "tactical" ? 1.0 : 0.2;

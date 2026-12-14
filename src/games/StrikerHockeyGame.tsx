@@ -361,7 +361,7 @@ export function StrikerHockeyGame({ config, remote, onMatchEnd, onStatusChange, 
           }
         }}
         onPointerCancel={(e) => activePointersRef.current.delete(e.pointerId)}
-        className="touch-none select-none border border-[#1e313d] bg-[#05090d] shadow-[0_18px_50px_rgba(0,0,0,0.88)] w-[min(80vw,330px,calc(48dvh*480/760))] sm:w-[min(360px,calc(62dvh*480/760))] aspect-[480/760] cursor-none sm:cursor-grab"
+        className="touch-none select-none border border-[#1e313d] bg-[#05090d] shadow-[0_18px_50px_rgba(0,0,0,0.88)] w-[min(84vw,350px,calc(52dvh*480/760))] sm:w-[min(var(--inkwell-hockey-max),calc(var(--inkwell-hockey-dvh)*480/760))] aspect-[480/760] cursor-none sm:cursor-grab"
         aria-label="Striker Hockey ice rink canvas"
       />
     </div>

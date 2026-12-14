@@ -621,7 +621,7 @@ export function SnakesLaddersGame({
                 return (
                   <div
                     key={num}
-                    className="relative w-[28px] h-[28px] sm:w-11 sm:h-11 md:w-[50px] md:h-[50px] border flex items-center justify-center p-0.5 text-[8px] sm:text-[9px] overflow-hidden"
+                    className="relative w-[30px] h-[30px] sm:w-12 sm:h-12 md:w-[56px] md:h-[56px] border flex items-center justify-center p-0.5 text-[8px] sm:text-[9px] overflow-hidden"
                     style={{
                       borderColor: ladderTo ? "#22c55e" : snakeTo ? "#fb7185" : "#16261d",
                       backgroundColor:

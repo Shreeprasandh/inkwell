@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildAceSnapshotForSeat } from "@/games/AceGame";
 import { buildBattleshipSnapshotForSeat, redactBoardForAttacker } from "@/games/BattleshipGame";
-import { buildBingoSnapshotForSeat } from "@/games/BingoGame";
+import { buildBingoSnapshotForSeat, dealDistinctBingoCards } from "@/games/BingoGame";
 import { buildBluffSnapshotForSeat } from "@/games/BluffGame";
 import { buildLiarsSnapshotForSeat } from "@/games/LiarsDiceGame";
 import { buildRummySnapshotForSeat } from "@/games/RummyGame";
@@ -291,5 +291,38 @@ describe("Server/Host Snapshot Redaction (Zero Opponent Secret Leaks)", () => {
     expect(thP2.revealedSeedProof).toBeNull();
     expect(JSON.stringify(thP2)).not.toContain("SALTSAFE123");
     expect(buildHoldemSnapshotForSeat("spectator", thCore).seatHoleCards).toEqual([null, null, null]);
+  });
+
+  it("4P Bingo deals distinct cards per seat and isolates hidden cards until game over", () => {
+    const cards = dealDistinctBingoCards(4, 0);
+    expect(cards).toHaveLength(4);
+    const serialized = cards.map((c) => c.join(","));
+    expect(new Set(serialized).size).toBe(4);
+    for (const c of cards) {
+      expect(new Set(c).size).toBe(25);
+      expect(Math.min(...c)).toBe(1);
+      expect(Math.max(...c)).toBe(25);
+    }
+
+    const src = {
+      cards,
+      playerCount: 4,
+      calledList: [1, 7, 13],
+      turn: 3,
+      winner: null,
+      winners: [],
+    };
+    const p3View = buildBingoSnapshotForSeat(3, src);
+    expect(p3View.playerCount).toBe(4);
+    expect(p3View.myCard).toEqual(cards[2]);
+    expect(p3View.oppCard).toBeNull();
+    expect(p3View.revealedCards).toBeNull();
+    expect(JSON.stringify(p3View)).not.toContain(JSON.stringify(cards[0]));
+    expect(JSON.stringify(p3View)).not.toContain(JSON.stringify(cards[1]));
+    expect(JSON.stringify(p3View)).not.toContain(JSON.stringify(cards[3]));
+
+    const endView = buildBingoSnapshotForSeat(3, { ...src, winner: 1, winners: [1] });
+    expect(endView.revealedCards?.[1]).toEqual(cards[0]);
+    expect(endView.revealedCards?.[4]).toEqual(cards[3]);
   });
 });

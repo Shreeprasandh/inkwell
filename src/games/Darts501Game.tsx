@@ -492,7 +492,7 @@ export function Darts501Game({ config, remote, onMatchEnd, onStatusChange, onSco
               handleBoardPointer(e, true);
             }
           }}
-          className={`touch-none select-none border border-[#272e34] bg-[#070707] shadow-[0_18px_50px_rgba(0,0,0,0.85)] w-[min(80vw,390px,calc(38dvh))] sm:w-[min(430px,calc(44dvh))] aspect-square ${
+          className={`touch-none select-none border border-[#272e34] bg-[#070707] shadow-[0_18px_50px_rgba(0,0,0,0.85)] w-[min(86vw,400px,calc(var(--inkwell-darts-dvh)))] sm:w-[min(var(--inkwell-darts-max),calc(var(--inkwell-darts-dvh)))] aspect-square ${
             canActTurn ? "cursor-crosshair" : "cursor-default"
           }`}
           aria-label="501 Bristle Dartboard canvas"

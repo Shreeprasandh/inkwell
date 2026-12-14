@@ -21,6 +21,8 @@ import {
   dispatchCuePhysicsSfx,
   drawGhostAimAndStick,
   drawSixPocketCabinet,
+  SIX_POCKET_CANVAS_H,
+  SIX_POCKET_CANVAS_W,
   TABLE_PAD,
 } from "@/lib/games/cueRender";
 import { getMatchRng } from "@/lib/games/rng";
@@ -50,8 +52,8 @@ import {
 import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
 
-const CANVAS_W = 1100;
-const CANVAS_H = 600;
+const CANVAS_W = SIX_POCKET_CANVAS_W;
+const CANVAS_H = SIX_POCKET_CANVAS_H;
 
 const BALL_STYLES: Record<string, { fill: string; shade: string; spec: string }> = {
   cue: { fill: "#f7f3e9", shade: "#cfc6b4", spec: "#ffffff" },
@@ -235,6 +237,7 @@ export function SnookerGame({
     remote,
     getSnapshot: () => snapRef.current,
     applySnapshot: (next) => {
+      const turnChanged = next.turnIdx !== snapRef.current.turnIdx;
       tableRef.current = createSnookerTable(next.preset);
       // If guest physics is still rolling out the final frames, defer snap replacement until settled
       if (shotInProgressRef.current) {
@@ -244,6 +247,10 @@ export function SnookerGame({
       bodiesRef.current = hydrateSnookerBodies(next);
       snapRef.current = next;
       setSnap(next);
+      if (turnChanged) {
+        spinRef.current = { x: 0, y: 0 };
+        setSpinState({ x: 0, y: 0 });
+      }
       finishMatchCheck(next);
     },
     onGuestIntent: (act, fromSeat) => guestHandlerRef.current(act, fromSeat),
@@ -254,7 +261,7 @@ export function SnookerGame({
     if (!remote) return;
     return remote.subscribePackets((pkt: RemotePacket) => {
       if (pkt.kind === "CUE_AIM" && pkt.gameId === "snooker") {
-        if (pkt.fromSeat === localSeat) return;
+        if (pkt.fromSeat === localSeat || pkt.fromSeat !== snapRef.current.turnIdx + 1) return;
         aimAngleRef.current = pkt.angleQ;
         pullPowerRef.current = pkt.powerQ;
         spinRef.current = { x: pkt.spinX, y: pkt.spinY };
@@ -638,13 +645,19 @@ export function SnookerGame({
             // Apply canonical host checkpoint if already received
             if (pendingCanonicalRef.current) {
               const canon = pendingCanonicalRef.current;
+              const turnChanged = canon.turnIdx !== snapRef.current.turnIdx;
               pendingCanonicalRef.current = null;
               bodiesRef.current = hydrateSnookerBodies(canon);
               snapRef.current = canon;
               setSnap(canon);
+              if (turnChanged) {
+                spinRef.current = { x: 0, y: 0 };
+                setSpinState({ x: 0, y: 0 });
+              }
               finishMatchCheck(canon);
             }
           } else {
+            const turnBefore = snapRef.current.turnIdx;
             const settled = resolveSnookerShot(
               snapRef.current,
               bodiesRef.current,
@@ -654,6 +667,10 @@ export function SnookerGame({
             bodiesRef.current = hydrateSnookerBodies(settled);
             snapRef.current = settled;
             setSnap(settled);
+            if (settled.turnIdx !== turnBefore) {
+              spinRef.current = { x: 0, y: 0 };
+              setSpinState({ x: 0, y: 0 });
+            }
             pushState(settled);
             finishMatchCheck(settled);
             if (settled.currentBreak >= 14) {
@@ -861,9 +878,9 @@ export function SnookerGame({
     }
   };
 
-  // Cue-Tip English Pad handler
+  // Cue-Tip English Pad handler (strictly active-turn only)
   const handleSpinPointer = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!canActTurn || snap.phase !== "AIMING") return;
+    if (!canActTurn || snapRef.current.phase !== "AIMING") return;
     const rect = e.currentTarget.getBoundingClientRect();
     let nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     let ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
@@ -1016,10 +1033,15 @@ export function SnookerGame({
           onPointerMove={handleFeltPointerMove}
           onPointerUp={handleFeltPointerUp}
           onPointerCancel={handleFeltPointerUp}
+          style={{
+            aspectRatio: isPortrait
+              ? `${SIX_POCKET_CANVAS_H} / ${SIX_POCKET_CANVAS_W}`
+              : `${SIX_POCKET_CANVAS_W} / ${SIX_POCKET_CANVAS_H}`,
+          }}
           className={`touch-none select-none border border-[#2e261c] bg-[#070707] shadow-[0_18px_50px_rgba(0,0,0,0.85)] ${
             isPortrait
-              ? "w-[min(78vw,270px,calc(38dvh*6/11))] aspect-[6/11]"
-              : "w-[min(100%,920px,calc(58dvh*11/6))] aspect-[11/6]"
+              ? "w-[min(86vw,340px,calc(var(--inkwell-cue-mobile-dvh)*6/11))]"
+              : "w-[min(100%,var(--inkwell-cue-max),calc(var(--inkwell-cue-dvh)*11/6))]"
           } ${canActTurn ? "cursor-crosshair" : "cursor-default"}`}
           aria-label="Snooker table canvas"
         />
@@ -1138,23 +1160,37 @@ export function SnookerGame({
           </div>
         </div>
 
-        {/* Cue-Tip Spin (English / Follow / Draw) Pad */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Cue-Tip Spin (English / Follow / Draw) Pad — strictly active player's turn */}
+        <div
+          className={`flex items-center gap-2 shrink-0 ${
+            !canActTurn || snap.phase !== "AIMING" ? "opacity-40 cursor-not-allowed" : ""
+          }`}
+        >
           <div
             onPointerDown={(e) => {
+              if (!canActTurn || snap.phase !== "AIMING") return;
               e.currentTarget.setPointerCapture(e.pointerId);
               handleSpinPointer(e);
             }}
             onPointerMove={(e) => {
+              if (!canActTurn || snap.phase !== "AIMING") return;
               if (e.buttons > 0 || e.pointerType === "touch") handleSpinPointer(e);
             }}
             onDoubleClick={() => {
+              if (!canActTurn || snap.phase !== "AIMING") return;
               spinRef.current = { x: 0, y: 0 };
               setSpinState({ x: 0, y: 0 });
               broadcastAim(aimAngleRef.current, pullPowerRef.current, 0, 0, true);
             }}
-            title="Cue Tip English · Double-click to center"
-            className="relative w-11 h-11 rounded-full border-2 border-[#4b4335] bg-[#ede8dc] shadow-inner cursor-pointer touch-none"
+            title={
+              canActTurn && snap.phase === "AIMING"
+                ? "Cue Tip English · Double-click to center"
+                : "Locked until your turn"
+            }
+            aria-disabled={!canActTurn || snap.phase !== "AIMING"}
+            className={`relative w-11 h-11 rounded-full border-2 border-[#4b4335] bg-[#ede8dc] shadow-inner touch-none ${
+              canActTurn && snap.phase === "AIMING" ? "cursor-pointer" : "pointer-events-none"
+            }`}
           >
             <div className="absolute inset-x-0 top-1/2 h-px bg-[#a8a29e]/50" />
             <div className="absolute inset-y-0 left-1/2 w-px bg-[#a8a29e]/50" />
@@ -1170,13 +1206,18 @@ export function SnookerGame({
             <span className="font-bold text-[#ededed]">TIP SPIN</span>
             <button
               type="button"
+              disabled={!canActTurn || snap.phase !== "AIMING"}
               onClick={() => {
+                if (!canActTurn || snap.phase !== "AIMING") return;
                 spinRef.current = { x: 0, y: 0 };
                 setSpinState({ x: 0, y: 0 });
+                broadcastAim(aimAngleRef.current, pullPowerRef.current, 0, 0, true);
               }}
-              className="text-left text-[#f5c451] hover:underline cursor-pointer"
+              className="text-left text-[#f5c451] hover:underline cursor-pointer disabled:no-underline disabled:text-[#666] disabled:cursor-not-allowed"
             >
-              {spinState.y > 0.2 ? "FOLLOW" : spinState.y < -0.2 ? "DRAW" : "CENTER"} · CLR
+              {!canActTurn || snap.phase !== "AIMING"
+                ? "LOCKED"
+                : `${spinState.y > 0.2 ? "FOLLOW" : spinState.y < -0.2 ? "DRAW" : "CENTER"} · CLR`}
             </button>
           </div>
         </div>

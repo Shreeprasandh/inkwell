@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import type { PartyScoreEntry } from "@/lib/ai/types";
 import { sfx } from "@/lib/sound/sfx";
 
@@ -31,14 +32,20 @@ export function PartyPodiumModal({ standings, roomCode, onClose }: PartyPodiumMo
 
   const sorted = [...standings].sort((a, b) => b.points - a.points || b.wins - a.wins);
 
-  return (
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Party Cup Standings Podium"
-      className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-3 sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          sfx.click();
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-[80] bg-black/85 flex items-center justify-center p-3 sm:p-4"
     >
-      <div className="w-full max-w-md border-2 border-[#f5c451] bg-[#090909] text-[#ededed] p-4 sm:p-5 flex flex-col gap-3 animate-banner-wipe">
+      <div className="w-full max-w-md border-2 border-[#f5c451] bg-[#090909] text-[#ededed] p-4 sm:p-5 flex flex-col gap-3 shadow-[0_24px_80px_rgba(0,0,0,0.95)] animate-banner-wipe">
         <div className="flex items-center justify-between border-b border-[#242424] pb-2.5">
           <span className="text-xs font-bold tracking-widest text-[#f5c451]">
             ★ PARTY CUP PODIUM {roomCode ? `· ${roomCode}` : ""}
@@ -95,4 +102,7 @@ export function PartyPodiumModal({ standings, roomCode, onClose }: PartyPodiumMo
       </div>
     </div>
   );
+
+  if (typeof document === "undefined") return null;
+  return createPortal(modalContent, document.body);
 }

@@ -32,6 +32,7 @@ import {
   computePullBackShot,
   CUE_FIXED_DT,
   quantizeCoord,
+  raycastCueAim,
   stepCueWorld,
   type CueBody,
   type PhysicsEvent,
@@ -221,7 +222,7 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
     if (!remote) return;
     return remote.subscribePackets((pkt: RemotePacket) => {
       if (pkt.kind === "CUE_AIM" && pkt.gameId === "carrom") {
-        if (pkt.fromSeat === localSeatNum) return;
+        if (pkt.fromSeat === localSeatNum || pkt.fromSeat !== snapRef.current.turnIdx + 1) return;
         aimAngleRef.current = pkt.angleQ;
         pullPowerRef.current = pkt.powerQ;
         setPowerPull(pkt.powerQ);
@@ -637,31 +638,49 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
     e.currentTarget.setPointerCapture(e.pointerId);
 
     const striker = bodiesRef.current.find((b) => b.id === 0);
-    if (striker && Math.hypot(pt.x - striker.x, pt.y - striker.y) <= CARROM_STRIKER_RADIUS + 18) {
+    if (!striker) return;
+
+    const dist = Math.hypot(pt.x - striker.x, pt.y - striker.y);
+    const pullCheck = computePullBackShot(striker.x, striker.y, pt.x, pt.y, aimAngleRef.current, 155, 10);
+
+    if (pullMode || (pullCheck.isBehindCue && dist > CARROM_STRIKER_RADIUS + 16 && dist <= 220)) {
+      const anchorX = pullMode ? pt.x : striker.x;
+      const anchorY = pullMode ? pt.y : striker.y;
+      const initPull = computePullBackShot(striker.x, striker.y, pt.x, pt.y, aimAngleRef.current, 150, 8, anchorX, anchorY);
+      draggingBoardRef.current = { mode: "pull", lastAngle: aimAngleRef.current, anchorX, anchorY };
+      pullPowerRef.current = initPull.power;
+      setPowerPull(initPull.power);
+      broadcastAim(aimAngleRef.current, initPull.power, striker.x, striker.y, true);
+      return;
+    }
+
+    // Slide by grabbing striker directly OR tapping anywhere along the active baseline segment
+    const spec = getCarromBaselineSpec(snap.turnIdx, snap.playerCount);
+    const perpToBase = Math.abs((pt.x - spec.x) * -spec.dy + (pt.y - spec.y) * spec.dx);
+    const projOnBase = (pt.x - spec.x) * spec.dx + (pt.y - spec.y) * spec.dy;
+    const onActiveBaseline =
+      perpToBase <= 22 && projOnBase >= -16 && projOnBase <= CARROM_BASELINE_MAX - CARROM_BASELINE_MIN + 16;
+    if (dist <= CARROM_STRIKER_RADIUS + 18 || (onActiveBaseline && !pullCheck.isBehindCue)) {
+      if (onActiveBaseline && dist > CARROM_STRIKER_RADIUS + 18) {
+        const nextS = getSliderFromPoint(snap.turnIdx, snap.playerCount, pt.x, pt.y);
+        const nextPt = getBaselinePoint(snap.turnIdx, snap.playerCount, nextS);
+        striker.x = nextPt.x;
+        striker.y = nextPt.y;
+        sliderRef.current = nextS;
+        setStrikerSlider(nextS);
+        broadcastAim(aimAngleRef.current, pullPowerRef.current, nextPt.x, nextPt.y);
+      }
       draggingBoardRef.current = { mode: "slide", lastAngle: aimAngleRef.current };
       return;
     }
 
-    if (striker) {
-      const dist = Math.hypot(pt.x - striker.x, pt.y - striker.y);
-      const pullCheck = computePullBackShot(striker.x, striker.y, pt.x, pt.y, aimAngleRef.current, 155, 10);
-      if (pullMode || (pullCheck.isBehindCue && dist > CARROM_STRIKER_RADIUS + 16 && dist <= 220)) {
-        const anchorX = pullMode ? pt.x : striker.x;
-        const anchorY = pullMode ? pt.y : striker.y;
-        const initPull = computePullBackShot(striker.x, striker.y, pt.x, pt.y, aimAngleRef.current, 150, 8, anchorX, anchorY);
-        draggingBoardRef.current = { mode: "pull", lastAngle: aimAngleRef.current, anchorX, anchorY };
-        pullPowerRef.current = initPull.power;
-        setPowerPull(initPull.power);
-        broadcastAim(aimAngleRef.current, initPull.power, striker.x, striker.y, true);
-        return;
-      }
-
-      const nextAngle = Math.atan2(pt.y - striker.y, pt.x - striker.x);
+    const nextAngle = Math.atan2(pt.y - striker.y, pt.x - striker.x);
+    if (!fineAim) {
       aimAngleRef.current = nextAngle;
       setAimDegDisplay(Math.round(((nextAngle * 180) / Math.PI + 360) % 360));
-      draggingBoardRef.current = { mode: "aim", lastAngle: nextAngle };
       broadcastAim(nextAngle, pullPowerRef.current, striker.x, striker.y);
     }
+    draggingBoardRef.current = { mode: "aim", lastAngle: nextAngle };
   };
 
   const handleBoardPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -828,8 +847,14 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
               ))}
             </div>
           )}
-          <span className="text-[10px] px-2 py-0.5 border border-[#e11d48]/50 bg-[#e11d48]/12 text-[#fda4af] font-bold">
-            QUEEN: {snap.queenState === "ON_BOARD" ? "ON BOARD" : snap.queenState === "PENDING_COVER" ? "PENDING COVER!" : `COVERED (${snap.queenHolderIdx !== null ? getSeatLabel(snap.queenHolderIdx) : ""})`}
+          <span
+            className={`text-[10px] px-2 py-0.5 border font-bold ${
+              snap.queenState === "PENDING_COVER"
+                ? "border-[#fb7185] bg-[#e11d48]/25 text-[#fecdd3] animate-pulse"
+                : "border-[#e11d48]/50 bg-[#e11d48]/12 text-[#fda4af]"
+            }`}
+          >
+            QUEEN: {snap.queenState === "ON_BOARD" ? "ON BOARD" : snap.queenState === "PENDING_COVER" ? "COVER NOW!" : `COVERED (${snap.queenHolderIdx !== null ? getSeatLabel(snap.queenHolderIdx) : ""})`}
           </span>
         </div>
 
@@ -858,7 +883,10 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
                 {active ? "▸ " : ""}
                 {getSeatLabel(idx)}
               </span>
-              <span className="text-[#c9bda9] font-semibold tabular-nums shrink-0">{coinTag}</span>
+              <span className="text-[#c9bda9] font-semibold tabular-nums shrink-0">
+                {coinTag}
+                {(snap.debtCoins[idx] ?? 0) > 0 ? ` · DEBT ${snap.debtCoins[idx]}` : ""}
+              </span>
             </div>
           );
         })}
@@ -872,7 +900,7 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
           onPointerMove={handleBoardPointerMove}
           onPointerUp={handleBoardPointerUp}
           onPointerCancel={handleBoardPointerUp}
-          className={`touch-none select-none border border-[#2d241c] bg-[#070605] shadow-[0_18px_50px_rgba(0,0,0,0.85)] w-[min(86vw,430px,calc(44dvh))] aspect-square ${
+          className={`touch-none select-none border border-[#2d241c] bg-[#070605] shadow-[0_18px_50px_rgba(0,0,0,0.85)] w-[min(90vw,var(--inkwell-carrom-max),calc(var(--inkwell-carrom-dvh)))] aspect-square ${
             canActTurn ? "cursor-crosshair" : "cursor-default"
           }`}
           aria-label="Carrom board canvas"
@@ -1300,6 +1328,14 @@ function drawCarromBoard(
   }
 
   if (opts.canAim && opts.isInteractive && striker && !striker.pocketed) {
+    const aimHit = raycastCueAim(bodies, table, 0, Math.cos(opts.angle), Math.sin(opts.angle));
+    const hitBody = aimHit?.hitBallId !== undefined ? bodies.find((b) => b.id === aimHit.hitBallId) : undefined;
+    const seatCoin = getSeatCoinKind(snap.turnIdx, snap.mode, snap.playerCount);
+    const hitsOpponent =
+      snap.mode === "classic" &&
+      hitBody !== undefined &&
+      hitBody.kind !== "queen" &&
+      hitBody.kind !== seatCoin;
     drawGhostAimAndStick(
       ctx,
       table,
@@ -1313,24 +1349,13 @@ function drawCarromBoard(
         ferrule: "#f5c451",
         shaft: "#1f1812",
         butt: "#17110d",
-        rayStroke: "rgba(23, 17, 13, 0.72)",
-        ghostStroke: "rgba(23, 17, 13, 0.88)",
-        targetStroke: "#b91c1c",
+        rayStroke: hitsOpponent ? "rgba(185, 28, 28, 0.45)" : "rgba(23, 17, 13, 0.72)",
+        ghostStroke: hitsOpponent ? "rgba(185, 28, 28, 0.7)" : "rgba(23, 17, 13, 0.88)",
+        targetStroke: hitsOpponent ? "#dc2626" : "#15803d",
         deflectStroke: "rgba(23, 17, 13, 0.45)",
         hideStick: true,
       },
     );
-
-    if (opts.power > 0.03) {
-      const pullR = CARROM_STRIKER_RADIUS + 10 + opts.power * 34;
-      ctx.strokeStyle = opts.power > 0.78 ? "rgba(225, 29, 72, 0.75)" : "rgba(245, 196, 81, 0.85)";
-      ctx.lineWidth = 2.2;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.arc(striker.x, striker.y, pullR, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
   }
 
   ctx.restore();

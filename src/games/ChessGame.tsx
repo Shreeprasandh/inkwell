@@ -765,7 +765,7 @@ export function ChessGame({
                           setSelected(null);
                         }
                       }}
-                      className={`relative w-8 h-8 sm:w-12 sm:h-12 md:w-14 md:h-14 border flex items-center justify-center transition-all ${
+                      className={`relative w-9 h-9 sm:w-13 sm:h-13 md:w-[60px] md:h-[60px] border flex items-center justify-center transition-all ${
                         target || canPick ? "cursor-pointer hover:scale-[1.04] active:scale-95" : "cursor-default"
                       } ${isKingCheck ? "ring-2 ring-[#ef4444]" : ""}`}
                       style={{

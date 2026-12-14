@@ -314,17 +314,77 @@ export function SosGame({
     return () => clearTimeout(t);
   }, [isAiTurn, board, config, placeHost, onCommentary]);
 
+  const p1Display = remote ? (localSeat === 1 ? "YOU" : remote.peerName) : "P1 VIOLET";
+  const p2Display = remote
+    ? localSeat === 2
+      ? "YOU"
+      : remote.peerName
+    : config.opponent === "friend"
+      ? "P2 MINT"
+      : "LUNA AI";
+  const p1Active = !winner && turn === 1;
+  const p2Active = !winner && turn === 2;
+
   return (
-    <div className="flex flex-col items-center gap-5">
-      <div className="flex items-center gap-6 text-xs">
-        <span className="text-[#c084fc] font-bold">
-          {remote ? (localSeat === 1 ? "YOU" : remote.peerName) : "P1 VIOLET"}: {scores.p1}
-        </span>
-        <span className="text-[#7a7a7a]">|</span>
-        <span className="text-[#34d399] font-bold">
-          {remote ? (localSeat === 2 ? "YOU" : remote.peerName) : config.opponent === "friend" ? "P2 MINT" : "LUNA"}: {scores.p2}
-        </span>
+    <div className="flex flex-col items-center gap-4">
+      <div className="w-full max-w-[420px] grid grid-cols-2 gap-2.5 text-xs tabular-nums">
+        <div
+          className={`px-3 py-2 border transition-all flex items-center justify-between gap-2 ${
+            p1Active
+              ? "border-[#c084fc] bg-[#c084fc]/12 shadow-[0_0_16px_-4px_rgba(192,132,252,0.45)]"
+              : "border-[#241b35] bg-[#08070d] opacity-75"
+          }`}
+        >
+          <div className="min-w-0">
+            <div className="text-[10px] tracking-[0.14em] text-[#c084fc] font-bold truncate">{p1Display}</div>
+            <div className="text-[10px] font-bold text-[#e9d5ff] mt-0.5">
+              {p1Active ? (remote && localSeat === 1 ? "▸ YOUR CHANCE" : "▸ ACTIVE TURN") : "STANDBY"}
+            </div>
+          </div>
+          <span className="text-lg font-black text-[#c084fc]">{scores.p1}</span>
+        </div>
+
+        <div
+          className={`px-3 py-2 border transition-all flex items-center justify-between gap-2 ${
+            p2Active
+              ? "border-[#34d399] bg-[#34d399]/12 shadow-[0_0_16px_-4px_rgba(52,211,153,0.45)]"
+              : "border-[#241b35] bg-[#08070d] opacity-75"
+          }`}
+        >
+          <div className="min-w-0">
+            <div className="text-[10px] tracking-[0.14em] text-[#34d399] font-bold truncate">{p2Display}</div>
+            <div className="text-[10px] font-bold text-[#a7f3d0] mt-0.5">
+              {p2Active
+                ? isAiTurn
+                  ? "▸ THINKING..."
+                  : remote && localSeat === 2
+                    ? "▸ YOUR CHANCE"
+                    : "▸ ACTIVE TURN"
+                : "STANDBY"}
+            </div>
+          </div>
+          <span className="text-lg font-black text-[#34d399]">{scores.p2}</span>
+        </div>
       </div>
+
+      {!winner && (
+        <div
+          className="px-3.5 py-1 border text-[11px] font-bold tracking-[0.12em] transition-colors"
+          style={{
+            borderColor: turn === 1 ? "#c084fc" : "#34d399",
+            backgroundColor: turn === 1 ? "rgba(192,132,252,0.1)" : "rgba(52,211,153,0.1)",
+            color: turn === 1 ? "#e9d5ff" : "#a7f3d0",
+          }}
+        >
+          {isAiTurn
+            ? "▸ LUNA IS THINKING · SCANNING SOS LINES..."
+            : remote
+              ? turn === localSeat
+                ? "▸ YOUR CHANCE — PICK S OR O & PLACE"
+                : `▸ WAITING FOR ${remote.peerName}...`
+              : `▸ ${turn === 1 ? p1Display : p2Display} CHANCE — PICK S OR O & PLACE`}
+        </div>
+      )}
 
       {canLocalAct && (
         <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
@@ -365,7 +425,7 @@ export function SosGame({
                   type="button"
                   disabled={!canPlay}
                   onClick={() => canPlay && handleCellClick(r, c)}
-                  className={`w-10 h-10 sm:w-12 sm:h-12 border text-base sm:text-lg font-bold flex items-center justify-center transition-colors ${
+                  className={`w-11 h-11 sm:w-14 sm:h-14 border text-base sm:text-xl font-bold flex items-center justify-center transition-colors ${
                     canPlay
                       ? turn === 1
                         ? "cursor-pointer hover:border-[#c084fc] active:scale-95"
