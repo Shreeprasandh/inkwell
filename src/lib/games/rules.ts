@@ -246,4 +246,22 @@ export const GAME_RULES: Record<GameId, GameRuleBook> = {
     ],
     controls: ["Move with ←/→, A/D, or drag pointer/touch across canvas · Tap canvas / Space launches & fires Laser · P Pauses."],
   },
+  "metro-business": {
+    objective: "Outlast rivals to become sole Tycoon, or lead in Net Worth after Round 20 in Blitz mode.",
+    rules: [
+      "Own both streets in a color district (unmortgaged) to double base rent and construct up to 3 Houses and a Tower.",
+      "Declining or being unable to afford an unowned deed immediately triggers a live multi-seat Auction starting at 50% value.",
+      "Blitz (default) starts with $1,000 + 2 starter deeds for crisp 10-minute games; Classic plays until one player survives.",
+    ],
+    controls: ["Space or [ ROLL DICE ] moves clockwise · Tap any perimeter tile to inspect its rent schedule · Use DEEDS & TRADE tabs anytime on your turn."],
+  },
+  snooker: {
+    objective: "Outscore your opponent in a 15-Red Classic or 6-Red Quick championship frame.",
+    rules: [
+      "Pot a Red (1 pt), then nominate and pot any Color (Yellow 2, Green 3, Brown 4, Blue 5, Pink 6, Black 7). Potted colors respot until all Reds are cleared.",
+      "Once all Reds are cleared, clear Colors in ascending order (2 → 7). Tied frames after Black trigger Re-Spotted Black sudden death.",
+      "Fouls award max(4, ball value) points to the opponent, who may Play or Pass Back. In-off scratches give Ball-in-Hand inside the D.",
+    ],
+    controls: ["Drag felt (or ←/→ keys) to aim · Drag Cue Strike Bar (or Space) to shoot · Drag Tip Spin for follow/draw/English · Hold Shift or [ FINE AIM ] for micro-aim."],
+  },
 };

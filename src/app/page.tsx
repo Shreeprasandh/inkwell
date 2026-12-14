@@ -73,6 +73,8 @@ const GAME_COMPONENTS: Record<GameId, ComponentType<GameComponentProps>> = {
   game2048: dynamic(() => import("@/games/Game2048").then((m) => m.Game2048), { ssr: false, loading: StageLoading }),
   sudoku: dynamic(() => import("@/games/SudokuGame").then((m) => m.SudokuGame), { ssr: false, loading: StageLoading }),
   "twenty-q": dynamic(() => import("@/games/TwentyQuestionsGame").then((m) => m.TwentyQuestionsGame), { ssr: false, loading: StageLoading }),
+  "metro-business": dynamic(() => import("@/games/MetroBusinessGame").then((m) => m.MetroBusinessGame), { ssr: false, loading: StageLoading }),
+  snooker: dynamic(() => import("@/games/SnookerGame").then((m) => m.SnookerGame), { ssr: false, loading: StageLoading }),
 };
 
 export default function Home() {

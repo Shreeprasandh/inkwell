@@ -132,6 +132,8 @@ const GAME_CABINET_LABEL: Record<GameId, string> = {
   game2048: "POWERS-OF-TWO SLIDE GRID",
   sudoku: "9×9 CONSTRAINT VAULT",
   "twenty-q": "BINARY DEDUCTION ORACLE",
+  "metro-business": "24-TILE SYNDICATE EXCHANGE",
+  snooker: "CHAMPIONSHIP CUE FELT",
 };
 
 function extractScoreFromStatus(statusLine: string): number | null {

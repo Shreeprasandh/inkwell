@@ -120,7 +120,7 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
 
     await page.goto("/?room=GONE99");
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByText('Room "GONE99" does not exist or has ended.')).toBeVisible();
+    await expect(page.getByText(/Room "GONE99" does not exist or (has ended|host is offline)\./)).toBeVisible();
     await expect(page.getByRole("button", { name: "[ HOST ROOM ]" })).toBeVisible();
   });
 
@@ -171,5 +171,62 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
       page.getByText(/GITHUB RELEASES API RATE-LIMITED OR OFFLINE/i),
     ).toBeVisible();
     await expect(page.getByText("xattr -cr /Applications/Inkwell.app")).toBeVisible();
+  });
+
+  test("Metro Business launches, inspects property deeds, rolls dice, and syncs 2P online loopback", async ({
+    context,
+  }) => {
+    const host = await context.newPage();
+    const roomCode = await hostLoopbackRoom(host, 2);
+
+    const p2 = await context.newPage();
+    await p2.goto(`/?room=${roomCode}`);
+    await expect(host.getByText(/● 2\/2 SEATED/)).toBeVisible();
+
+    await host.getByRole("button", { name: /METRO BUSINESS.*24-Tile/i }).click();
+    await expect(host.locator("header").getByText("METRO BUSINESS")).toBeVisible();
+    await expect(p2.locator("header").getByText("METRO BUSINESS")).toBeVisible();
+
+    // Tap SOVEREIGN TWR tile -> verifies Deed inspector & Back button
+    await host.locator('button[title^="SOVEREIGN TWR"]').click();
+    await expect(host.getByRole("button", { name: "BACK TO CONSOLE" })).toBeVisible();
+    await expect(host.getByText("SOVEREIGN TWR").first()).toBeVisible();
+    await host.getByRole("button", { name: "BACK TO CONSOLE" }).click();
+
+    // Roll dice on Host -> resolves turn cleanly and syncs to P2
+    await host.getByRole("button", { name: /ROLL DICE/i }).click();
+    await expect(
+      host.getByRole("button", { name: /^(BUY \$|AUCTION|END TURN|ROLL DOUBLES|PAY \$|BANKRUPT|ACCEPT)/i }).first(),
+    ).toBeVisible({ timeout: 8000 });
+    await expect(p2.getByText(/R1\/20/).first()).toBeVisible();
+
+    await host.getByRole("button", { name: "[ × END ROOM ]" }).click();
+    await context.close();
+  });
+
+  test("Snooker launches, toggles 6-Red/15-Red, executes cue strike physics, and syncs 2P loopback", async ({
+    context,
+  }) => {
+    const host = await context.newPage();
+    const roomCode = await hostLoopbackRoom(host, 2);
+
+    const p2 = await context.newPage();
+    await p2.goto(`/?room=${roomCode}`);
+    await expect(host.getByText(/● 2\/2 SEATED/)).toBeVisible();
+
+    await host.getByRole("button", { name: /SNOOKER.*15-Red & 6-Red/i }).click();
+    await expect(host.locator("header").getByText("SNOOKER")).toBeVisible();
+    await expect(p2.locator("header").getByText("SNOOKER")).toBeVisible();
+
+    // Switch preset pre-shot to 15-red and verify 15 REDS indicator
+    await host.getByRole("button", { name: "15-red", exact: true }).click();
+    await expect(host.getByText(/15 REDS/)).toBeVisible();
+
+    // Shoot via Space -> physics plays out -> updates post-break status & syncs to P2
+    await host.keyboard.press("Space");
+    await expect(p2.getByText(/TURN|SAFE|FOUL|ON RED|NOMINATE/i).first()).toBeVisible({ timeout: 10_000 });
+
+    await host.getByRole("button", { name: "[ × END ROOM ]" }).click();
+    await context.close();
   });
 });

@@ -297,6 +297,33 @@ class RetroSfx {
       this.playVoice({ freq: n, dur: 0.16, type: "sawtooth", gain: 0.048, offset: idx * 0.105, centsJitter: 10 });
     });
   }
+
+  cueStrike(power01: number, pan = 0) {
+    const p = Math.max(0.15, Math.min(1, power01));
+    const clampedPan = Math.max(-0.9, Math.min(0.9, pan));
+    this.playVoice({ freq: 168 + p * 42, dur: 0.045, type: "triangle", gain: 0.045 + p * 0.04, slideTo: 72, pan: clampedPan, centsJitter: 14 });
+    this.playNoise({ dur: 0.022, filterFreq: 2150, filterType: "bandpass", q: 2.2, gain: 0.03 + p * 0.035, pan: clampedPan });
+  }
+
+  ballClack(impactSpeed: number, pan = 0) {
+    const norm = Math.max(0.08, Math.min(1, impactSpeed / 1100));
+    const clampedPan = Math.max(-0.9, Math.min(0.9, pan));
+    this.playVoice({ freq: 2420, dur: 0.018, type: "sine", gain: 0.018 + norm * 0.055, slideTo: 1850, pan: clampedPan, centsJitter: 18 });
+    this.playVoice({ freq: 4180, dur: 0.014, type: "triangle", gain: 0.01 + norm * 0.032, pan: clampedPan, centsJitter: 18 });
+  }
+
+  railThud(impactSpeed: number, pan = 0) {
+    const norm = Math.max(0.08, Math.min(1, impactSpeed / 950));
+    const clampedPan = Math.max(-0.9, Math.min(0.9, pan));
+    this.playVoice({ freq: 118, dur: 0.055, type: "sine", gain: 0.018 + norm * 0.045, slideTo: 64, pan: clampedPan, centsJitter: 14 });
+    this.playNoise({ dur: 0.032, filterFreq: 320, filterType: "lowpass", gain: 0.015 + norm * 0.03, pan: clampedPan });
+  }
+
+  pocketDrop(pan = 0) {
+    const clampedPan = Math.max(-0.9, Math.min(0.9, pan));
+    this.playVoice({ freq: 215, dur: 0.11, type: "sine", gain: 0.068, slideTo: 92, pan: clampedPan, centsJitter: 12 });
+    this.playNoise({ dur: 0.085, filterFreq: 480, filterType: "lowpass", gain: 0.042, offset: 0.035, pan: clampedPan });
+  }
 }
 
 export const sfx = new RetroSfx();

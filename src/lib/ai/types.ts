@@ -34,7 +34,9 @@ export type GameId =
   | "breakout"
   | "game2048"
   | "sudoku"
-  | "twenty-q";
+  | "twenty-q"
+  | "metro-business"
+  | "snooker";
 
 export const REMOTE_DUEL_GAMES: readonly GameId[] = [
   "chess",
@@ -60,6 +62,8 @@ export const REMOTE_DUEL_GAMES: readonly GameId[] = [
   "hangman",
   "wordcrack",
   "twenty-q",
+  "metro-business",
+  "snooker",
 ] as const;
 
 export const PARTY_4P_GAMES: readonly GameId[] = [
@@ -69,6 +73,7 @@ export const PARTY_4P_GAMES: readonly GameId[] = [
   "uno",
   "ace",
   "bluff",
+  "metro-business",
 ] as const;
 
 const REMOTE_DUEL_SET = new Set<GameId>(REMOTE_DUEL_GAMES);
@@ -145,7 +150,28 @@ export type RemotePacket =
       state: unknown;
       toSeat?: SeatNumber;
     }
-  | { kind: "GUEST_INTENT"; gameId: GameId; fromSeat?: SeatNumber; action: unknown };
+  | { kind: "GUEST_INTENT"; gameId: GameId; fromSeat?: SeatNumber; action: unknown }
+  | {
+      kind: "CUE_AIM";
+      gameId: GameId;
+      fromSeat?: SeatNumber;
+      angleQ: number;
+      powerQ: number;
+      spinX: number;
+      spinY: number;
+      cueX?: number;
+      cueY?: number;
+    }
+  | {
+      kind: "CUE_SHOT";
+      gameId: GameId;
+      fromSeat?: SeatNumber;
+      shotId: number;
+      shot: unknown;
+      cueX: number;
+      cueY: number;
+      nominatedColor?: string | null;
+    };
 
 export interface PartyScoreEntry {
   playerId: string;

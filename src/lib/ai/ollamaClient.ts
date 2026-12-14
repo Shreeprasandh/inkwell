@@ -139,6 +139,32 @@ const GAME_FLAVOR: Record<string, Partial<Record<DialogueMood, string[]>>> = {
       "Heavy cleave landed square!",
     ],
   },
+  "Metro Business": {
+    move: [
+      "Rolling past Payday — watch the Sovereign district.",
+      "Every declined deed hits the auction block. Ready to bid?",
+      "Keep liquid cash handy before stepping onto an emerald tower.",
+    ],
+    setback: [
+      "Oof — landing on a built district hurts the ledger!",
+      "Time to mortgage a corner deed or sell off some houses!",
+    ],
+  },
+  Snooker: {
+    move: [
+      "Chalking up... lining a thin cut to the corner pocket.",
+      "Playing safe up into baulk — let's see your escape.",
+      "Eyes on the Black after this Red.",
+    ],
+    big_play: [
+      "Long pot clean into the heart of the pocket!",
+      "Century pace building nicely!",
+    ],
+    setback: [
+      "Rattled the jaws! Leaving you an open table...",
+      "Ouch, scratch into the middle pocket.",
+    ],
+  },
 };
 
 export async function fetchOllamaStatus(): Promise<OllamaStatus> {

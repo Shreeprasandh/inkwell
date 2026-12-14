@@ -88,6 +88,10 @@ function getPerGameGlyphs(gameId: GameId, category: GameMeta["category"]): strin
       return ["▓", "▒", "◉", "═"];
     case "arena":
       return ["◀", "◈", "▶", "⚡", "+"];
+    case "metro-business":
+      return ["$", "◈", "★", "╤", "🏛", "·"];
+    case "snooker":
+      return ["●", "○", "◎", "━", "✦", "·"];
     default:
       break;
   }

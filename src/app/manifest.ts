@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "INKWELL — ASCII Arcade",
     short_name: "INKWELL",
     description:
-      "32-game reactive ASCII arcade — Solo AI, Pass & Play, Local Ollama, and Global Online Multiplayer.",
+      "34-game reactive ASCII arcade — Solo AI, Pass & Play, Local Ollama, and Global Online Multiplayer.",
     start_url: "/",
     display: "standalone",
     orientation: "any",

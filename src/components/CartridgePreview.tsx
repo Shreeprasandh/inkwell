@@ -783,6 +783,39 @@ const PREVIEW_RENDERERS: Record<GameId, PreviewRenderer> = {
     writeStr(put, ox, 3, "      ╰──[FLIES?]", depth >= 2 ? rgb2 : rgb1, INK_GLOW, 0.85);
     writeStr(put, ox + 2, 5, depth >= 3 ? "» ANSWER: OWL ★" : "SONAR PROBING...", [255, 240, 180], INK_LIT, 0.95);
   },
+
+  "metro-business": (put, cols, rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 22) / 2);
+    drawSubtleMatrixFloor(put, cols, rows, t, rgb1, rgb2);
+    writeStr(put, ox, 1, "┌───┬────┬────┬───┐", rgb1, INK_SCALE, 0.72);
+    writeStr(put, ox, 2, "│$$ │INK │PRSS│★  │", rgb1, INK_GLOW, 0.9);
+    writeStr(put, ox, 3, "├───┴────┴────┴───┤", rgb1, INK_SCALE, 0.58);
+    const step = Math.floor(t * 2.4) % 4;
+    const deeds = ["[$160]", "[$320]", "[★TWR]", "[+$150]"];
+    writeStr(put, ox + 1, 4, `◈ DEED ${deeds[step]}`, step === 2 ? rgb1 : rgb2, INK_LIT, 0.96);
+    writeStr(put, ox, 5, "└───┴────┴────┴───┘", rgb1, INK_SCALE, 0.72);
+    const tx = ox + 2 + step * 4;
+    put(tx, 2, "◆", [255, 248, 210], INK_LIT, 1);
+    field.depositTrail(tx, 2, 0.28, rgb2);
+  },
+
+  snooker: (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 22) / 2);
+    writeStr(put, ox, 1, "╔════════════════════╗", rgb1, INK_SCALE, 0.72);
+    writeStr(put, ox, 2, "║ ○       ·····   ●● ║", rgb1, INK_SCALE, 0.65);
+    writeStr(put, ox, 3, "║   ━━━━━╸        ●  ║", rgb1, INK_SCALE, 0.75);
+    writeStr(put, ox, 4, "║              ◉     ║", rgb1, INK_SCALE, 0.65);
+    writeStr(put, ox, 5, "╚════════════════════╝", rgb1, INK_SCALE, 0.72);
+    const phase = (t * 1.4) % 1;
+    const cueX = ox + 3 + Math.round(phase * 13);
+    put(cueX, 2, "●", [255, 248, 232], INK_LIT, 1);
+    field.depositTrail(cueX, 2, 0.25, rgb1);
+    const redX = ox + 17 + (phase > 0.6 ? Math.round((phase - 0.6) * 6) : 0);
+    if (redX < ox + 21) {
+      put(redX, 2, "●", [244, 63, 94], INK_LIT, 1);
+    }
+    put(ox + 15, 4, "●", rgb2, INK_LIT, 0.95);
+  },
 };
 
 export function CartridgePreview({ game, hovered }: Props) {
