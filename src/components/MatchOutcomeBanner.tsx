@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Difficulty, GameId } from "@/lib/ai/types";
 import { buildDuelShareUrl, isSoloChallengeGame, type ActiveRunMode } from "@/lib/games/daily";
+import { buildAsciiMatchReceipt, downloadMatchReceiptPng } from "@/lib/games/receipt";
 import type { GameStatEntry } from "@/lib/games/stats";
 import { copyTextWithFallback } from "@/lib/platform/device";
 import { sfx } from "@/lib/sound/sfx";
@@ -20,6 +21,9 @@ interface MatchOutcomeBannerProps {
   playerId?: string;
   screenShake?: boolean;
   gameId?: GameId;
+  gameCode?: string;
+  gameTitle?: string;
+  playerSignet?: string;
   difficulty?: Difficulty;
   runMode?: ActiveRunMode | null;
   dailyStreak?: number;
@@ -58,6 +62,9 @@ export function MatchOutcomeBanner({
   playerId,
   screenShake = true,
   gameId,
+  gameCode = "00",
+  gameTitle = "ARCADE",
+  playerSignet = "◈",
   difficulty,
   runMode,
   dailyStreak,
@@ -67,6 +74,7 @@ export function MatchOutcomeBanner({
   onBack,
 }: MatchOutcomeBannerProps) {
   const [duelCopied, setDuelCopied] = useState(false);
+  const [receiptCopied, setReceiptCopied] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -158,7 +166,7 @@ export function MatchOutcomeBanner({
 
         {playerName && (
           <div className="text-[10px] tracking-[0.18em] text-[#858585] tabular-nums">
-            PLAYER: <span className="text-[#ededed] font-bold">{playerName}</span>
+            PLAYER: <span className="text-[#ededed] font-bold">{playerSignet} {playerName}</span>
             {playerId ? ` · ${playerId}` : ""}
           </div>
         )}
@@ -236,6 +244,52 @@ export function MatchOutcomeBanner({
                   : "[ ⚔ SHARE DUEL ]"}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              sfx.click();
+              downloadMatchReceiptPng({
+                kind,
+                gameCode,
+                gameTitle,
+                headline,
+                playerName: playerName || "PLAYER",
+                playerSignet,
+                playerId,
+                score: numericScore,
+                streak: stat?.currentStreak,
+                accentColor: color,
+              });
+            }}
+            className="px-3 py-2 text-xs border border-[#2e2e2e] text-[#d4d4d4] hover:border-[#f5c451] hover:text-[#f5c451] transition-colors cursor-pointer"
+          >
+            [ ↓ RECEIPT .PNG ]
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              sfx.click();
+              const ascii = buildAsciiMatchReceipt({
+                kind,
+                gameCode,
+                gameTitle,
+                headline,
+                playerName: playerName || "PLAYER",
+                playerSignet,
+                playerId,
+                score: numericScore,
+                streak: stat?.currentStreak,
+                accentColor: color,
+              });
+              if (await copyTextWithFallback(ascii)) {
+                setReceiptCopied(true);
+                setTimeout(() => setReceiptCopied(false), 1800);
+              }
+            }}
+            className="px-3 py-2 text-xs border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed] transition-colors cursor-pointer"
+          >
+            {receiptCopied ? "[ ✓ COPIED ]" : "[ COPY RECEIPT ]"}
+          </button>
           <button
             type="button"
             onClick={() => {

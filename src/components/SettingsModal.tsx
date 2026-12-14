@@ -3,19 +3,26 @@
 import { useEffect, useState } from "react";
 import {
   buildStatsExportJson,
+  PLAYER_SIGNETS,
   randomizePlayerName,
   resetAllStats,
   setAudioVolumes,
   setCrtPref,
+  setFeltThemePref,
   setFxColorMode,
   setMusicPref,
   setPlayerName,
   setReducedMotionPref,
   setScreenShakePref,
   setSfxPref,
+  setSignetPref,
+  useDailyStats,
+  useGameStats,
   useInkwellPrefs,
+  type FeltTheme,
   type ReducedMotionPref,
 } from "@/lib/games/stats";
+import { computeEarnedBadges } from "@/lib/games/achievements";
 import { audioBus } from "@/lib/sound/audioBus";
 import { copyTextWithFallback } from "@/lib/platform/device";
 import { sfx } from "@/lib/sound/sfx";
@@ -30,6 +37,10 @@ function pct(val: number): string {
 
 export function SettingsModal({ onClose }: SettingsModalProps) {
   const prefs = useInkwellPrefs();
+  const stats = useGameStats();
+  const daily = useDailyStats();
+  const badges = computeEarnedBadges(stats, daily);
+  const unlockedCount = badges.filter((b) => b.unlocked).length;
   const [draftName, setDraftName] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -149,6 +160,26 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
             <p className="text-[11px] text-[#858585]">
               Shown on scoreboards, victory banners, and remote 2-player lobbies.
             </p>
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <span className="text-[10px] text-[#858585] tracking-wider mr-1">SIGNET:</span>
+              {PLAYER_SIGNETS.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    setSignetPref(g);
+                  }}
+                  className={`w-7 h-7 border text-xs font-bold cursor-pointer ${
+                    prefs.signet === g
+                      ? "border-[#f5c451] bg-[#f5c451]/18 text-[#f5c451]"
+                      : "border-[#2a2a2a] text-[#9a9a9a] hover:text-[#ededed]"
+                  }`}
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
           </section>
 
           {/* 2. Adaptive Audio & Music */}
@@ -316,6 +347,36 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                 </span>
               </button>
 
+              <div className="px-3 py-2 border border-[#2e2e2e] flex items-center justify-between gap-2 sm:col-span-2">
+                <span className="text-[#d4d4d4]">TABLE FELT</span>
+                <div className="flex flex-wrap items-center gap-1">
+                  {(
+                    [
+                      { id: "obsidian", label: "OBSIDIAN" },
+                      { id: "emerald", label: "EMERALD" },
+                      { id: "amber", label: "AMBER" },
+                      { id: "paper", label: "INK" },
+                    ] as readonly { id: FeltTheme; label: string }[]
+                  ).map((ft) => (
+                    <button
+                      key={ft.id}
+                      type="button"
+                      onClick={() => {
+                        sfx.click();
+                        setFeltThemePref(ft.id);
+                      }}
+                      className={`px-2 py-0.5 text-[10px] border cursor-pointer ${
+                        prefs.feltTheme === ft.id
+                          ? "border-[#f5c451] text-[#f5c451] font-bold"
+                          : "border-[#242424] text-[#858585]"
+                      }`}
+                    >
+                      {ft.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="px-3 py-2 border border-[#2e2e2e] flex items-center justify-between gap-2">
                 <span className="text-[#d4d4d4]">REDUCED MOTION</span>
                 <div className="flex items-center gap-1">
@@ -338,6 +399,37 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                   ))}
                 </div>
               </div>
+            </div>
+          </section>
+
+          {/* 3B. Milestone Trophy Badges */}
+          <section className="border border-[#1f1f1f] bg-[#0d0d0d] p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] tracking-[0.18em] text-[#858585] font-bold">
+                INKWELL TROPHIES
+              </span>
+              <span className="text-[10px] font-bold text-[#f5c451] tabular-nums">
+                {unlockedCount}/{badges.length} UNLOCKED
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {badges.map((b) => (
+                <div
+                  key={b.id}
+                  title={b.desc}
+                  className={`border px-2 py-1.5 text-[10px] ${
+                    b.unlocked
+                      ? "border-[#f5c451]/60 bg-[#f5c451]/10 text-[#f5c451]"
+                      : "border-[#1e1e1e] bg-[#070707] text-[#666666]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between font-bold">
+                    <span>{b.glyph}</span>
+                    <span className="tabular-nums text-[9px]">{b.progress}</span>
+                  </div>
+                  <div className="font-bold truncate mt-0.5">{b.title}</div>
+                </div>
+              ))}
             </div>
           </section>
 

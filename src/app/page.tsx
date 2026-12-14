@@ -75,6 +75,15 @@ const GAME_COMPONENTS: Record<GameId, ComponentType<GameComponentProps>> = {
   "twenty-q": dynamic(() => import("@/games/TwentyQuestionsGame").then((m) => m.TwentyQuestionsGame), { ssr: false, loading: StageLoading }),
   "metro-business": dynamic(() => import("@/games/MetroBusinessGame").then((m) => m.MetroBusinessGame), { ssr: false, loading: StageLoading }),
   snooker: dynamic(() => import("@/games/SnookerGame").then((m) => m.SnookerGame), { ssr: false, loading: StageLoading }),
+  "eight-ball": dynamic(() => import("@/games/EightBallGame").then((m) => m.EightBallGame), { ssr: false, loading: StageLoading }),
+  carrom: dynamic(() => import("@/games/CarromGame").then((m) => m.CarromGame), { ssr: false, loading: StageLoading }),
+  "five-dice": dynamic(() => import("@/games/FiveDiceGame").then((m) => m.FiveDiceGame), { ssr: false, loading: StageLoading }),
+  darts501: dynamic(() => import("@/games/Darts501Game").then((m) => m.Darts501Game), { ssr: false, loading: StageLoading }),
+  callbreak: dynamic(() => import("@/games/CallbreakGame").then((m) => m.CallbreakGame), { ssr: false, loading: StageLoading }),
+  "texas-holdem": dynamic(() => import("@/games/HoldemGame").then((m) => m.HoldemGame), { ssr: false, loading: StageLoading }),
+  "striker-hockey": dynamic(() => import("@/games/StrikerHockeyGame").then((m) => m.StrikerHockeyGame), { ssr: false, loading: StageLoading }),
+  "word-clusters": dynamic(() => import("@/games/WordClustersGame").then((m) => m.WordClustersGame), { ssr: false, loading: StageLoading }),
+  solitaire: dynamic(() => import("@/games/SolitaireGame").then((m) => m.SolitaireGame), { ssr: false, loading: StageLoading }),
 };
 
 export default function Home() {

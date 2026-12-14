@@ -204,10 +204,10 @@ export function createSixPocketTable(
     eBall: isSnooker ? 0.94 : 0.93,
     eRail: isSnooker ? 0.80 : 0.82,
     muSlide: isSnooker ? 0.21 : 0.20,
-    muRoll: isSnooker ? 0.022 : 0.026,
-    viscousDrag: 0.08,
+    muRoll: isSnooker ? 0.022 : 0.036,
+    viscousDrag: isSnooker ? 0.08 : 0.16,
     gravity: GRAVITY_ACCEL,
-    stopSpeed: 2.2,
+    stopSpeed: isSnooker ? 2.2 : 4.2,
   };
 }
 

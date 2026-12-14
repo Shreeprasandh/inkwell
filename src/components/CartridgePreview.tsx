@@ -816,6 +816,118 @@ const PREVIEW_RENDERERS: Record<GameId, PreviewRenderer> = {
     }
     put(ox + 15, 4, "●", rgb2, INK_LIT, 0.95);
   },
+
+  "eight-ball": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 22) / 2);
+    writeStr(put, ox, 1, "╔════════════════════╗", rgb1, INK_SCALE, 0.72);
+    writeStr(put, ox, 2, "║ ○     ······  ◐ ⑧  ║", rgb1, INK_SCALE, 0.68);
+    writeStr(put, ox, 3, "║  ━━━━╸         ●●  ║", rgb1, INK_SCALE, 0.75);
+    writeStr(put, ox, 4, "║             ●  ◐   ║", rgb1, INK_SCALE, 0.65);
+    writeStr(put, ox, 5, "╚════════════════════╝", rgb1, INK_SCALE, 0.72);
+    const p = Math.floor(t * 2) % 3;
+    const bx = ox + 15 + p;
+    put(bx, 2, p === 2 ? "⑧" : "●", [245, 196, 81], INK_LIT, 1);
+    field.depositTrail(bx, 2, 0.25, rgb2);
+  },
+
+  carrom: (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 22) / 2);
+    writeStr(put, ox, 1, "╔════════════════════╗", rgb1, INK_SCALE, 0.72);
+    writeStr(put, ox, 2, "║ ○      ○●○       ○ ║", rgb1, INK_SCALE, 0.68);
+    writeStr(put, ox, 3, "║        ●◉●         ║", rgb1, INK_SCALE, 0.75);
+    writeStr(put, ox, 4, "║ ○    ═══◎═══     ○ ║", rgb1, INK_SCALE, 0.68);
+    writeStr(put, ox, 5, "╚════════════════════╝", rgb1, INK_SCALE, 0.72);
+    const pulse = Math.floor(t * 2.2) % 2 === 0;
+    put(ox + 10, 3, "◉", rgb2, INK_LIT, pulse ? 1 : 0.7);
+    put(ox + 10, 4, "◎", [255, 244, 210], INK_LIT, 1);
+    field.depositTrail(ox + 10, 3, 0.22, rgb2);
+  },
+
+  "five-dice": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 22) / 2);
+    const faces = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
+    const tick = Math.floor(t * 2.5);
+    writeStr(put, ox, 1, "┌──┬──┬──┬──┬──┐", rgb1, INK_SCALE, 0.72);
+    writeStr(put, ox, 3, "└──┴──┴──┴──┴──┘", rgb1, INK_SCALE, 0.72);
+    for (let i = 0; i < 5; i++) {
+      const ch = i < 3 ? "⚅" : faces[(tick + i) % 6];
+      put(ox + 1 + i * 3, 2, ch, i < 3 ? rgb1 : rgb2, INK_LIT, 1);
+    }
+    writeStr(put, ox + 1, 5, "5-OF-KIND +50 ★", rgb1, INK_GLOW, 0.92);
+    field.depositTrail(ox + 7, 2, 0.2, rgb1);
+  },
+
+  darts501: (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    writeStr(put, ox, 1, "    ╭────────╮    ", rgb1, INK_SCALE, 0.68);
+    writeStr(put, ox, 2, "  ╭─┤ 20│  1 ├─╮  ", rgb1, INK_SCALE, 0.75);
+    writeStr(put, ox, 3, "  │ │ ──◉──  │ │  ", rgb2, INK_LIT, 0.92);
+    writeStr(put, ox, 4, "  ╰─┤ 19│  3 ├─╯  ", rgb1, INK_SCALE, 0.75);
+    writeStr(put, ox, 5, "    ╰────────╯    ", rgb1, INK_SCALE, 0.68);
+    const hitT = Math.floor(t * 2) % 2 === 0;
+    put(ox + 8, 3, hitT ? "✦" : "◉", hitT ? [245, 196, 81] : rgb1, INK_LIT, 1);
+    field.depositTrail(ox + 8, 3, 0.28, rgb1);
+  },
+
+  callbreak: (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    writeStr(put, ox, 1, "┌───┐┌───┐┌───┐┌───┐", rgb1, INK_SCALE, 0.7);
+    writeStr(put, ox, 2, "│A♠ ││K♠ ││Q♥ ││J♣ │", rgb1, INK_GLOW, 0.92);
+    writeStr(put, ox, 3, "│ ♠ ││ ♠ ││ ♥ ││ ♣ │", rgb2, INK_LIT, 0.9);
+    writeStr(put, ox, 4, "└───┘└───┘└───┘└───┘", rgb1, INK_SCALE, 0.7);
+    writeStr(put, ox + 2, 5, "TRUMP: ♠  BID 4/4", rgb2, INK_GLOW, 0.88);
+    const s = Math.floor(t * 2) % 4;
+    put(ox + 2 + s * 5, 3, ["♠", "♠", "♥", "♣"][s], rgb1, INK_LIT, 1);
+    field.depositTrail(ox + 2 + s * 5, 3, 0.2, rgb1);
+  },
+
+  "texas-holdem": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    writeStr(put, ox, 1, "┌──┐┌──┐┌──┐┌──┐┌──┐", rgb1, INK_SCALE, 0.68);
+    writeStr(put, ox, 2, "│A♠││K♠││Q♠││J♠││10│", rgb2, INK_LIT, 0.95);
+    writeStr(put, ox, 3, "└──┘└──┘└──┘└──┘└──┘", rgb1, INK_SCALE, 0.68);
+    writeStr(put, ox + 2, 4, "POT $480 · ALL-IN!", rgb2, INK_GLOW, 0.92);
+    writeStr(put, ox + 3, 5, "★ ROYAL FLUSH ★", rgb1, INK_LIT, 0.96);
+    const pulse = Math.floor(t * 3) % 5;
+    put(ox + 1 + pulse * 4, 2, "♠", [245, 196, 81], INK_LIT, 1);
+    field.depositTrail(ox + 1 + pulse * 4, 2, 0.22, rgb2);
+  },
+
+  "striker-hockey": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    writeStr(put, ox, 1, "┌─────═GOAL═──────┐", rgb2, INK_SCALE, 0.78);
+    writeStr(put, ox, 2, "│        ◎        │", rgb2, INK_LIT, 0.9);
+    writeStr(put, ox, 3, "├─────────────────┤", rgb1, INK_SCALE, 0.55);
+    writeStr(put, ox, 4, "│        ◉        │", rgb1, INK_LIT, 0.9);
+    writeStr(put, ox, 5, "└─────═GOAL═──────┘", rgb1, INK_SCALE, 0.78);
+    const px = ox + 3 + Math.round((Math.sin(t * 3.5) * 0.5 + 0.5) * 12);
+    put(px, 3, "●", [245, 196, 81], INK_LIT, 1);
+    field.depositTrail(px, 3, 0.28, [245, 196, 81]);
+  },
+
+  "word-clusters": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    writeStr(put, ox, 1, "████ ████ ████ ████", [250, 204, 21], INK_LIT, 0.95);
+    writeStr(put, ox, 2, "[FORK][PIN ][BRK ][Q]", rgb2, INK_GLOW, 0.88);
+    writeStr(put, ox, 3, "[CARD][POOL][ACE ][K]", rgb1, INK_SCALE, 0.78);
+    writeStr(put, ox, 4, "[DICE][FELT][501 ][J]", rgb2, INK_SCALE, 0.78);
+    writeStr(put, ox, 5, "  ONE AWAY · 3/4 ★  ", rgb2, INK_LIT, 0.9);
+    const idx = Math.floor(t * 2.2) % 4;
+    put(ox + idx * 5, 2, "▣", rgb1, INK_LIT, 1);
+    field.depositTrail(ox + idx * 5, 2, 0.2, rgb1);
+  },
+
+  solitaire: (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    writeStr(put, ox, 1, "[▓▓] [A♠] [A♥][A♦][A♣]", rgb1, INK_GLOW, 0.92);
+    writeStr(put, ox, 2, "┌──┐┌──┐┌──┐┌──┐┌──┐", rgb1, INK_SCALE, 0.65);
+    writeStr(put, ox, 3, "│K♠││Q♥││J♣││10││9♥│", rgb2, INK_LIT, 0.94);
+    writeStr(put, ox, 4, "│Q♥││J♣││10││9♥││8♠│", rgb1, INK_GLOW, 0.85);
+    writeStr(put, ox, 5, " AUTO-COMPLETE: 52/52", rgb1, INK_LIT, 0.9);
+    const s = Math.floor(t * 2) % 4;
+    put(ox + 6 + s * 4, 1, ["♠", "♥", "♦", "♣"][s], s === 1 || s === 2 ? [251, 113, 133] : rgb2, INK_LIT, 1);
+    field.depositTrail(ox + 6 + s * 4, 1, 0.22, rgb1);
+  },
 };
 
 export function CartridgePreview({ game, hovered }: Props) {

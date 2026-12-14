@@ -36,7 +36,16 @@ export type GameId =
   | "sudoku"
   | "twenty-q"
   | "metro-business"
-  | "snooker";
+  | "snooker"
+  | "eight-ball"
+  | "carrom"
+  | "five-dice"
+  | "darts501"
+  | "callbreak"
+  | "texas-holdem"
+  | "striker-hockey"
+  | "word-clusters"
+  | "solitaire";
 
 export const REMOTE_DUEL_GAMES: readonly GameId[] = [
   "chess",
@@ -64,6 +73,15 @@ export const REMOTE_DUEL_GAMES: readonly GameId[] = [
   "twenty-q",
   "metro-business",
   "snooker",
+  "eight-ball",
+  "carrom",
+  "five-dice",
+  "darts501",
+  "callbreak",
+  "texas-holdem",
+  "striker-hockey",
+  "word-clusters",
+  "solitaire",
 ] as const;
 
 export const PARTY_4P_GAMES: readonly GameId[] = [
@@ -74,6 +92,14 @@ export const PARTY_4P_GAMES: readonly GameId[] = [
   "ace",
   "bluff",
   "metro-business",
+  "carrom",
+  "five-dice",
+  "darts501",
+  "callbreak",
+  "texas-holdem",
+  "striker-hockey",
+  "word-clusters",
+  "solitaire",
 ] as const;
 
 const REMOTE_DUEL_SET = new Set<GameId>(REMOTE_DUEL_GAMES);

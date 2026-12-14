@@ -134,6 +134,15 @@ const GAME_CABINET_LABEL: Record<GameId, string> = {
   "twenty-q": "BINARY DEDUCTION ORACLE",
   "metro-business": "24-TILE SYNDICATE EXCHANGE",
   snooker: "CHAMPIONSHIP CUE FELT",
+  "eight-ball": "CALL-POCKET SLATE BILLIARDS",
+  carrom: "CHAMFERED BIRCHWOOD BOARD",
+  "five-dice": "VELVET 5-DIE TRAY",
+  darts501: "BRISTLE OCHE ARENA",
+  callbreak: "TRUMP TRICK SALOON",
+  "texas-holdem": "NO-LIMIT FELT TABLE",
+  "striker-hockey": "AIR-CUSHION STRIKER RINK",
+  "word-clusters": "LEXICAL MATRIX 4×4",
+  solitaire: "KLONDIKE SOLITAIRE FELT",
 };
 
 function extractScoreFromStatus(statusLine: string): number | null {
@@ -391,23 +400,24 @@ export function GameShell({
             : "LUNA";
 
   const connectedRemoteCount = remote ? remote.seats.filter((s) => s.connected).length : 0;
+  const signedName = `${prefs.signet} ${prefs.playerName}`;
   const opponentLabel = isSoloArcade
-    ? `${prefs.playerName} · SOLO CHALLENGE`
+    ? `${signedName} · SOLO CHALLENGE`
     : remote
       ? isRemoteSpectator
-        ? `${prefs.playerName} (SPECTATOR · P${remote.localSeat}) · ROOM ${remote.roomCode}`
+        ? `${signedName} (SPECTATOR · P${remote.localSeat}) · ROOM ${remote.roomCode}`
         : connectedRemoteCount > 2
-          ? `${prefs.playerName} (P${remote.localSeat}) · ${connectedRemoteCount}P ONLINE · ROOM ${remote.roomCode}`
-          : `${prefs.playerName} (P${remote.localSeat}) vs ${remote.peerName} · ROOM ${remote.roomCode} (${remote.status.toUpperCase()})`
+          ? `${signedName} (P${remote.localSeat}) · ${connectedRemoteCount}P ONLINE · ROOM ${remote.roomCode}`
+          : `${signedName} (P${remote.localSeat}) vs ${remote.peerName} · ROOM ${remote.roomCode} (${remote.status.toUpperCase()})`
       : config.opponent === "friend"
         ? game.players.includes("4P")
-          ? `${prefs.playerName} · PASS & PLAY (2P–4P)`
-          : `${prefs.playerName} (P1) vs GUEST (P2)`
+          ? `${signedName} · PASS & PLAY (2P–4P)`
+          : `${signedName} (P1) vs GUEST (P2)`
         : config.opponent === "ollama" && game.capabilities.usesOllama
-          ? `${prefs.playerName} vs ${(config.ollamaModel || "OLLAMA").toUpperCase()} · ${config.difficulty.toUpperCase()}`
+          ? `${signedName} vs ${(config.ollamaModel || "OLLAMA").toUpperCase()} · ${config.difficulty.toUpperCase()}`
           : game.capabilities.usesDifficulty
-            ? `${prefs.playerName} vs LUNA · ${config.difficulty.toUpperCase()}`
-            : `${prefs.playerName} · ${frame.badge}`;
+            ? `${signedName} vs LUNA · ${config.difficulty.toUpperCase()}`
+            : `${signedName} · ${frame.badge}`;
 
   const thinkingDots = isThinking ? ".".repeat(dotsTick + 1) : "";
 
@@ -751,6 +761,12 @@ export function GameShell({
           </div>
         )}
         {/* Status & Live Dialogue / Control Strip */}
+        {isRemoteSpectator && remote && (
+          <div className="border border-[#f5c451]/60 bg-[#1a1407] px-3 py-1 text-[10px] font-bold tracking-wider text-[#f5c451] flex items-center justify-between gap-2">
+            <span>◈ SPECTATOR MODE · SEATS 1–{remote.maxSeats} FULL — WATCHING LIVE</span>
+            <span className="text-[#a3a3a3]">SEAT P{remote.localSeat}</span>
+          </div>
+        )}
         <div
           className={`border bg-[#0d0d0d] px-3 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-colors ${
             hudFx.urgent ? "border-[#f43f5e] animate-urgency-pulse" : "border-[#242424]"
@@ -817,7 +833,14 @@ export function GameShell({
           ref={stageRef}
           className="relative border pt-9 pb-3.5 px-1.5 sm:pt-10 sm:pb-6 sm:px-6 flex-1 flex items-center justify-center transition-all duration-200 overflow-hidden"
           style={{
-            backgroundColor: frame.surfaceBg,
+            backgroundColor:
+              prefs.feltTheme === "emerald"
+                ? "#06140e"
+                : prefs.feltTheme === "amber"
+                  ? "#120e07"
+                  : prefs.feltTheme === "paper"
+                    ? "#121210"
+                    : frame.surfaceBg,
             borderColor:
               fxPulse?.kind === "damage" || fxPulse?.kind === "explosion" || fxPulse?.kind === "bust"
                 ? "#f43f5e"
@@ -921,9 +944,12 @@ export function GameShell({
           stat={currentStat ?? null}
           score={resolvedScore}
           playerName={prefs.playerName}
+          playerSignet={prefs.signet}
           playerId={prefs.playerId}
           screenShake={prefs.screenShake && !resolveReducedMotion(prefs.reducedMotion)}
           gameId={game.id}
+          gameCode={game.code}
+          gameTitle={game.title}
           difficulty={config.difficulty}
           runMode={remote ? null : runMode}
           dailyStreak={dailyStats.currentStreak}

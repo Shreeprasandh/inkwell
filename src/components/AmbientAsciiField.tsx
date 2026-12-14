@@ -92,6 +92,24 @@ function getPerGameGlyphs(gameId: GameId, category: GameMeta["category"]): strin
       return ["$", "◈", "★", "╤", "🏛", "·"];
     case "snooker":
       return ["●", "○", "◎", "━", "✦", "·"];
+    case "eight-ball":
+      return ["⑧", "◐", "●", "━", "✦", "·"];
+    case "carrom":
+      return ["◎", "○", "●", "✦", "┼", "·"];
+    case "five-dice":
+      return ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
+    case "darts501":
+      return ["◎", "◈", "20", "×", "+", "·"];
+    case "callbreak":
+      return ["♠", "♥", "♦", "♣", "K", "A"];
+    case "texas-holdem":
+      return ["♠", "♥", "♦", "♣", "$", "◈"];
+    case "striker-hockey":
+      return ["◉", "◎", "═", "✦", "+", "·"];
+    case "word-clusters":
+      return ["A", "Z", "▤", "◈", "✦", "·"];
+    case "solitaire":
+      return ["A", "K", "♠", "♥", "♦", "♣"];
     default:
       break;
   }

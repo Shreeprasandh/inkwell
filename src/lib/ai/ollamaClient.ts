@@ -165,6 +165,104 @@ const GAME_FLAVOR: Record<string, Partial<Record<DialogueMood, string[]>>> = {
       "Ouch, scratch into the middle pocket.",
     ],
   },
+  "Eight-Ball": {
+    move: [
+      "Banking a clean stripe off the rail...",
+      "Setting up shape for the 8-ball next.",
+    ],
+    big_play: [
+      "Called corner pocket — straight down the center!",
+      "Clean break, spreading the whole rack open!",
+    ],
+    setback: [
+      "Scratch gives you ball-in-hand... go easy on me!",
+      "Left you wide open on that cluster.",
+    ],
+  },
+  Carrom: {
+    move: [
+      "Sliding the striker cleanly along the baseline...",
+      "Carrom rebound lined up for the top corner pocket.",
+    ],
+    big_play: [
+      "Crimson Queen covered cleanly on the follow-up!",
+      "Double coin cut straight into the side pocket!",
+    ],
+    setback: [
+      "Striker pocketed — coin returned to the center circle.",
+      "Uncovered Queen heads right back to the middle.",
+    ],
+  },
+  "Five Dice": {
+    move: [
+      "Locking the pair of 6s and fishing for a 4-of-a-Kind.",
+      "Going for that Upper +35 bonus right on schedule.",
+    ],
+    big_play: [
+      "FIVE OF A KIND! Putting 50 straight onto the ledger!",
+      "Large Straight nailed cleanly on the final roll!",
+    ],
+    setback: [
+      "Had to dump a zero in Ones... hurts the card.",
+      "Missed the straight by one pip!",
+    ],
+  },
+  "501 Darts": {
+    move: [
+      "Lining up cleanly down the middle of the T20 bed.",
+      "Setting up Double-16 for the next visit.",
+    ],
+    big_play: [
+      "180 maximum!! Right inside the lipstick!",
+      "Pinned Double-Top on the first dart for checkout!",
+    ],
+    setback: [
+      "Bust! Wired the Double and snapped right back.",
+      "Drift pulled that third dart clean into Single 1.",
+    ],
+  },
+  Callbreak: {
+    move: [
+      "Leading strong Spade — forcing trumps early.",
+      "Holding Aces to close out the final three tricks.",
+    ],
+    big_play: [
+      "Over-trumped on the fourth seat to hit my exact bid!",
+      "Zero bags — exact contract sealed cleanly.",
+    ],
+    setback: [
+      "Over-trumped right at the death — missed bid by 1.",
+      "Void in Hearts forced my Spade out early.",
+    ],
+  },
+  "Texas Hold'em": {
+    move: [
+      "Slow-playing from the button... let's see your bet.",
+      "Pot odds look tempting enough for a river call.",
+    ],
+    big_play: [
+      "All-in! Top Full House takes the whole side pot!",
+      "Nailed the Nut Flush on the Turn!",
+    ],
+    setback: [
+      "Good fold — saved the rest of my stack for the next blind level.",
+      "Board paired and cracked my pocket Kings!",
+    ],
+  },
+  "Striker Hockey": {
+    move: [
+      "Banking a sharp ricochet off the side rail!",
+      "Guarding the crease—let's see your fastbreak.",
+    ],
+    big_play: [
+      "Slapshot past the post—what a goal!",
+      "Denied at the crease and countered full speed!",
+    ],
+    setback: [
+      "Clean deflection right past my blocker!",
+      "Ricocheted into my own corner!",
+    ],
+  },
 };
 
 export async function fetchOllamaStatus(): Promise<OllamaStatus> {

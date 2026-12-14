@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist_Mono } from "next/font/google";
 import { PwaRegistrar } from "@/components/PwaRegistrar";
+import { GAMES } from "@/lib/games/registry";
 import "./globals.css";
 
 const geistMono = Geist_Mono({
@@ -15,12 +16,12 @@ export const metadata: Metadata = {
   metadataBase: new URL(APP_URL),
   title: "INKWELL — ASCII Arcade",
   description:
-    "34-game reactive ASCII arcade — Solo AI, Pass & Play, Local Ollama, and Global Online Multiplayer.",
+    `${GAMES.length}-game reactive ASCII arcade — Solo AI, Pass & Play, Local Ollama, and Global Online Multiplayer.`,
   manifest: "/manifest.webmanifest",
   openGraph: {
     title: "INKWELL — ASCII Arcade",
     description:
-      "34 classic board, card, strategy, paper, mind, and 60fps arcade games — Solo AI, Pass & Play, Daily Seeds, and Global Online Multiplayer.",
+      `${GAMES.length} classic board, card, strategy, paper, mind, and 60fps arcade games — Solo AI, Pass & Play, Daily Seeds, and Global Online Multiplayer.`,
     url: APP_URL,
     siteName: "INKWELL",
     type: "website",
@@ -29,7 +30,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary",
     title: "INKWELL — ASCII Arcade",
-    description: "34 playable ASCII classics — Solo AI, Pass & Play, Daily Seeds & Global Online Rooms.",
+    description: `${GAMES.length} playable ASCII classics — Solo AI, Pass & Play, Daily Seeds & Global Online Rooms.`,
     images: ["/icons/icon-512.png"],
   },
   icons: {

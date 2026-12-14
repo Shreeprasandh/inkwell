@@ -264,4 +264,85 @@ export const GAME_RULES: Record<GameId, GameRuleBook> = {
     ],
     controls: ["Drag felt (or ←/→ keys) to aim · Drag Cue Strike Bar (or Space) to shoot · Drag Tip Spin for follow/draw/English · Hold Shift or [ FINE AIM ] for micro-aim."],
   },
+  "eight-ball": {
+    objective: "Clear your claimed group (Solids 1–7 or Stripes 9–15), then call a pocket and sink the 8-Ball legally.",
+    rules: [
+      "Break from behind the head string; legal break sinks a ball or drives 4+ object balls to rails. Table stays Open until the first legal post-break pot.",
+      "Fouls (scratch, wrong group first, or no rail after contact) award Ball-in-Hand anywhere on the table (behind head string if break scratch).",
+      "Once your group is cleared, tap any pocket ring (or pocket button) to call your pocket before striking the 8-Ball. Early 8-Ball, wrong pocket, or scratch on 8 loses instantly.",
+    ],
+    controls: ["Drag felt (or ←/→) to aim · Drag Strike Bar (or Space) to shoot · Tap pocket on 8-Ball · Drag Tip Spin for follow/draw/English."],
+  },
+  carrom: {
+    objective: "Clear all 9 of your team's carrommen (and claim the +3 Red Queen) before rivals, or win on Points in 3P/4P FFA.",
+    rules: [
+      "White Team (Seats 1 & 3) pockets White carrommen; Black Team (Seats 2 & 4) pockets Black carrommen. In 3P or FFA Points, pot any piece for +1 pt.",
+      "Red Queen (+3 bonus): pocket the Queen and immediately cover it with your own piece on that shot or your next continuous turn, else Queen respots at center.",
+      "Striker Foul: pocketing the Striker returns 1 pocketed coin to center (or queues a debt until your next pot) and passes turn.",
+    ],
+    controls: ["Slide Striker slider (or A/D) · Drag board (or ←/→) to aim · Pull Strike Bar (or Space) to flick."],
+  },
+  "five-dice": {
+    objective: "Maximize your 13-category scorecard across Upper Section (+35 bonus at 63+) and Lower Poker-style combinations.",
+    rules: [
+      "Roll 5 dice up to 3 times per turn. After roll 1 or 2, toggle any dice to lock them before re-rolling.",
+      "Score at least 63 across Ones–Sixes to unlock the +35 Upper Bonus. Extra Five-of-a-Kind rolls after scoring 50 grant +100 bonus points & Joker wilds.",
+      "Supports 1P Solo / Daily Seed, Pass & Play, 2–4P Bots, and Online P2P Party rooms.",
+    ],
+    controls: ["Space / R to roll · Keys 1–5 (or click die) to toggle hold · Click any glowing +N category button to score."],
+  },
+  darts501: {
+    objective: "Count down from 501 (or 301) to exact zero before rivals, closing with a Double or Double Bull (50) in Double-Out mode.",
+    rules: [
+      "Each turn consists of a 3-dart visit. Triple ring = 3×, outer Double ring = 2×, Outer Bull = 25, Inner Double Bull = 50.",
+      "Bust Rule: dropping below 0, landing on 1 (in Double-Out), or hitting 0 without a Double resets your score to your start-of-visit total.",
+      "Built-in Checkout Chart highlights pro 1–3 dart finishes whenever your score enters checkout range (≤ 170).",
+    ],
+    controls: ["Aim on the bristle board (or WASD/Arrows) · Tap/Release board or Space to throw · Quick presets jump to T20 / T19 / BULL."],
+  },
+  callbreak: {
+    objective: "Bid accurately and hit your trick quota across 3 or 5 rounds with Spades always acting as master trump.",
+    rules: [
+      "Callbreak (Solo 4P): bid 1–8 tricks; meet or beat bid for bid + 0.1 per overtrick, or lose -bid if short. Must beat current winner when following or ruffing.",
+      "Spades 2v2 toggle: Seats 1 & 3 partner against Seats 2 & 4 with NIL (0-trick +100/-100) bids, sandbagging 10-bag penalty, and team scoring.",
+      "Zero-leak seat isolation guarantees remote peers never receive rivals' hidden cards.",
+    ],
+    controls: ["Tap a bid pill (1–8 / NIL) · Tap any glowing legal card in hand to lead or follow."],
+  },
+  "texas-holdem": {
+    objective: "Win your rivals' chips in No-Limit Texas Hold'em across Preflop, Flop, Turn, River, and Showdown.",
+    rules: [
+      "Two private hole cards combine with five shared community cards to form your highest 5-card poker hand.",
+      "Side Pots resolve multi-way All-Ins accurately, and blinds double smoothly every 4 hands to prevent stalemates.",
+      "Every hand publishes a SHA-256 deck commitment pre-deal and reveals the seed proof at Showdown.",
+    ],
+    controls: ["Fold / Check / Call / Raise with preset pot buttons or the continuous bet slider."],
+  },
+  "striker-hockey": {
+    objective: "Defend your crease and smash the weighted puck past your opponent's goal line to 5, 7, or 9 goals.",
+    rules: [
+      "Mallets stay strictly in their respective table halves; puck speed inherits a portion of your strike velocity.",
+      "In Pass & Play mode, two players can grip opposite sides simultaneously via multi-touch.",
+      "Online P2P syncs live mallet motion while flipping Seat 2's rink view for intuitive upward shots.",
+    ],
+    controls: ["Mouse / touch-drag anywhere in your half (or WASD/Arrow keys)."],
+  },
+  "word-clusters": {
+    objective: "Sort all 16 grid words into four hidden categories of 4 using at most 4 mistakes.",
+    rules: [
+      "Four tier difficulties progress from Yellow (Straightforward) → Green → Blue → Purple (Wordplay).",
+      "Guessing 3 words of a group correctly displays a ONE AWAY hint before costing a life.",
+      "Supports 1P Daily Seed with emoji grid sharing as well as 2P Head-to-Head group races.",
+    ],
+    controls: ["Tap 4 word tiles, then tap [ SUBMIT (4/4) ] · [ SHUFFLE ] rearranges unsorted tiles cleanly."],
+  },
+  solitaire: {
+    objective: "Build all four Suit Foundations cleanly from Ace up to King in Draw-1 or Draw-3 Klondike.",
+    rules: [
+      "Tableau columns stack downward in alternating colors (Red on Black, King on empty slots).",
+      "Once all Stock and face-down Tableau cards are exposed, tap [ ★ AUTO-COMPLETE ] to sweep the board.",
+      "In 2P Online P2P, both players race the exact same seeded deal live via the Seeded Sprint meter.",
+    ],
+    controls: ["Tap card to select then tap destination, or double-click / double-tap a card for instant Auto-Move."],
+  },
 };

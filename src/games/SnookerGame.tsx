@@ -16,6 +16,12 @@ import {
   type ShotInput,
   type TableGeometry,
 } from "@/lib/games/cuePhysics";
+import {
+  dispatchCuePhysicsSfx,
+  drawGhostAimAndStick,
+  drawSixPocketCabinet,
+  TABLE_PAD,
+} from "@/lib/games/cueRender";
 import { getMatchRng } from "@/lib/games/rng";
 import {
   BAULK_LINE_X,
@@ -43,7 +49,6 @@ import {
 import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
 
-const TABLE_PAD = 50;
 const CANVAS_W = 1100;
 const CANVAS_H = 600;
 
@@ -606,7 +611,6 @@ export function SnookerGame({
       // Advance fixed-timestep TOI cue physics during shot playback
       if (shotInProgressRef.current && dt > 0) {
         simAccRef.current += dt;
-        const frameEvents: PhysicsEvent[] = [];
         const prevLen = shotEventsRef.current.length;
         const stepRes = stepCueWorld(
           bodiesRef.current,
@@ -618,26 +622,7 @@ export function SnookerGame({
         simAccRef.current = stepRes.remainingAcc;
         simClockRef.current += stepRes.stepsRun * CUE_FIXED_DT;
 
-        for (let i = prevLen; i < shotEventsRef.current.length; i++) {
-          frameEvents.push(shotEventsRef.current[i]);
-        }
-
-        // Velocity & stereo pan spatialized audio
-        let clackCount = 0;
-        let railCount = 0;
-        for (let i = 0; i < frameEvents.length; i++) {
-          const ev = frameEvents[i];
-          const pan = (ev.x / 1000) * 2 - 1;
-          if (ev.type === "pocket") {
-            sfx.pocketDrop(pan);
-          } else if (ev.type === "ball-ball" && clackCount < 3) {
-            sfx.ballClack(ev.speed, pan);
-            clackCount += 1;
-          } else if (ev.type === "rail" && railCount < 2) {
-            sfx.railThud(ev.speed, pan);
-            railCount += 1;
-          }
-        }
+        dispatchCuePhysicsSfx(shotEventsRef.current.slice(prevLen), tableRef.current.width);
 
         if (stepRes.stopped) {
           shotInProgressRef.current = false;
@@ -1155,58 +1140,29 @@ function drawSnookerTable(
     isInteractive: boolean;
   },
 ): void {
-  const W = table.width;
   const H = table.height;
   ctx.save();
   ctx.translate(TABLE_PAD, TABLE_PAD);
 
-  // Outer Walnut-Ebony Cushion Cabinet
-  ctx.fillStyle = "#17110c";
-  ctx.beginPath();
-  ctx.roundRect(-TABLE_PAD, -TABLE_PAD, W + TABLE_PAD * 2, H + TABLE_PAD * 2, 18);
-  ctx.fill();
-
-  ctx.strokeStyle = "#3a2c1d";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(-TABLE_PAD + 4, -TABLE_PAD + 4, W + TABLE_PAD * 2 - 8, H + TABLE_PAD * 2 - 8);
-
-  // Cushion Rail Gold Diamond Sights
-  ctx.fillStyle = "#d4a843";
-  const topBottomSights = [125, 250, 375, 625, 750, 875];
-  for (const sx of topBottomSights) {
-    drawDiamond(ctx, sx, -26, 3.2);
-    drawDiamond(ctx, sx, H + 26, 3.2);
-  }
-  const sideSights = [125, 250, 375];
-  for (const sy of sideSights) {
-    drawDiamond(ctx, -26, sy, 3.2);
-    drawDiamond(ctx, W + 26, sy, 3.2);
-  }
-
-  // Deep Championship Emerald Felt
-  const feltGrad = ctx.createRadialGradient(W * 0.5, H * 0.5, 40, W * 0.5, H * 0.5, W * 0.68);
-  feltGrad.addColorStop(0, "#0a3222");
-  feltGrad.addColorStop(0.7, "#072619");
-  feltGrad.addColorStop(1, "#051b12");
-  ctx.fillStyle = feltGrad;
-  ctx.fillRect(0, 0, W, H);
-
-  // Sculpted Inner Cushion Lips
-  ctx.fillStyle = "#0e432d";
-  // Top-left & Top-right rails
-  ctx.fillRect(25, -14, 454, 14);
-  ctx.fillRect(521, -14, 454, 14);
-  // Bottom-left & Bottom-right rails
-  ctx.fillRect(25, H, 454, 14);
-  ctx.fillRect(521, H, 454, 14);
-  // Left & Right rails
-  ctx.fillRect(-14, 25, 14, H - 50);
-  ctx.fillRect(W, 25, 14, H - 50);
-
-  // Inner Hairline Felt Edge
-  ctx.strokeStyle = "rgba(0,0,0,0.55)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(0, 0, W, H);
+  drawSixPocketCabinet(
+    ctx,
+    table,
+    {
+      woodFill: "#17110c",
+      woodStroke: "#3a2c1d",
+      feltInner: "#0a3222",
+      feltMid: "#072619",
+      feltEdge: "#051b12",
+      cushionFill: "#0e432d",
+      pocketTrim: "#b58b32",
+      diamondFill: "#d4a843",
+      cornerCut: 25,
+      sideHalf: 21,
+    },
+    null,
+    false,
+    aim.simTime,
+  );
 
   // Baulk Line, "D" Zone, and Color Spots
   ctx.strokeStyle = "rgba(237, 232, 220, 0.28)";
@@ -1235,19 +1191,6 @@ function drawSnookerTable(
     ctx.arc(sp.x, sp.y, 2.8, 0, Math.PI * 2);
     ctx.stroke();
   });
-
-  // 6 Brass-Rimmed Pockets
-  for (const p of table.pockets) {
-    ctx.fillStyle = "#b58b32";
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.drawRadius + 4.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = "#040404";
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.drawRadius, 0, Math.PI * 2);
-    ctx.fill();
-  }
 
   // Legal Target Ring Highlights (crisp, non-garish cue hint)
   const legalKinds = snap.isFreeBall
@@ -1304,110 +1247,18 @@ function drawSnookerTable(
   }
 
   // Ghost-Ball Aiming Guide + Tapered Cue Stick
-  const cue = bodies.find((b) => b.id === 0 && !b.pocketed);
-  if (cue && aim.canAim) {
-    const ux = Math.cos(aim.angle);
-    const uy = Math.sin(aim.angle);
-    const hit = raycastCueAim(bodies, table, 0, ux, uy);
-
-    if (hit) {
-      ctx.save();
-      ctx.setLineDash([5, 5]);
-      ctx.strokeStyle = "rgba(247, 243, 233, 0.52)";
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(cue.x, cue.y);
-      ctx.lineTo(hit.ghostX, hit.ghostY);
-      ctx.stroke();
-
-      // Ghost contact circle
-      ctx.setLineDash([]);
-      ctx.strokeStyle = "rgba(247, 243, 233, 0.7)";
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(hit.ghostX, hit.ghostY, SNOOKER_BALL_RADIUS, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Object-ball & cue-ball post-impact tangent vectors
-      if (hit.hitType === "ball" && hit.targetDirX !== undefined && hit.targetDirY !== undefined) {
-        const hitObj = bodies.find((b) => b.id === hit.hitBallId);
-        if (hitObj) {
-          const cutAlpha = 0.35 + (hit.cutCos ?? 0.5) * 0.6;
-          const objLen = 40 + (hit.cutCos ?? 0.5) * 85;
-          ctx.strokeStyle = `rgba(245, 196, 81, ${cutAlpha})`;
-          ctx.lineWidth = 1.8;
-          ctx.beginPath();
-          ctx.moveTo(hitObj.x, hitObj.y);
-          ctx.lineTo(hitObj.x + hit.targetDirX * objLen, hitObj.y + hit.targetDirY * objLen);
-          ctx.stroke();
-        }
-        if (hit.cueDeflectX !== undefined && hit.cueDeflectY !== undefined) {
-          ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
-          ctx.lineWidth = 1.1;
-          ctx.beginPath();
-          ctx.moveTo(hit.ghostX, hit.ghostY);
-          ctx.lineTo(hit.ghostX + hit.cueDeflectX * 48, hit.ghostY + hit.cueDeflectY * 48);
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
-    }
-
-    // Tapered Ebony-and-Maple Cue Stick behind cue ball
-    const pullBack = 14 + aim.power * 68 - aim.strikeRecoil * 12;
-    const tipX = cue.x - ux * pullBack;
-    const tipY = cue.y - uy * pullBack;
-    const buttX = cue.x - ux * (pullBack + 210);
-    const buttY = cue.y - uy * (pullBack + 210);
-    const px = -uy;
-    const py = ux;
-
-    // Shadow under cue
-    ctx.strokeStyle = "rgba(0,0,0,0.45)";
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(tipX + 2, tipY + 4);
-    ctx.lineTo(buttX + 2, buttY + 4);
-    ctx.stroke();
-
-    // Brass ferrule + shaft
-    ctx.fillStyle = "#e6d2a2";
-    ctx.beginPath();
-    ctx.moveTo(tipX + px * 1.6, tipY + py * 1.6);
-    ctx.lineTo(tipX - px * 1.6, tipY - py * 1.6);
-    ctx.lineTo(buttX - px * 4.2, buttY - py * 4.2);
-    ctx.lineTo(buttX + px * 4.2, buttY + py * 4.2);
-    ctx.closePath();
-    ctx.fill();
-
-    // Ebony butt wrap on rear third
-    const midX = cue.x - ux * (pullBack + 140);
-    const midY = cue.y - uy * (pullBack + 140);
-    ctx.fillStyle = "#1c1510";
-    ctx.beginPath();
-    ctx.moveTo(midX + px * 3.2, midY + py * 3.2);
-    ctx.lineTo(midX - px * 3.2, midY - py * 3.2);
-    ctx.lineTo(buttX - px * 4.2, buttY - py * 4.2);
-    ctx.lineTo(buttX + px * 4.2, buttY + py * 4.2);
-    ctx.closePath();
-    ctx.fill();
-
-    // Chalk blue cue tip
-    ctx.fillStyle = "#38bdf8";
-    ctx.beginPath();
-    ctx.arc(tipX, tipY, 2.0, 0, Math.PI * 2);
-    ctx.fill();
+  if (aim.canAim) {
+    drawGhostAimAndStick(
+      ctx,
+      table,
+      bodies,
+      0,
+      aim.angle,
+      aim.power,
+      aim.strikeRecoil,
+      SNOOKER_BALL_RADIUS,
+    );
   }
 
   ctx.restore();
-}
-
-function drawDiamond(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - r);
-  ctx.lineTo(cx + r, cy);
-  ctx.lineTo(cx, cy + r);
-  ctx.lineTo(cx - r, cy);
-  ctx.closePath();
-  ctx.fill();
 }

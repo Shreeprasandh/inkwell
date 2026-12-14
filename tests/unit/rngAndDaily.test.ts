@@ -19,9 +19,13 @@ import {
 } from "@/lib/games/rng";
 import {
   getDailyStatsSnapshot,
+  getStatsSnapshot,
   recordDailyAttempt,
+  recordMatchResult,
   resetAllStats,
 } from "@/lib/games/stats";
+import { computeEarnedBadges } from "@/lib/games/achievements";
+import { buildAsciiMatchReceipt } from "@/lib/games/receipt";
 import {
   clearHostMatchCheckpoint,
   readHostMatchCheckpoint,
@@ -77,9 +81,13 @@ describe("Daily Challenge & Score-Duel links", () => {
     resetAllStats();
   });
 
-  it("picks deterministic daily game among the 9 solo challenge games", () => {
-    expect(SOLO_CHALLENGE_GAMES).toHaveLength(9);
+  it("picks deterministic daily game among the solo challenge games", () => {
+    expect(SOLO_CHALLENGE_GAMES.length).toBeGreaterThanOrEqual(13);
     expect(isSoloChallengeGame("tetris")).toBe(true);
+    expect(isSoloChallengeGame("five-dice")).toBe(true);
+    expect(isSoloChallengeGame("darts501")).toBe(true);
+    expect(isSoloChallengeGame("word-clusters")).toBe(true);
+    expect(isSoloChallengeGame("solitaire")).toBe(true);
     expect(isSoloChallengeGame("chess")).toBe(false);
 
     const key = getUtcDateKey(new Date("2026-12-14T18:30:00Z"));
@@ -170,5 +178,35 @@ describe("Per-tab room & host match checkpoint persistence", () => {
 
     clearHostMatchCheckpoint();
     expect(readHostMatchCheckpoint("LOCAL-AB12", "uno")).toBeNull();
+  });
+
+  it("unlocks trophy badges accurately and formats shareable ASCII receipts", () => {
+    resetAllStats();
+    recordMatchResult("carrom", "win", 29);
+    const stats = getStatsSnapshot();
+    const badges = computeEarnedBadges(stats, {
+      currentStreak: 3,
+      bestStreak: 3,
+      lastCompletedDate: "2026-12-14",
+      history: {},
+    });
+    expect(badges.find((b) => b.id === "first-win")?.unlocked).toBe(true);
+    expect(badges.find((b) => b.id === "daily-devotee")?.unlocked).toBe(true);
+    expect(badges.find((b) => b.id === "centurion")?.unlocked).toBe(false);
+
+    const receipt = buildAsciiMatchReceipt({
+      kind: "win",
+      gameCode: "36",
+      gameTitle: "CARROM",
+      headline: "WHITE CLEARS BOARD (+11 PTS)!",
+      playerName: "SHREE",
+      playerSignet: "★",
+      score: 11,
+      streak: 3,
+      accentColor: "#f5c451",
+    });
+    expect(receipt).toContain("INKWELL #36 · CARROM");
+    expect(receipt).toContain("★ @SHREE");
+    expect(receipt).toContain("playinkwell.vercel.app");
   });
 });

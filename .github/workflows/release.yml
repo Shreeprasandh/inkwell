@@ -23,6 +23,8 @@ jobs:
           node-version: "22"
           cache: "npm"
       - run: npm ci
+      - name: Verify types, lint & unit tests
+        run: npx tsc --noEmit && npm run lint && npm test
       - name: Build macOS DMG & ZIP
         if: runner.os == 'macOS'
         env:

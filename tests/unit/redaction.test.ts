@@ -6,6 +6,9 @@ import { buildBluffSnapshotForSeat } from "@/games/BluffGame";
 import { buildLiarsSnapshotForSeat } from "@/games/LiarsDiceGame";
 import { buildRummySnapshotForSeat } from "@/games/RummyGame";
 import { buildUnoSnapshotForSeat } from "@/games/UnoGame";
+import { buildCallbreakSnapshotForSeat, dealCallbreakRound } from "@/lib/games/callbreakEngine";
+import { buildHoldemSnapshotForSeat, dealHoldemHand } from "@/lib/games/holdemEngine";
+import { mulberry32 } from "@/lib/games/rng";
 
 const card = (
   id: number,
@@ -248,5 +251,45 @@ describe("Server/Host Snapshot Redaction (Zero Opponent Secret Leaks)", () => {
 
     const endView = buildBingoSnapshotForSeat(2, { ...src, winner: 1 });
     expect(endView.oppCard).toEqual(p1Card);
+  });
+
+  it("Callbreak & Texas Hold'em isolate per-seat hidden hands and zero deck leakage", () => {
+    const cbCore = dealCallbreakRound(
+      {
+        mode: "callbreak",
+        maxRounds: 3,
+        round: 1,
+        dealerIdx: 0,
+        scores: [0, 0, 0, 0],
+        bags: [0, 0],
+        rng: mulberry32(12345),
+      },
+      (i) => `P${i + 1}`,
+    );
+    const cbP2 = buildCallbreakSnapshotForSeat(2, cbCore);
+    expect(cbP2.myHand).toEqual(cbCore.hands[1]);
+    expect(cbP2.handCounts).toEqual([13, 13, 13, 13]);
+    expect(JSON.stringify(cbP2)).not.toContain(`"id":${cbCore.hands[0][0].id}`);
+    expect(buildCallbreakSnapshotForSeat("spectator", cbCore).myHand).toEqual([]);
+
+    const thCore = dealHoldemHand(
+      {
+        playerCount: 3,
+        handNum: 1,
+        dealerIdx: 0,
+        stacks: [1000, 1000, 1000],
+        rng: mulberry32(67890),
+        deckSalt: "SALTSAFE123",
+        deckCommitHash: "ABC123",
+      },
+      (i) => `P${i + 1}`,
+    );
+    const thP2 = buildHoldemSnapshotForSeat(2, thCore);
+    expect(thP2.seatHoleCards[0]).toBeNull();
+    expect(thP2.seatHoleCards[1]).toEqual(thCore.holeCards[1]);
+    expect(thP2.seatHoleCards[2]).toBeNull();
+    expect(thP2.revealedSeedProof).toBeNull();
+    expect(JSON.stringify(thP2)).not.toContain("SALTSAFE123");
+    expect(buildHoldemSnapshotForSeat("spectator", thCore).seatHoleCards).toEqual([null, null, null]);
   });
 });

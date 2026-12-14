@@ -19,7 +19,21 @@ import {
   SNOOKER_BALL_RADIUS,
   SNOOKER_COLOR_SPOTS,
 } from "@/lib/games/snookerEngine";
+import {
+  computeEightBallAiShot,
+  createEightBallTable,
+  createInitialEightBallState,
+  hydrateEightBallBodies,
+  resolveEightBallShot,
+} from "@/lib/games/eightBallEngine";
 import { hashSeed, mulberry32 } from "@/lib/games/rng";
+import {
+  computeCarromAiShot,
+  createCarromBoardTable,
+  createInitialCarromState,
+  hydrateCarromBodies,
+  resolveCarromShot,
+} from "@/lib/games/carromEngine";
 
 function simulateUntilStop(
   bodies: CueBody[],
@@ -218,5 +232,170 @@ describe("Snooker Championship Engine & AI", () => {
     const events = simulateUntilStop(bodies, table, 6);
     expect(red.pocketed).toBe(true);
     expect(events.some((e) => e.type === "pocket" && e.aId === 10)).toBe(true);
+  });
+});
+
+describe("Eight-Ball Pool Rules & Call-Pocket Guards", () => {
+  const seatLabel = (i: 0 | 1) => `P${i + 1}`;
+
+  it("checks break legality (<4 rails) vs open table & group assignment", () => {
+    const { snapshot, bodies } = createInitialEightBallState();
+    expect(snapshot.bodies).toHaveLength(16);
+
+    // Weak break hitting 1 ball, 0 rails -> BREAK_CHOICE
+    const weakBreak = resolveEightBallShot(
+      snapshot,
+      bodies,
+      [{ type: "ball-ball", t: 0.1, aId: 0, bId: 1, speed: 120, x: 745, y: 250 }],
+      seatLabel,
+    );
+    expect(weakBreak.phase).toBe("BREAK_CHOICE");
+    expect(weakBreak.turnIdx).toBe(1);
+
+    // Legal post-break solid pot locks shooter to solid
+    const b2 = hydrateEightBallBodies({ ...weakBreak, phase: "AIMING", isBreakShot: false, turnIdx: 0 });
+    const solid1 = b2.find((b) => b.id === 1)!;
+    solid1.pocketed = true;
+    const afterSolid = resolveEightBallShot(
+      { ...weakBreak, phase: "AIMING", isBreakShot: false, turnIdx: 0 },
+      b2,
+      [
+        { type: "ball-ball", t: 0.1, aId: 0, bId: 1, speed: 400, x: 500, y: 250 },
+        { type: "pocket", t: 0.2, aId: 1, bId: 2, speed: 350, x: 1000, y: 0 },
+      ],
+      seatLabel,
+    );
+    expect(afterSolid.groups).toEqual(["solid", "stripe"]);
+    expect(afterSolid.turnIdx).toBe(0);
+  });
+
+  it("enforces early 8-ball loss, called-pocket match, and AI pot accuracy", () => {
+    const { snapshot } = createInitialEightBallState();
+    const bodies = hydrateEightBallBodies(snapshot);
+    const eight = bodies.find((b) => b.id === 8)!;
+    eight.pocketed = true;
+
+    // Early 8-ball -> opponent wins
+    const early = resolveEightBallShot(
+      { ...snapshot, isBreakShot: false, turnIdx: 0, groups: ["solid", "stripe"] },
+      bodies,
+      [
+        { type: "ball-ball", t: 0.1, aId: 0, bId: 1, speed: 400, x: 500, y: 250 },
+        { type: "pocket", t: 0.2, aId: 8, bId: 0, speed: 300, x: 0, y: 0 },
+      ],
+      seatLabel,
+    );
+    expect(early.phase).toBe("GAME_OVER");
+    expect(early.winnerIdx).toBe(1);
+
+    // Clear all solids (keeping 8 unpocketed), call pocket 2 -> sink 8 in pocket 2 -> shooter wins!
+    const cleared = bodies.map((b) =>
+      b.kind === "solid" ? { ...b, pocketed: true } : b.id === 8 ? { ...b, pocketed: false } : b,
+    );
+    const preSnap = {
+      ...snapshot,
+      isBreakShot: false,
+      ballInHandZone: "none" as const,
+      turnIdx: 0 as const,
+      groups: ["solid", "stripe"] as ["solid", "stripe"],
+      calledPocketId: 2,
+      bodies: cleared.map((b) => ({ id: b.id, kind: b.kind, value: b.value, x: b.x, y: b.y, pocketed: b.pocketed })),
+    };
+    const won8 = resolveEightBallShot(
+      preSnap,
+      cleared,
+      [
+        { type: "ball-ball", t: 0.1, aId: 0, bId: 8, speed: 500, x: 800, y: 150 },
+        { type: "pocket", t: 0.2, aId: 8, bId: 2, speed: 400, x: 1005, y: -5 },
+      ],
+      seatLabel,
+    );
+    expect(won8.phase).toBe("GAME_OVER");
+    expect(won8.winnerIdx).toBe(0);
+
+    // AI straight 8-ball shot into pocket 2
+    const table = createEightBallTable();
+    const aiBodies = hydrateEightBallBodies(preSnap);
+    aiBodies.forEach((b) => {
+      if (b.id !== 0 && b.id !== 8) b.pocketed = true;
+    });
+    const cue = aiBodies.find((b) => b.id === 0)!;
+    const b8 = aiBodies.find((b) => b.id === 8)!;
+    b8.pocketed = false;
+    cue.x = 700;
+    cue.y = 200;
+    b8.x = 850;
+    b8.y = 100;
+    const rng = mulberry32(hashSeed("POOL-AI"));
+    const aiRes = computeEightBallAiShot(preSnap, aiBodies, table, "ruthless", rng);
+    expect(aiRes.calledPocketId).toBe(2);
+  });
+});
+
+describe("Carrom 2v2 / 3P FFA Engine, Queen Cover & Fouls", () => {
+  const seatLabel = (i: number) => `P${i + 1}`;
+
+  it("racks 19 center pieces (9 White, 9 Black, 1 Red Queen) + Striker cleanly in 4P 2v2", () => {
+    const { snapshot, bodies } = createInitialCarromState({ mode: "classic", playerCount: 4 });
+    expect(bodies.filter((b) => b.kind === "carrom-white")).toHaveLength(9);
+    expect(bodies.filter((b) => b.kind === "carrom-black")).toHaveLength(9);
+    expect(bodies.filter((b) => b.kind === "queen")).toHaveLength(1);
+    expect(bodies.filter((b) => b.id === 0)).toHaveLength(1);
+    expect(snapshot.mode).toBe("classic");
+    expect(snapshot.playerCount).toBe(4);
+    expect(snapshot.queenState).toBe("ON_BOARD");
+  });
+
+  it("handles Queen PENDING_COVER -> COVERED, uncovered respot, Striker foul coin return, and AI solve", () => {
+    const { snapshot, bodies } = createInitialCarromState({ mode: "classic", playerCount: 2 });
+    const queen = bodies.find((b) => b.id === 99)!;
+    const w1 = bodies.find((b) => b.id === 1)!;
+
+    // Seat 0 pots Queen alone -> stays turnIdx 0 with PENDING_COVER
+    queen.pocketed = true;
+    const pending = resolveCarromShot(
+      snapshot,
+      bodies,
+      [{ type: "pocket", t: 0.2, aId: 99, bId: 0, speed: 300, x: 38, y: 38 }],
+      seatLabel,
+    );
+    expect(pending.queenState).toBe("PENDING_COVER");
+    expect(pending.turnIdx).toBe(0);
+
+    // Seat 0 follows up by potting White coin w1 -> COVERED!
+    const bodies2 = hydrateCarromBodies(pending);
+    bodies2.find((b) => b.id === w1.id)!.pocketed = true;
+    const covered = resolveCarromShot(
+      pending,
+      bodies2,
+      [{ type: "pocket", t: 0.2, aId: w1.id, bId: 1, speed: 320, x: 762, y: 38 }],
+      seatLabel,
+    );
+    expect(covered.queenState).toBe("COVERED");
+    expect(covered.queenHolderIdx).toBe(0);
+    expect(covered.turnIdx).toBe(0);
+
+    // Striker foul with 1 white coin pocketed -> returns w1 to board & switches to Seat 1
+    const bodies3 = hydrateCarromBodies(covered);
+    bodies3.find((b) => b.id === 0)!.pocketed = true;
+    const fouled = resolveCarromShot(
+      covered,
+      bodies3,
+      [{ type: "pocket", t: 0.2, aId: 0, bId: 0, speed: 400, x: 38, y: 38 }],
+      seatLabel,
+    );
+    expect(fouled.turnIdx).toBe(1);
+    expect(fouled.bodies.find((b) => b.id === w1.id)!.pocketed).toBe(false);
+
+    // Seat 0 misses Queen cover -> Queen respots to center
+    const queenMissBodies = bodies.map((b) => (b.id === 99 ? { ...b, pocketed: true } : b));
+    const respot = resolveCarromShot(pending, queenMissBodies, [], seatLabel);
+    expect(respot.queenState).toBe("ON_BOARD");
+    expect(respot.bodies.find((b) => b.id === 99)!.pocketed).toBe(false);
+
+    // AI computes valid baseline & shot on open board
+    const table = createCarromBoardTable();
+    const aiShot = computeCarromAiShot({ ...snapshot, hasShotOnce: true }, bodies, table, "ruthless", mulberry32(hashSeed("CARROM-AI")));
+    expect(Math.hypot(aiShot.shot.vx, aiShot.shot.vy)).toBeGreaterThan(200);
   });
 });

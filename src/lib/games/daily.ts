@@ -13,6 +13,10 @@ export const SOLO_CHALLENGE_GAMES: readonly GameId[] = [
   "starfighter",
   "jumpman",
   "blackjack",
+  "five-dice",
+  "darts501",
+  "word-clusters",
+  "solitaire",
 ] as const;
 
 const SOLO_CHALLENGE_SET = new Set<GameId>(SOLO_CHALLENGE_GAMES);

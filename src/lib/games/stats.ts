@@ -38,6 +38,9 @@ export interface DailyStats {
 
 export type FxColorMode = "prismatic" | "theme";
 export type ReducedMotionPref = "system" | "on" | "off";
+export type FeltTheme = "obsidian" | "emerald" | "amber" | "paper";
+
+export const PLAYER_SIGNETS = ["◈", "♠", "♞", "★", "⑧", "◉", "✦", "⚅"] as const;
 
 export interface InkwellPrefs {
   playerName: string;
@@ -48,6 +51,8 @@ export interface InkwellPrefs {
   musicVolume: number;
   sfxVolume: number;
   fxColorMode: FxColorMode;
+  feltTheme: FeltTheme;
+  signet: string;
   crtScanlines: boolean;
   screenShake: boolean;
   reducedMotion: ReducedMotionPref;
@@ -140,6 +145,8 @@ const DEFAULT_PREFS: InkwellPrefs = {
   musicVolume: 0.52,
   sfxVolume: 0.85,
   fxColorMode: "prismatic",
+  feltTheme: "obsidian",
+  signet: "◈",
   crtScanlines: true,
   screenShake: true,
   reducedMotion: "system",
@@ -307,6 +314,14 @@ function safeReadPrefs(): { prefs: InkwellPrefs; needsSave: boolean } {
     const hasName = typeof parsed.playerName === "string" && parsed.playerName.trim().length > 0;
     const hasId = typeof parsed.playerId === "string" && parsed.playerId.trim().length > 0;
     const fxMode: FxColorMode = parsed.fxColorMode === "theme" ? "theme" : "prismatic";
+    const feltTheme: FeltTheme =
+      parsed.feltTheme === "emerald" || parsed.feltTheme === "amber" || parsed.feltTheme === "paper"
+        ? parsed.feltTheme
+        : "obsidian";
+    const signet =
+      typeof parsed.signet === "string" && parsed.signet.trim().length > 0
+        ? parsed.signet.trim().slice(0, 2)
+        : "◈";
     const reduced: ReducedMotionPref =
       parsed.reducedMotion === "on" || parsed.reducedMotion === "off" ? parsed.reducedMotion : "system";
     return {
@@ -319,6 +334,8 @@ function safeReadPrefs(): { prefs: InkwellPrefs; needsSave: boolean } {
         musicVolume: clampUnit(parsed.musicVolume, DEFAULT_PREFS.musicVolume),
         sfxVolume: clampUnit(parsed.sfxVolume, DEFAULT_PREFS.sfxVolume),
         fxColorMode: fxMode,
+        feltTheme,
+        signet,
         crtScanlines: parsed.crtScanlines !== false,
         screenShake: parsed.screenShake !== false,
         reducedMotion: reduced,
@@ -409,7 +426,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-function getStatsSnapshot(): GameStatsMap {
+export function getStatsSnapshot(): GameStatsMap {
   ensureInit();
   return cachedStats;
 }
@@ -663,6 +680,19 @@ export function setReducedMotionPref(reducedMotion: ReducedMotionPref): void {
   ensureInit();
   if (cachedPrefs.reducedMotion === reducedMotion) return;
   persistPrefs({ ...cachedPrefs, reducedMotion });
+}
+
+export function setFeltThemePref(feltTheme: FeltTheme): void {
+  ensureInit();
+  if (cachedPrefs.feltTheme === feltTheme) return;
+  persistPrefs({ ...cachedPrefs, feltTheme });
+}
+
+export function setSignetPref(signet: string): void {
+  ensureInit();
+  const clean = signet.trim().slice(0, 2) || "◈";
+  if (cachedPrefs.signet === clean) return;
+  persistPrefs({ ...cachedPrefs, signet: clean });
 }
 
 export function buildStatsExportJson(): string {

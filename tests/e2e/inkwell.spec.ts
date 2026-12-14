@@ -129,7 +129,7 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
   }) => {
     await page.goto("/");
     await expect(page.getByText("★ DAILY CHALLENGE")).toBeVisible();
-    await expect(page.getByRole("button", { name: /9-SOLO DAILY/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /SOLO DAILY/i })).toBeVisible();
 
     await page.goto("/?game=game2048&seed=DUEL77&target=120&by=RIVAL");
     await expect(page).toHaveURL(/\/$/);
@@ -193,10 +193,10 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     await expect(host.getByText("SOVEREIGN TWR").first()).toBeVisible();
     await host.getByRole("button", { name: "BACK TO CONSOLE" }).click();
 
-    // Roll dice on Host -> resolves turn cleanly and syncs to P2
+    // Roll dice on Host -> resolves turn cleanly (may buy/end turn or pass turn on card/lockup) and syncs to P2
     await host.getByRole("button", { name: /ROLL DICE/i }).click();
     await expect(
-      host.getByRole("button", { name: /^(BUY \$|AUCTION|END TURN|ROLL DOUBLES|PAY \$|BANKRUPT|ACCEPT)/i }).first(),
+      host.getByText(/BUY \$|AUCTION|END TURN|ROLL DOUBLES|PAY \$|BANKRUPT|ACCEPT|P2 TURN|SUBPOENA|WARRANT/i).first(),
     ).toBeVisible({ timeout: 8000 });
     await expect(p2.getByText(/R1\/20/).first()).toBeVisible();
 
@@ -228,5 +228,98 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
 
     await host.getByRole("button", { name: "[ × END ROOM ]" }).click();
     await context.close();
+  });
+
+  test("launches Eight-Ball Pool canvas, ghost aim, strike slider, and Space break cleanly", async ({ page }) => {
+    const consoleErrors: string[] = [];
+    page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+    await page.goto("/");
+    const card = page.getByRole("button", { name: /EIGHT-BALL.*Solids, Stripes & Call-Pocket/i });
+    await expect(card).toBeVisible();
+    await card.click();
+
+    await expect(page.getByText(/OPEN BREAK|YOUR TURN|SOLIDS/i).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator("canvas[aria-label='Eight-Ball Pool canvas']")).toBeVisible();
+    await expect(page.getByRole("slider", { name: /Pool cue strike power slider/i })).toBeVisible();
+
+    await page.keyboard.press("Space");
+    await expect(page.getByText(/SHOOTS|SHOOT|TURN|SOLIDS|STRIPES|OPEN TABLE|FOUL|RE-RACKED/i).first()).toBeVisible({ timeout: 10_000 });
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test("launches Carrom board, switches 4P 2v2 mode, executes Striker break, and syncs cleanly", async ({ page }) => {
+    const consoleErrors: string[] = [];
+    page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+    await page.goto("/");
+    const card = page.getByRole("button", { name: /CARROM.*2v2 Strike/i });
+    await expect(card).toBeVisible();
+    await card.click();
+
+    await expect(page.getByText(/CLASSIC CARROM|2V2 CLASSIC/i).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator("canvas[aria-label='Carrom board canvas']")).toBeVisible();
+    await page.getByRole("button", { name: "4P", exact: true }).click();
+    await expect(page.getByText(/2V2 CLASSIC|WHITE TEAM/i).first()).toBeVisible();
+
+    await page.keyboard.press("Space");
+    await expect(page.getByText(/STRIKES|STRIKE|TURN|POCKETS|FOUL/i).first()).toBeVisible({ timeout: 10_000 });
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test("launches Five Dice & 501 Darts stages, rolls/throws cleanly with zero console errors", async ({ page }) => {
+    const consoleErrors: string[] = [];
+    page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+    await page.goto("/");
+    await page.getByRole("button", { name: /FIVE DICE.*3-Roll Hold/i }).click();
+    await expect(page.getByText("ROUND 1/13", { exact: true })).toBeVisible({ timeout: 10_000 });
+    await page.keyboard.press("Space");
+    await expect(page.getByText(/2 ROLLS LEFT|1 ROLL LEFT|PICK A CATEGORY/i).first()).toBeVisible({ timeout: 8_000 });
+    await page.getByRole("button", { name: "[ ← INKWELL ]" }).click();
+
+    await page.getByRole("button", { name: /501 DARTS.*Double-Out/i }).click();
+    await expect(page.locator("canvas[aria-label='501 Bristle Dartboard canvas']")).toBeVisible({ timeout: 10_000 });
+    await page.keyboard.press("Space");
+    await expect(page.getByText(/1D · 3DA|HIT |BUST/i).first()).toBeVisible({ timeout: 8_000 });
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test("launches Callbreak & Texas Hold'em tables, bids/checks, and renders zero console errors", async ({ page }) => {
+    const consoleErrors: string[] = [];
+    page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+    await page.goto("/");
+    await page.getByRole("button", { name: /CALLBREAK.*Spade Trump/i }).click();
+    await expect(page.getByText(/YOUR HAND \(13 CARDS\)/)).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: "3", exact: true }).first().click();
+    await expect(page.getByText(/BID 3|TRICKS: 0\/3/i).first()).toBeVisible({ timeout: 8_000 });
+    await page.getByRole("button", { name: "[ ← INKWELL ]" }).click();
+
+    await page.getByRole("button", { name: /TEXAS HOLD'EM.*No-Limit/i }).click();
+    await expect(page.getByText(/HAND #1 · BLINDS 10\/20/)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/POT \$30/)).toBeVisible();
+    await page.getByRole("button", { name: /CHECK|CALL/i }).first().click();
+    await expect(page.getByText(/FLOP|CHECK|CALL|TURN/i).first()).toBeVisible({ timeout: 8_000 });
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test("launches Striker Hockey, Word Clusters & Solitaire cleanly with zero console errors", async ({ page }) => {
+    const consoleErrors: string[] = [];
+    page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+    await page.goto("/");
+    await page.getByRole("button", { name: /STRIKER HOCKEY.*60Hz Air Table/i }).click();
+    await expect(page.locator("canvas[aria-label='Striker Hockey ice rink canvas']")).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: "[ ← INKWELL ]" }).click();
+
+    await page.getByRole("button", { name: /WORD CLUSTERS.*4×4 Connections/i }).click();
+    await expect(page.getByText(/MISTAKES LEFT:/)).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: /SHUFFLE/i }).click();
+    await page.getByRole("button", { name: "[ ← INKWELL ]" }).click();
+
+    await page.getByRole("button", { name: /SOLITAIRE.*Klondike Draw/i }).click();
+    await expect(page.getByText(/DRAW-1/)).toBeVisible({ timeout: 10_000 });
+    expect(consoleErrors).toEqual([]);
   });
 });

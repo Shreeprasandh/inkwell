@@ -1,11 +1,12 @@
 import type { MetadataRoute } from "next";
+import { GAMES } from "@/lib/games/registry";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "INKWELL — ASCII Arcade",
     short_name: "INKWELL",
     description:
-      "34-game reactive ASCII arcade — Solo AI, Pass & Play, Local Ollama, and Global Online Multiplayer.",
+      `${GAMES.length}-game reactive ASCII arcade — Solo AI, Pass & Play, Local Ollama, and Global Online Multiplayer.`,
     start_url: "/",
     display: "standalone",
     orientation: "any",

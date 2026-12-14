@@ -5,6 +5,7 @@ import { REMOTE_DUEL_GAMES } from "@/lib/ai/types";
 import type { PeerRoomController } from "@/lib/net/peerSession";
 import { useInkwellPrefs } from "@/lib/games/stats";
 import { copyTextWithFallback, triggerHaptic, useIsDesktopApp } from "@/lib/platform/device";
+import { PartyPodiumModal } from "@/components/PartyPodiumModal";
 import { sfx } from "@/lib/sound/sfx";
 
 const QUICK_TAUNTS = ["GG", "GLHF", "NICE!", "OOF", "(>_<)", "REMATCH?"] as const;
@@ -22,6 +23,7 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [capacity, setCapacity] = useState<2 | 3 | 4>(4);
+  const [showPodium, setShowPodium] = useState(false);
 
   const copyRoomCode = async () => {
     if (!peerRoom.roomCode) return;
@@ -286,6 +288,16 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
                 #{idx + 1} P{entry.seat} @{entry.name} · {entry.wins}W · {entry.points}P
               </span>
             ))}
+            <button
+              type="button"
+              onClick={() => {
+                sfx.click();
+                setShowPodium(true);
+              }}
+              className="ml-auto px-2 py-0.5 border border-[#f5c451]/70 text-[#f5c451] hover:bg-[#f5c451]/15 font-bold cursor-pointer"
+            >
+              [ ♛ PODIUM ]
+            </button>
           </div>
         )}
 
@@ -346,6 +358,13 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
           </div>
         )}
       </div>
+      {showPodium && (
+        <PartyPodiumModal
+          standings={peerRoom.partyScores}
+          roomCode={peerRoom.roomCode}
+          onClose={() => setShowPodium(false)}
+        />
+      )}
     </div>
   );
 }

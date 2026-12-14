@@ -10,7 +10,7 @@ import {
   type OpponentType,
 } from "@/lib/ai/types";
 import { fetchOllamaStatus, type OllamaStatus } from "@/lib/ai/ollamaClient";
-import { getDailyGameId, getDailySeed, getUtcDateKey, isSoloChallengeGame } from "@/lib/games/daily";
+import { getDailyGameId, getDailySeed, getUtcDateKey, isSoloChallengeGame, SOLO_CHALLENGE_GAMES } from "@/lib/games/daily";
 import { GAMES, getGameMeta } from "@/lib/games/registry";
 import type { PeerRoomController } from "@/lib/net/peerSession";
 import {
@@ -434,14 +434,14 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                   setDailyModeActive((v) => !v);
                 }}
                 aria-pressed={dailyModeActive}
-                title="Apply today's Daily Seed to all 9 solo challenge games"
+                title={`Apply today's Daily Seed to all ${SOLO_CHALLENGE_GAMES.length} solo challenge games`}
                 className={`px-2.5 py-1 text-[11px] border transition-colors cursor-pointer focus-visible:outline-1 focus-visible:outline-[#f5c451] ${
                   dailyModeActive
                     ? "border-[#4ade80] bg-[#052e16]/40 text-[#4ade80] font-bold"
                     : "border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#404040]"
                 }`}
               >
-                {dailyModeActive ? "[ ◈ 9-SOLO DAILY: ON ]" : "[ ◈ 9-SOLO DAILY: OFF ]"}
+                {dailyModeActive ? `[ ◈ ${SOLO_CHALLENGE_GAMES.length}-SOLO DAILY: ON ]` : `[ ◈ ${SOLO_CHALLENGE_GAMES.length}-SOLO DAILY: OFF ]`}
               </button>
               <button
                 type="button"

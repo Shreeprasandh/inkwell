@@ -1,4 +1,4 @@
-const CACHE_NAME = "inkwell-shell-v2";
+const CACHE_NAME = "inkwell-shell-v3";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
