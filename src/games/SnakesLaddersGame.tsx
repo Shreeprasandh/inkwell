@@ -32,10 +32,10 @@ const SNAKES: Record<number, number> = {
 };
 
 const RACER_META = [
-  { glyph: "▲", hex: "#4ade80", bot: "YOU" },
-  { glyph: "◆", hex: "#fb7185", bot: "LUNA" },
-  { glyph: "●", hex: "#facc15", bot: "NOVA" },
-  { glyph: "★", hex: "#38bdf8", bot: "KAI" },
+  { glyph: "1", hex: "#4ade80", bot: "YOU" },
+  { glyph: "2", hex: "#fb7185", bot: "LUNA" },
+  { glyph: "3", hex: "#facc15", bot: "NOVA" },
+  { glyph: "4", hex: "#38bdf8", bot: "KAI" },
 ] as const;
 
 function tileNumber(row: number, col: number): number {

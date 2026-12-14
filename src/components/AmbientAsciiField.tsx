@@ -48,9 +48,9 @@ const SCRAMBLE_RAMP = ".:-=+*#%@";
 function getPerGameGlyphs(gameId: GameId, category: GameMeta["category"]): string[] {
   switch (gameId) {
     case "chess":
-      return ["♔", "♕", "♖", "♗", "♘", "♙", "·"];
+      return ["K", "Q", "R", "B", "N", "P", "·"];
     case "checkers":
-      return ["⛃", "⛂", "⛀", "⛁", "·"];
+      return ["O", "o", "@", "#", "·"];
     case "reversi":
       return ["●", "○", "◎", "·"];
     case "gomoku":
@@ -58,19 +58,19 @@ function getPerGameGlyphs(gameId: GameId, category: GameMeta["category"]): strin
     case "mancala":
       return ["o", "◉", "•", "·"];
     case "ludo":
-      return ["▲", "◆", "★", "⚀", "⚄"];
+      return ["▲", "◆", "*", "1", "6"];
     case "snakes-ladders":
-      return ["~", "≈", "S", "╠", "═", "⚅"];
+      return ["~", "≈", "S", "╠", "═", "6"];
     case "liars-dice":
-      return ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
+      return ["1", "2", "3", "4", "5", "6"];
     case "minesweeper":
-      return ["⚑", "✸", "1", "2", "·"];
+      return ["F", "+", "1", "2", "·"];
     case "game2048":
-      return ["2", "4", "8", "◈", "★"];
+      return ["2", "4", "8", "◈", "*"];
     case "sudoku":
       return ["1", "3", "7", "9", "┼", "·"];
     case "twenty-q":
-      return ["?", "◈", "◇", "★", "·"];
+      return ["?", "◈", "◇", "*", "·"];
     case "wordcrack":
     case "hangman":
       return ["I", "N", "K", "W", "L", "?"];
@@ -79,44 +79,44 @@ function getPerGameGlyphs(gameId: GameId, category: GameMeta["category"]): strin
     case "starfighter":
       return ["✦", "✧", "*", "+", "·"];
     case "jumpman":
-      return ["◎", "═", "╠", "★", "·"];
+      return ["◎", "═", "╠", "*", "·"];
     case "snake":
-      return ["▓", "◎", "❦", "·"];
+      return ["▓", "◎", "~", "·"];
     case "tetris":
       return ["█", "▓", "▒", "·"];
     case "breakout":
       return ["▓", "▒", "◉", "═"];
     case "arena":
-      return ["◀", "◈", "▶", "⚡", "+"];
+      return ["<", "◈", ">", "+", "✦"];
     case "metro-business":
-      return ["$", "◈", "★", "╤", "🏛", "·"];
+      return ["$", "◈", "T", "=", "+", "·"];
     case "snooker":
-      return ["●", "○", "◎", "━", "✦", "·"];
+      return ["●", "○", "◎", "━", "+", "·"];
     case "eight-ball":
-      return ["⑧", "◐", "●", "━", "✦", "·"];
+      return ["8", "◐", "●", "━", "+", "·"];
     case "carrom":
-      return ["◎", "○", "●", "✦", "┼", "·"];
+      return ["◎", "○", "●", "+", "┼", "·"];
     case "five-dice":
-      return ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
+      return ["1", "2", "3", "4", "5", "6"];
     case "darts501":
       return ["◎", "◈", "20", "×", "+", "·"];
     case "callbreak":
-      return ["♠", "♥", "♦", "♣", "K", "A"];
+      return ["S", "H", "D", "C", "K", "A"];
     case "texas-holdem":
-      return ["♠", "♥", "♦", "♣", "$", "◈"];
+      return ["S", "H", "D", "C", "$", "◈"];
     case "striker-hockey":
-      return ["◉", "◎", "═", "✦", "+", "·"];
+      return ["◉", "◎", "═", "+", "*", "·"];
     case "word-clusters":
-      return ["A", "Z", "▤", "◈", "✦", "·"];
+      return ["A", "Z", "▤", "◈", "+", "·"];
     case "solitaire":
-      return ["A", "K", "♠", "♥", "♦", "♣"];
+      return ["A", "K", "S", "H", "D", "C"];
     default:
       break;
   }
 
   switch (category) {
     case "CARD":
-      return ["♠", "♥", "♦", "♣", "◎"];
+      return ["S", "H", "D", "C", "◎"];
     case "PAPER":
       return ["#", "✕", "◯", "S", "·"];
     case "STRATEGY":

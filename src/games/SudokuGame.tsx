@@ -5,6 +5,7 @@ import type { Difficulty, GameComponentProps } from "@/lib/ai/types";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { getMatchRng, shuffleInPlace } from "@/lib/games/rng";
 import { sfx } from "@/lib/sound/sfx";
+import { UiIcon } from "@/components/InkwellIcons";
 
 const BASE_SOLUTION = [
   [5, 3, 4, 6, 7, 8, 9, 1, 2],
@@ -381,7 +382,10 @@ export function SudokuGame({
             backgroundColor: notesMode ? "rgba(192,132,252,0.12)" : "#0b0912",
           }}
         >
-          [ ✎ NOTES (N) ]
+          <span className="inline-flex items-center gap-1">
+            <UiIcon kind="note" className="w-3 h-3" />
+            <span>NOTES (N)</span>
+          </span>
         </button>
       </div>
     </div>

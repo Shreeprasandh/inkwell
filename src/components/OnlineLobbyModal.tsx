@@ -7,6 +7,7 @@ import { useInkwellPrefs } from "@/lib/games/stats";
 import { copyTextWithFallback, triggerHaptic, useIsDesktopApp } from "@/lib/platform/device";
 import { PartyPodiumModal } from "@/components/PartyPodiumModal";
 import { sfx } from "@/lib/sound/sfx";
+import { UiIcon } from "@/components/InkwellIcons";
 
 const QUICK_TAUNTS = ["GG", "GLHF", "NICE!", "OOF", "(>_<)", "REMATCH?"] as const;
 
@@ -294,9 +295,10 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
                 sfx.click();
                 setShowPodium(true);
               }}
-              className="ml-auto px-2 py-0.5 border border-[#f5c451]/70 text-[#f5c451] hover:bg-[#f5c451]/15 font-bold cursor-pointer"
+              className="ml-auto px-2 py-0.5 border border-[#f5c451]/70 text-[#f5c451] hover:bg-[#f5c451]/15 font-bold cursor-pointer inline-flex items-center gap-1"
             >
-              [ ♛ PODIUM ]
+              <UiIcon kind="trophy" className="w-3 h-3" />
+              <span>PODIUM</span>
             </button>
           </div>
         )}

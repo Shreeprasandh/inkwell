@@ -492,7 +492,9 @@ export default function Home() {
         remote={remoteForGame}
         roundIndex={roundIndex}
         onStatusChange={setStatusLine}
-        onCommentary={setCommentary}
+        onCommentary={(msg) => {
+          if (msg) setCommentary(msg);
+        }}
         onMatchEnd={handleGameMatchEnd}
         onScoreChange={setExplicitScore}
       />

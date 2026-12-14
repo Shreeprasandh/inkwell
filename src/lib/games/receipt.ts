@@ -12,7 +12,7 @@ export interface MatchReceiptPayload {
 }
 
 export function buildAsciiMatchReceipt(p: MatchReceiptPayload): string {
-  const verdict = p.kind === "win" ? "★ MATCH WON" : p.kind === "lose" ? "✕ DEFEATED" : "≡ STALEMATE";
+  const verdict = p.kind === "win" ? "MATCH WON" : p.kind === "lose" ? "DEFEATED" : "STALEMATE";
   const lines = [
     "╔══════════════════════════════════════╗",
     `║ INKWELL #${p.gameCode.padEnd(2, "0")} · ${p.gameTitle.slice(0, 23).padEnd(23, " ")} ║`,
@@ -69,7 +69,7 @@ export function downloadMatchReceiptPng(p: MatchReceiptPayload): boolean {
   ctx.lineTo(W - 40, 74);
   ctx.stroke();
 
-  const verdict = p.kind === "win" ? "★ MATCH WON ★" : p.kind === "lose" ? "✕ MATCH DEFEATED" : "≡ STALEMATE ≡";
+  const verdict = p.kind === "win" ? "MATCH WON" : p.kind === "lose" ? "MATCH DEFEATED" : "STALEMATE";
   ctx.fillStyle = p.kind === "win" ? p.accentColor : p.kind === "lose" ? "#f43f5e" : "#cbd5e1";
   ctx.font = `bold 30px ${mono}`;
   ctx.fillText(verdict, 40, 130);

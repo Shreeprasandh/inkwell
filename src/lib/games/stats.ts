@@ -40,7 +40,7 @@ export type FxColorMode = "prismatic" | "theme";
 export type ReducedMotionPref = "system" | "on" | "off";
 export type FeltTheme = "obsidian" | "emerald" | "amber" | "paper";
 
-export const PLAYER_SIGNETS = ["◈", "♠", "♞", "★", "⑧", "◉", "✦", "⚅"] as const;
+export const PLAYER_SIGNETS = ["#", "A", "K", "*", "8", "O", "+", "6"] as const;
 
 export interface InkwellPrefs {
   playerName: string;

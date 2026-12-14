@@ -2,11 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getOpponentComment } from "@/lib/ai/ollamaClient";
+import { humanThinkMs } from "@/lib/ai/timing";
 import type { GameComponentProps, SeatNumber } from "@/lib/ai/types";
 import { emitAsciiFx } from "@/lib/ascii/fx";
+import { MetroTileIcon, UiIcon, type MetroIconKind } from "@/components/InkwellIcons";
 import {
   AUDIT_CARDS,
   applyAuctionAction,
+  applyAutoLiquidate,
+  applyBuildHouse,
+  applySellHouse,
   applyTradeResponse,
   advanceTurn,
   BAIL_FEE,
@@ -36,6 +41,7 @@ import {
   PAYDAY_PASS_BONUS,
   pickBotLiquidationAction,
   pickBotManageAction,
+  pickNextEvenBuildTile,
   playerNetWorth,
   resolveArrivalOnTile,
   settleOrBankrupt,
@@ -110,28 +116,28 @@ function MiniPipDie({
   );
 }
 
-function getTileIcon(tile: MetroTileSpec): string {
+function getTileBadgeMeta(tile: MetroTileSpec): { icon: MetroIconKind | null; shortLabel: string } {
   switch (tile.kind) {
     case "payday":
-      return "↗ PAYDAY";
+      return { icon: "payday", shortLabel: "PAYDAY" };
     case "lockup":
-      return "▦ LOCK";
+      return { icon: "lockup", shortLabel: "LOCK" };
     case "plaza":
-      return "◈ PLAZA";
+      return { icon: "plaza", shortLabel: "PLAZA" };
     case "warrant":
-      return "⚖ WRNT";
+      return { icon: "warrant", shortLabel: "WRNT" };
     case "transit":
-      return "╤";
+      return { icon: "transit", shortLabel: "" };
     case "utility":
-      return tile.idx === 9 ? "⚡" : "⚙";
+      return { icon: tile.idx === 9 ? "power" : "water", shortLabel: "" };
     case "tax":
-      return "▼";
+      return { icon: "tax", shortLabel: "" };
     case "wire":
-      return "✉";
+      return { icon: "wire", shortLabel: "" };
     case "audit":
-      return "⚖";
+      return { icon: "audit", shortLabel: "" };
     default:
-      return "";
+      return { icon: null, shortLabel: "" };
   }
 }
 
@@ -204,6 +210,7 @@ export function MetroBusinessGame({
   const [tradeAskDeeds, setTradeAskDeeds] = useState<number[]>([]);
   const [tradeOfferCash, setTradeOfferCash] = useState<number>(0);
   const [tradeAskCash, setTradeAskCash] = useState<number>(0);
+  const [confirmBankrupt, setConfirmBankrupt] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const mountedRef = useRef(true);
@@ -319,10 +326,21 @@ export function MetroBusinessGame({
       auditOrderRef.current = cp.auditOrder ?? [0, 1, 2, 3, 4, 5, 6, 7];
       wireCursorRef.current = cp.wireCursor ?? 0;
       auditCursorRef.current = cp.auditCursor ?? 0;
-      snapRef.current = cp.snapshot;
-      setSnap(cp.snapshot);
+      let restoredSnap = cp.snapshot;
+      if (restoredSnap.phase === "MOVING") {
+        restoredSnap = resolveArrivalOnTile(restoredSnap, getSharedSeatLabel, drawDeckCard, 7);
+      }
+      snapRef.current = restoredSnap;
+      setSnap(restoredSnap);
     },
     applySnapshot: (next) => {
+      if (next.turnIdx !== snapRef.current.turnIdx) {
+        setTradeOfferDeeds([]);
+        setTradeAskDeeds([]);
+        setTradeOfferCash(0);
+        setTradeAskCash(0);
+        setConfirmBankrupt(false);
+      }
       snapRef.current = next;
       setSnap((prev) => {
         if (next.lastCallout !== prev.lastCallout) setCalloutKey((k) => k + 1);
@@ -747,7 +765,7 @@ export function MetroBusinessGame({
         next.logs = [`${getSharedSeatLabel(actorIdx)} BOUGHT ${tile.name} FOR $${tile.price}`, ...next.logs].slice(0, 6);
         const completed = tile.district && ownsFullDistrict(next, actorIdx, tile.district);
         if (completed) {
-          next.lastCallout = `★ ${getSharedSeatLabel(actorIdx)} COMPLETED ${meta.districtLabels[tile.district!]} PAIR!`;
+          next.lastCallout = `${getSharedSeatLabel(actorIdx)} COMPLETED ${meta.districtLabels[tile.district!]} PAIR!`;
         }
         commitState(finishPostAction(next), { sound: completed ? "build" : "coin" });
         return;
@@ -759,47 +777,46 @@ export function MetroBusinessGame({
         return;
       }
 
-      if (act.type === "BUILD_HOUSE" && s.phase === "MANAGE") {
-        if (!canBuildHouse(s, actorIdx, act.tileIdx).ok) return;
-        const next = cloneSnapshot(s);
-        const tile = getBoardTiles(next.boardId, next.boardSeed)[act.tileIdx];
-        next.players[actorIdx].cash -= tile.buildCost;
-        next.houses[act.tileIdx] += 1;
-        const level = next.houses[act.tileIdx];
-        const tag = level === 4 ? "★ TOWER" : `HOUSE #${level}`;
-        next.lastCallout = `${getSharedSeatLabel(actorIdx)} BUILT ${tag} ON ${tile.short}`;
-        next.logs = [`${getSharedSeatLabel(actorIdx)} BUILT ${tag} AT ${tile.name} (-$${tile.buildCost})`, ...next.logs].slice(0, 6);
-        if (level === 4) emitAsciiFx("win");
-        commitState(next, { sound: "build" });
+      const canManagePhase = s.phase === "MANAGE" || s.phase === "ROLL_OR_BAIL";
+
+      if (act.type === "BUILD_HOUSE" && canManagePhase) {
+        const built = applyBuildHouse(s, actorIdx, act.tileIdx, getSharedSeatLabel);
+        if (!built) return;
+        if (built.builtTower) emitAsciiFx("win");
+        commitState(built.snapshot, { sound: "build" });
         return;
       }
 
-      if (act.type === "SELL_HOUSE" && (s.phase === "MANAGE" || s.phase === "DEBT_SETTLE")) {
-        if (!canSellHouse(s, actorIdx, act.tileIdx).ok) return;
-        const next = cloneSnapshot(s);
-        const tile = getBoardTiles(next.boardId, next.boardSeed)[act.tileIdx];
-        const refund = Math.floor(tile.buildCost / 2);
-        next.houses[act.tileIdx] -= 1;
-        next.players[actorIdx].cash += refund;
-        next.lastCallout = `${getSharedSeatLabel(actorIdx)} SOLD UPGRADE ON ${tile.short} (+$${refund})`;
-        next.logs = [`${getSharedSeatLabel(actorIdx)} SOLD HOUSE ON ${tile.name} (+$${refund})`, ...next.logs].slice(0, 6);
-        commitState(next, { sound: "coin" });
+      if (act.type === "BUILD_PAIR" && canManagePhase) {
+        const nextTileIdx = pickNextEvenBuildTile(s, actorIdx, act.district);
+        if (nextTileIdx === null) return;
+        const built = applyBuildHouse(s, actorIdx, nextTileIdx, getSharedSeatLabel);
+        if (!built) return;
+        if (built.builtTower) emitAsciiFx("win");
+        commitState(built.snapshot, { sound: "build" });
         return;
       }
 
-      if (act.type === "MORTGAGE" && (s.phase === "MANAGE" || s.phase === "DEBT_SETTLE")) {
+      if (act.type === "SELL_HOUSE" && (canManagePhase || s.phase === "DEBT_SETTLE")) {
+        const sold = applySellHouse(s, actorIdx, act.tileIdx, getSharedSeatLabel);
+        if (!sold) return;
+        commitState(sold, { sound: "coin" });
+        return;
+      }
+
+      if (act.type === "MORTGAGE" && (canManagePhase || s.phase === "DEBT_SETTLE")) {
         if (!canMortgageTile(s, actorIdx, act.tileIdx).ok) return;
         const next = cloneSnapshot(s);
         const tile = getBoardTiles(next.boardId, next.boardSeed)[act.tileIdx];
         next.mortgaged[act.tileIdx] = 1;
         next.players[actorIdx].cash += tile.mortgage;
         next.lastCallout = `${getSharedSeatLabel(actorIdx)} MORTGAGED ${tile.short} (+$${tile.mortgage})`;
-        next.logs = [`${getSharedSeatLabel(actorIdx)} MORTGAGED ${tile.name} (+$${tile.mortgage})`, ...next.logs].slice(0, 6);
+        next.logs = [`${getSharedSeatLabel(actorIdx)} MORTGAGED ${tile.name} (+$${tile.mortgage})`, ...next.logs].slice(0, 24);
         commitState(next, { sound: "coin" });
         return;
       }
 
-      if (act.type === "UNMORTGAGE" && s.phase === "MANAGE") {
+      if (act.type === "UNMORTGAGE" && canManagePhase) {
         if (!canUnmortgageTile(s, actorIdx, act.tileIdx).ok) return;
         const next = cloneSnapshot(s);
         const tile = getBoardTiles(next.boardId, next.boardSeed)[act.tileIdx];
@@ -807,7 +824,7 @@ export function MetroBusinessGame({
         next.mortgaged[act.tileIdx] = 0;
         next.players[actorIdx].cash -= cost;
         next.lastCallout = `${getSharedSeatLabel(actorIdx)} REDEEMED ${tile.short} (-$${cost})`;
-        next.logs = [`${getSharedSeatLabel(actorIdx)} UNMORTGAGED ${tile.name} (-$${cost})`, ...next.logs].slice(0, 6);
+        next.logs = [`${getSharedSeatLabel(actorIdx)} UNMORTGAGED ${tile.name} (-$${cost})`, ...next.logs].slice(0, 24);
         commitState(next, { sound: "click" });
         return;
       }
@@ -815,6 +832,21 @@ export function MetroBusinessGame({
       if (act.type === "PAY_DEBT" && s.phase === "DEBT_SETTLE") {
         const { snapshot: settled, continueRollMove } = settleOrBankrupt(s, actorIdx, false, getSharedSeatLabel);
         if (settled === s) return;
+        setConfirmBankrupt(false);
+        if (continueRollMove) {
+          settled.phase = "MOVING";
+          commitState(settled, { skipDeadline: true, sound: "coin" });
+          setHopJob({ playerIdx: actorIdx, stepsRemaining: continueRollMove, rollSum: continueRollMove, wasDoubles: false, fromLockupThird: true });
+          return;
+        }
+        commitState(settled, { sound: "coin" });
+        return;
+      }
+
+      if (act.type === "AUTO_LIQUIDATE" && s.phase === "DEBT_SETTLE") {
+        const { snapshot: settled, continueRollMove } = applyAutoLiquidate(s, actorIdx, getSharedSeatLabel);
+        if (settled === s) return;
+        setConfirmBankrupt(false);
         if (continueRollMove) {
           settled.phase = "MOVING";
           commitState(settled, { skipDeadline: true, sound: "coin" });
@@ -826,12 +858,13 @@ export function MetroBusinessGame({
       }
 
       if (act.type === "DECLARE_BANKRUPTCY" && s.phase === "DEBT_SETTLE") {
+        setConfirmBankrupt(false);
         const { snapshot: settled } = settleOrBankrupt(s, actorIdx, true, getSharedSeatLabel);
         commitState(settled, { sound: "bust" });
         return;
       }
 
-      if (act.type === "PROPOSE_TRADE" && s.phase === "MANAGE" && !s.tradeUsedThisTurn) {
+      if (act.type === "PROPOSE_TRADE" && canManagePhase && !s.tradeUsedThisTurn) {
         const o = act.offer;
         const target = s.players[o.toIdx];
         if (!target || target.bankrupt || o.toIdx === actorIdx) return;
@@ -895,15 +928,23 @@ export function MetroBusinessGame({
 
   useEffect(() => {
     if (remote?.role === "guest" || !isBotActor) return;
-    const delay = isSeatOfflineFallback(activeActorIdx) ? 950 : 520;
+    const delay = isSeatOfflineFallback(activeActorIdx)
+      ? 1100
+      : humanThinkMs(config.difficulty, snap.phase === "AUCTION" ? "quick" : "normal");
     const t = setTimeout(() => {
       if (!mountedRef.current) return;
       const cur = snapRef.current;
       if (cur.phase === "ROLL_OR_BAIL") {
         const bot = cur.players[activeActorIdx];
+        // Use free bail pass first; pay cash bail on turns 0-1 early game only if cash is abundant
         if (bot?.inLockup && bot.bailPasses > 0) {
           handleHostIntent({ type: "USE_BAIL_PASS" }, activeActorIdx);
-        } else if (bot?.inLockup && bot.jailTurns >= 2 && bot.cash >= BAIL_FEE + 80) {
+        } else if (
+          bot?.inLockup &&
+          bot.jailTurns === 0 &&
+          cur.owners.filter((o) => o === -1).length >= 6 &&
+          bot.cash >= BAIL_FEE + 180
+        ) {
           handleHostIntent({ type: "PAY_BAIL" }, activeActorIdx);
         } else {
           handleHostIntent({ type: "ROLL" }, activeActorIdx);
@@ -979,11 +1020,10 @@ export function MetroBusinessGame({
       } else if (cur.phase === "BUY_OR_AUCTION") {
         handleHostIntent({ type: "START_AUCTION" }, cur.turnIdx);
       } else if (cur.phase === "DEBT_SETTLE") {
-        const liq = pickBotLiquidationAction(cur, cur.turnIdx);
         if (cur.debt && cur.players[cur.turnIdx].cash >= cur.debt.amount) {
           handleHostIntent({ type: "PAY_DEBT" }, cur.turnIdx);
-        } else if (liq) {
-          handleHostIntent({ type: liq.kind, tileIdx: liq.tileIdx }, cur.turnIdx);
+        } else if (cur.debt && computeMaxLiquidation(cur, cur.turnIdx) >= cur.debt.amount) {
+          handleHostIntent({ type: "AUTO_LIQUIDATE" }, cur.turnIdx);
         } else {
           handleHostIntent({ type: "DECLARE_BANKRUPTCY" }, cur.turnIdx);
         }
@@ -1073,15 +1113,16 @@ export function MetroBusinessGame({
     [boardId, snap.boardSeed],
   );
 
+  const canManageNow = snap.phase === "MANAGE" || snap.phase === "ROLL_OR_BAIL";
   const inspectedTile = inspectedTileIdx !== null ? boardTiles[inspectedTileIdx] : null;
   const canInspectManage =
     inspectedTile &&
     snap.owners[inspectedTile.idx] === snap.turnIdx &&
-    snap.phase === "MANAGE" &&
+    (canManageNow || snap.phase === "DEBT_SETTLE") &&
     canControlActor(snap.turnIdx);
 
   const buyTile = snap.phase === "BUY_OR_AUCTION" && activePlayer ? boardTiles[activePlayer.pos] : null;
-  const buySibling = buyTile ? getDistrictSibling(buyTile.idx) : null;
+  const buySibling = buyTile ? getDistrictSibling(buyTile.idx, boardTiles) : null;
   const buyCompletesPair = buySibling !== null && snap.owners[buySibling] === snap.turnIdx;
   const buyBlocksRival = buySibling !== null && snap.owners[buySibling] >= 0 && snap.owners[buySibling] !== snap.turnIdx;
   const canBuyAct = canControlActor(snap.turnIdx);
@@ -1102,9 +1143,24 @@ export function MetroBusinessGame({
   const canRespondTrade = tradeState ? canControlActor(tradeState.toIdx) : false;
 
   const quickBuildIdx =
-    snap.phase === "MANAGE" && activePlayer
+    canManageNow && activePlayer
       ? boardTiles.findIndex((t) => t.kind === "street" && canBuildHouse(snap, snap.turnIdx, t.idx).ok)
       : -1;
+
+  const inspectedBuildCheck =
+    inspectedTile && inspectedTile.kind === "street"
+      ? canBuildHouse(snap, snap.turnIdx, inspectedTile.idx)
+      : null;
+  const inspectedMortgageCheck = inspectedTile
+    ? canMortgageTile(snap, snap.turnIdx, inspectedTile.idx)
+    : null;
+  const inspectedSellOk = inspectedTile ? canSellHouse(snap, snap.turnIdx, inspectedTile.idx).ok : false;
+  const inspectedRedeemOk = inspectedTile ? canUnmortgageTile(snap, snap.turnIdx, inspectedTile.idx).ok : false;
+
+  const ownedMonopolies = useMemo(() => {
+    if (!activePlayer) return [];
+    return DISTRICTS_ORDER.filter((dist) => ownsFullDistrict(snap, snap.turnIdx, dist));
+  }, [snap, activePlayer]);
 
   return (
     <div className="flex flex-col xl:flex-row items-center xl:items-start justify-center gap-3.5 sm:gap-5 w-full">
@@ -1164,6 +1220,12 @@ export function MetroBusinessGame({
 
               const isCorner =
                 tile.idx === 0 || tile.idx === 6 || tile.idx === 12 || tile.idx === 18;
+              const isPairOwned =
+                tile.kind === "street" &&
+                tile.district &&
+                ownerIdx >= 0 &&
+                ownsFullDistrict(snap, ownerIdx, tile.district);
+              const badge = getTileBadgeMeta(tile);
 
               return (
                 <button
@@ -1194,45 +1256,48 @@ export function MetroBusinessGame({
                   } ${activeStanding ? "ring-1 ring-[#f5c451]/70 z-10" : ""}`}
                   title={`${tile.name}${tile.price ? ` · $${tile.price}` : ""}`}
                 >
-                  {/* Top District Header Ribbon / Sculpted Houses / Special Header */}
+                  {/* Top District Header Ribbon / Geometric Houses & Towers / Special Header */}
                   {tile.kind === "street" ? (
                     <div
-                      className="w-full h-[8px] sm:h-[11px] flex items-center justify-between px-[3px] shrink-0 shadow-[inset_0_-1px_0_rgba(0,0,0,0.45)]"
+                      className="w-full h-[10px] sm:h-[13px] flex items-center justify-between px-[3px] shrink-0 shadow-[inset_0_-1px_0_rgba(0,0,0,0.5)]"
                       style={{ backgroundColor: tile.colorHex }}
                     >
-                      <div className="flex items-center gap-[1.5px]">
+                      <div className="flex items-center gap-[2px]">
                         {houseCount === 4 ? (
-                          <span className="text-[8px] sm:text-[10px] leading-none font-black text-[#070707]">
-                            🏛
+                          <span className="inline-flex items-center gap-0.5 px-1 py-[1px] bg-[#070707] text-[#f5c451] text-[6px] sm:text-[7.5px] font-black leading-none">
+                            <MetroTileIcon kind="tower" className="w-2 h-2 sm:w-2.5 sm:h-2.5" />
+                            <span>TWR</span>
                           </span>
                         ) : (
                           Array.from({ length: houseCount }).map((_, hIdx) => (
                             <span
                               key={hIdx}
-                              className="text-[7px] sm:text-[9px] leading-none font-black text-[#070707]"
-                            >
-                              ⌂
-                            </span>
+                              className="w-[5px] h-[5px] sm:w-[7px] sm:h-[7px] bg-[#4ade80] border border-[#070707]"
+                              title={`House #${hIdx + 1}`}
+                            />
                           ))
                         )}
                       </div>
-                      {ownerMeta && (
-                        <span
-                          className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full border border-[#070707]"
-                          style={{ backgroundColor: ownerMeta.hex }}
-                        />
-                      )}
+                      <div className="flex items-center gap-[2px]">
+                        {isPairOwned && houseCount === 0 && (
+                          <span className="text-[6px] sm:text-[7px] font-black text-[#070707] leading-none">
+                            2x
+                          </span>
+                        )}
+                        {ownerMeta && (
+                          <span
+                            className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full border border-[#070707]"
+                            style={{ backgroundColor: ownerMeta.hex }}
+                          />
+                        )}
+                      </div>
                     </div>
                   ) : (
                     <div className="flex items-center justify-between text-[6.5px] sm:text-[8.5px] leading-none font-bold px-[1px] shrink-0">
-                      <span style={{ color: tile.colorHex }} className="truncate">
-                        {isCorner ? (
-                          <>
-                            <span className="sm:hidden">{getTileIcon(tile).split(" ")[0]}</span>
-                            <span className="hidden sm:inline">{getTileIcon(tile)}</span>
-                          </>
-                        ) : (
-                          getTileIcon(tile)
+                      <span style={{ color: tile.colorHex }} className="inline-flex items-center gap-0.5 truncate">
+                        {badge.icon && <MetroTileIcon kind={badge.icon} className="w-2.5 h-2.5 sm:w-3 sm:h-3" />}
+                        {badge.shortLabel && (
+                          <span className="hidden sm:inline">{badge.shortLabel}</span>
                         )}
                       </span>
                       {ownerMeta && (
@@ -1247,9 +1312,7 @@ export function MetroBusinessGame({
                   {/* Center Property / Landmark Title & Economy Figure */}
                   <div className="flex flex-col items-center justify-center leading-tight px-[1px] my-auto">
                     <span className="text-[7.5px] sm:text-[9.5px] font-bold tracking-tight text-[#f0ede6] truncate max-w-full">
-                      {isCorner && tile.idx === 0
-                        ? "START"
-                        : tile.short}
+                      {tile.short}
                     </span>
                     {tile.price > 0 ? (
                       <span
@@ -1265,7 +1328,9 @@ export function MetroBusinessGame({
                     ) : tile.idx === 0 ? (
                       <span className="text-[6.5px] sm:text-[8px] font-bold text-[#f5c451]">+$150</span>
                     ) : tile.idx === 6 ? (
-                      <span className="text-[6px] sm:text-[7.5px] text-[#94a3b8]">BAIL $50</span>
+                      <span className="text-[5.5px] sm:text-[7px] text-[#94a3b8]">
+                        {riders.some((r) => snap.players[r]?.inLockup) ? "LOCKED · $50" : "VISIT · $50"}
+                      </span>
                     ) : null}
                   </div>
 
@@ -1338,8 +1403,15 @@ export function MetroBusinessGame({
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0 text-[#9c9587]">
-                  <span className="hidden sm:inline text-[9px] text-[#7a7468]">
-                    ⌂{bankSupply.housesLeft} 🏛{bankSupply.towersLeft}
+                  <span className="hidden sm:inline-flex items-center gap-1.5 text-[9px] text-[#7a7468]">
+                    <span className="inline-flex items-center gap-0.5">
+                      <MetroTileIcon kind="house" className="w-2.5 h-2.5 text-[#4ade80]" />
+                      {bankSupply.housesLeft}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <MetroTileIcon kind="tower" className="w-2.5 h-2.5 text-[#f5c451]" />
+                      {bankSupply.towersLeft}
+                    </span>
                   </span>
                   <span>{snap.maxRounds ? `R${snap.round}/${snap.maxRounds}` : `R${snap.round}`}</span>
                   {secondsLeft !== null && (
@@ -1417,7 +1489,7 @@ export function MetroBusinessGame({
                                   : isMono
                                     ? 1
                                     : 0;
-                            const tierNames = ["BASE", "PAIR ×2", "1 ⌂", "2 ⌂", "3 ⌂", "🏛 TWR"];
+                            const tierNames = ["BASE", "PAIR ×2", "1 H", "2 H", "3 H", "TOWER"];
                             return (
                               <div className="grid grid-cols-3 gap-1 text-[8px] sm:text-[9.5px]">
                                 {tierNames.map((lbl, tIdx) => (
@@ -1448,52 +1520,62 @@ export function MetroBusinessGame({
                           </div>
                         )}
                         {canInspectManage && (
-                          <div className="flex flex-wrap gap-1 pt-0.5">
-                            {canBuildHouse(snap, snap.turnIdx, inspectedTile.idx).ok && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  fireForActor(snap.turnIdx, { type: "BUILD_HOUSE", tileIdx: inspectedTile.idx })
-                                }
-                                className="px-2 py-1 text-[9px] font-bold border border-[#34d399] text-[#34d399] hover:bg-[#34d399]/10 cursor-pointer"
-                              >
-                                +BUILD (${inspectedTile.buildCost})
-                              </button>
-                            )}
-                            {canSellHouse(snap, snap.turnIdx, inspectedTile.idx).ok && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  fireForActor(snap.turnIdx, { type: "SELL_HOUSE", tileIdx: inspectedTile.idx })
-                                }
-                                className="px-2 py-1 text-[9px] font-bold border border-[#f5c451] text-[#f5c451] hover:bg-[#f5c451]/10 cursor-pointer"
-                              >
-                                -SELL (+${Math.floor(inspectedTile.buildCost / 2)})
-                              </button>
-                            )}
-                            {snap.mortgaged[inspectedTile.idx] === 0 &&
-                              canMortgageTile(snap, snap.turnIdx, inspectedTile.idx).ok && (
+                          <div className="space-y-1 pt-0.5">
+                            <div className="flex flex-wrap gap-1">
+                              {inspectedTile.kind === "street" && inspectedBuildCheck && (
+                                <button
+                                  type="button"
+                                  disabled={!inspectedBuildCheck.ok}
+                                  title={inspectedBuildCheck.reason || "Build House or Tower"}
+                                  onClick={() =>
+                                    fireForActor(snap.turnIdx, { type: "BUILD_HOUSE", tileIdx: inspectedTile.idx })
+                                  }
+                                  className="px-2 py-1 text-[9px] font-bold border border-[#34d399] text-[#34d399] hover:bg-[#34d399]/10 disabled:opacity-35 cursor-pointer"
+                                >
+                                  +BUILD (${inspectedTile.buildCost})
+                                </button>
+                              )}
+                              {inspectedSellOk && (
                                 <button
                                   type="button"
                                   onClick={() =>
+                                    fireForActor(snap.turnIdx, { type: "SELL_HOUSE", tileIdx: inspectedTile.idx })
+                                  }
+                                  className="px-2 py-1 text-[9px] font-bold border border-[#f5c451] text-[#f5c451] hover:bg-[#f5c451]/10 cursor-pointer"
+                                >
+                                  -SELL (+${Math.floor(inspectedTile.buildCost / 2)})
+                                </button>
+                              )}
+                              {snap.mortgaged[inspectedTile.idx] === 0 && inspectedMortgageCheck && (
+                                <button
+                                  type="button"
+                                  disabled={!inspectedMortgageCheck.ok}
+                                  title={inspectedMortgageCheck.reason || "Mortgage deed"}
+                                  onClick={() =>
                                     fireForActor(snap.turnIdx, { type: "MORTGAGE", tileIdx: inspectedTile.idx })
                                   }
-                                  className="px-2 py-1 text-[9px] font-bold border border-[#fb7185] text-[#fb7185] hover:bg-[#fb7185]/10 cursor-pointer"
+                                  className="px-2 py-1 text-[9px] font-bold border border-[#fb7185] text-[#fb7185] hover:bg-[#fb7185]/10 disabled:opacity-35 cursor-pointer"
                                 >
                                   MORT (+${inspectedTile.mortgage})
                                 </button>
                               )}
-                            {snap.mortgaged[inspectedTile.idx] === 1 && (
-                              <button
-                                type="button"
-                                disabled={!canUnmortgageTile(snap, snap.turnIdx, inspectedTile.idx).ok}
-                                onClick={() =>
-                                  fireForActor(snap.turnIdx, { type: "UNMORTGAGE", tileIdx: inspectedTile.idx })
-                                }
-                                className="px-2 py-1 text-[9px] font-bold border border-[#38bdf8] text-[#38bdf8] disabled:opacity-40 cursor-pointer"
-                              >
-                                REDEEM (-${getUnmortgageCost(inspectedTile)})
-                              </button>
+                              {snap.mortgaged[inspectedTile.idx] === 1 && (
+                                <button
+                                  type="button"
+                                  disabled={!inspectedRedeemOk}
+                                  onClick={() =>
+                                    fireForActor(snap.turnIdx, { type: "UNMORTGAGE", tileIdx: inspectedTile.idx })
+                                  }
+                                  className="px-2 py-1 text-[9px] font-bold border border-[#38bdf8] text-[#38bdf8] disabled:opacity-40 cursor-pointer"
+                                >
+                                  REDEEM (-${getUnmortgageCost(inspectedTile)})
+                                </button>
+                              )}
+                            </div>
+                            {inspectedBuildCheck && !inspectedBuildCheck.ok && (
+                              <div className="text-[8px] text-[#9c9587]">
+                                BUILD STATUS: {inspectedBuildCheck.reason}
+                              </div>
                             )}
                           </div>
                         )}
@@ -1546,8 +1628,15 @@ export function MetroBusinessGame({
                         </div>
                       </div>
                       {(buyCompletesPair || buyBlocksRival) && (
-                        <div className="text-[8px] sm:text-[10px] font-bold px-1.5 py-0.5 border border-[#f5c451]/40 text-[#f5c451] bg-[#f5c451]/10 text-center">
-                          {buyCompletesPair ? "★ COMPLETES MONOPOLY PAIR (2× RENT + BUILDS)" : "◆ BLOCKS RIVAL MONOPOLY"}
+                        <div className="text-[8px] sm:text-[10px] font-bold px-1.5 py-0.5 border border-[#f5c451]/40 text-[#f5c451] bg-[#f5c451]/10 text-center flex items-center justify-center gap-1">
+                          {buyCompletesPair ? (
+                            <>
+                              <UiIcon kind="star-filled" className="w-2.5 h-2.5" />
+                              <span>COMPLETES MONOPOLY PAIR (2× RENT + BUILDS)</span>
+                            </>
+                          ) : (
+                            <span>BLOCKS RIVAL MONOPOLY</span>
+                          )}
                         </div>
                       )}
                       <div className="grid grid-cols-2 gap-1.5">
@@ -1613,25 +1702,45 @@ export function MetroBusinessGame({
                       <div className="text-[9px] sm:text-[10px] text-[#d4d4d4] tabular-nums">
                         CASH: ${debtorPlayer.cash} · MAX LIQUID: ${debtMaxPossible}
                         {!debtLiquidOk && debtMaxPossible >= debtState.amount && (
-                          <div className="text-[#f5c451] mt-0.5">Sell houses or mortgage deeds below!</div>
+                          <div className="text-[#f5c451] mt-0.5">Liquid assets cover debt — Auto-Liquidate or sell below.</div>
+                        )}
+                        {debtMaxPossible < debtState.amount && (
+                          <div className="text-[#f87171] mt-0.5 font-bold">INSOLVENT — TOTAL ASSETS BELOW DEBT DUE</div>
                         )}
                       </div>
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="flex flex-wrap gap-1.5">
+                        {debtLiquidOk ? (
+                          <button
+                            type="button"
+                            disabled={!canSettleDebt}
+                            onClick={() => fireForActor(debtState.debtorIdx, { type: "PAY_DEBT" })}
+                            className="flex-1 py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#34d399] text-[#34d399] disabled:opacity-30 cursor-pointer"
+                          >
+                            PAY ${debtState.amount}
+                          </button>
+                        ) : debtMaxPossible >= debtState.amount ? (
+                          <button
+                            type="button"
+                            disabled={!canSettleDebt}
+                            onClick={() => fireForActor(debtState.debtorIdx, { type: "AUTO_LIQUIDATE" })}
+                            className="flex-1 py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#f5c451] bg-[#f5c451]/15 text-[#f5c451] hover:bg-[#f5c451]/25 disabled:opacity-30 cursor-pointer"
+                          >
+                            AUTO-LIQUIDATE &amp; PAY (${debtState.amount})
+                          </button>
+                        ) : null}
                         <button
                           type="button"
-                          disabled={!canSettleDebt || !debtLiquidOk}
-                          onClick={() => fireForActor(debtState.debtorIdx, { type: "PAY_DEBT" })}
-                          className="py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#34d399] text-[#34d399] disabled:opacity-30 cursor-pointer"
+                          disabled={!canSettleDebt || debtLiquidOk}
+                          onClick={() => {
+                            if (debtMaxPossible >= debtState.amount && !confirmBankrupt) {
+                              setConfirmBankrupt(true);
+                              return;
+                            }
+                            fireForActor(debtState.debtorIdx, { type: "DECLARE_BANKRUPTCY" });
+                          }}
+                          className="flex-1 py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#ef4444] text-[#ef4444] hover:bg-[#ef4444]/15 disabled:opacity-30 cursor-pointer"
                         >
-                          PAY ${debtState.amount}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!canSettleDebt}
-                          onClick={() => fireForActor(debtState.debtorIdx, { type: "DECLARE_BANKRUPTCY" })}
-                          className="py-1.5 text-[9px] sm:text-[11px] font-bold border border-[#ef4444] text-[#ef4444] hover:bg-[#ef4444]/15 disabled:opacity-30 cursor-pointer"
-                        >
-                          BANKRUPT
+                          {confirmBankrupt ? "CONFIRM BANKRUPT?" : debtMaxPossible < debtState.amount ? "INSOLVENT · BANKRUPT" : "BANKRUPT"}
                         </button>
                       </div>
                     </div>
@@ -1672,17 +1781,17 @@ export function MetroBusinessGame({
                   ) : (
                     /* Center Exchange Felt: Flanking Deck Cards + Dice Tray + Event Card */
                     <div className="flex-1 flex flex-col items-center justify-center gap-2">
-                      <div className="w-full flex items-center justify-center gap-2 sm:gap-3.5">
+                      <div className="w-full flex items-center justify-center gap-1.5 sm:gap-3.5">
                         {/* Left Wire Deck Stack */}
-                        <div className="hidden sm:flex flex-col items-center justify-center w-14 h-16 border border-[#fbbf24]/35 bg-[#120e07] shadow-[2px_2px_0_#2a2212] text-center p-1">
-                          <span className="text-xs text-[#fbbf24]">✉</span>
-                          <span className="text-[7px] font-bold text-[#e5c158] leading-tight mt-0.5">
+                        <div className="flex flex-col items-center justify-center w-10 h-12 sm:w-14 sm:h-16 border border-[#fbbf24]/35 bg-[#120e07] shadow-[2px_2px_0_#2a2212] text-center p-1">
+                          <MetroTileIcon kind="wire" className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#fbbf24]" />
+                          <span className="text-[6px] sm:text-[7px] font-bold text-[#e5c158] leading-tight mt-0.5 truncate max-w-full">
                             {boardMeta.wireLabel}
                           </span>
                         </div>
 
                         {/* Recessed Dice Felt Pad */}
-                        <div className="flex items-center justify-center gap-2 sm:gap-3 border border-[#2b241a] bg-[#0e0c09]/95 px-3 py-2 sm:px-4 sm:py-2.5 shadow-[inset_0_2px_8px_rgba(0,0,0,0.7)]">
+                        <div className="flex items-center justify-center gap-2 sm:gap-3 border border-[#2b241a] bg-[#0e0c09]/95 px-2.5 py-1.5 sm:px-4 sm:py-2.5 shadow-[inset_0_2px_8px_rgba(0,0,0,0.7)]">
                           <MiniPipDie
                             value={snap.rolling ? spinDice[0] : (snap.dice?.[0] ?? spinDice[0])}
                             rolling={snap.rolling}
@@ -1698,9 +1807,9 @@ export function MetroBusinessGame({
                         </div>
 
                         {/* Right Audit Deck Stack */}
-                        <div className="hidden sm:flex flex-col items-center justify-center w-14 h-16 border border-[#38bdf8]/35 bg-[#070f15] shadow-[2px_2px_0_#132634] text-center p-1">
-                          <span className="text-xs text-[#38bdf8]">⚖</span>
-                          <span className="text-[7px] font-bold text-[#7dd3fc] leading-tight mt-0.5">
+                        <div className="flex flex-col items-center justify-center w-10 h-12 sm:w-14 sm:h-16 border border-[#38bdf8]/35 bg-[#070f15] shadow-[2px_2px_0_#132634] text-center p-1">
+                          <MetroTileIcon kind="audit" className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#38bdf8]" />
+                          <span className="text-[6px] sm:text-[7px] font-bold text-[#7dd3fc] leading-tight mt-0.5 truncate max-w-full">
                             {boardMeta.auditLabel}
                           </span>
                         </div>
@@ -1708,8 +1817,9 @@ export function MetroBusinessGame({
 
                       {snap.lastCard && (
                         <div className="w-full border-l-2 border border-[#2c271d] bg-[#0e0c09] px-2 py-1 text-center animate-card-draw" style={{ borderLeftColor: snap.lastCard.deck === "wire" ? "#fbbf24" : "#38bdf8" }}>
-                          <div className="text-[8px] sm:text-[9px] font-bold text-[#f5c451]">
-                            {snap.lastCard.deck === "wire" ? `✉ ${boardMeta.wireLabel}` : `⚖ ${boardMeta.auditLabel}`}: {snap.lastCard.title}
+                          <div className="text-[8px] sm:text-[9px] font-bold text-[#f5c451] flex items-center justify-center gap-1">
+                            <MetroTileIcon kind={snap.lastCard.deck === "wire" ? "wire" : "audit"} className="w-2.5 h-2.5" />
+                            <span>{snap.lastCard.deck === "wire" ? boardMeta.wireLabel : boardMeta.auditLabel}: {snap.lastCard.title}</span>
                           </div>
                           <div className="text-[8px] sm:text-[10px] text-[#b7b0a2] leading-tight">
                             {snap.lastCard.text}
@@ -1770,6 +1880,19 @@ export function MetroBusinessGame({
                     </div>
                   )}
 
+                  {snap.phase === "ROLL_OR_BAIL" && activePlayer && quickBuildIdx !== -1 && canControlActor(snap.turnIdx) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        fireForActor(snap.turnIdx, { type: "BUILD_HOUSE", tileIdx: quickBuildIdx })
+                      }
+                      className="w-full py-1 text-[9px] sm:text-[10px] font-bold border border-[#34d399]/70 text-[#34d399] bg-[#34d399]/10 hover:bg-[#34d399]/15 cursor-pointer flex items-center justify-center gap-1"
+                    >
+                      <MetroTileIcon kind="house" className="w-2.5 h-2.5" />
+                      <span>PRE-ROLL BUILD ON {boardTiles[quickBuildIdx].short} (-${boardTiles[quickBuildIdx].buildCost})</span>
+                    </button>
+                  )}
+
                   {snap.phase === "MANAGE" && activePlayer && (
                     <div className="flex flex-col gap-1">
                       {quickBuildIdx !== -1 && canControlActor(snap.turnIdx) && (
@@ -1778,9 +1901,10 @@ export function MetroBusinessGame({
                           onClick={() =>
                             fireForActor(snap.turnIdx, { type: "BUILD_HOUSE", tileIdx: quickBuildIdx })
                           }
-                          className="w-full py-1 text-[9px] sm:text-[10px] font-bold border border-[#f5c451]/70 text-[#f5c451] bg-[#f5c451]/10 hover:bg-[#f5c451]/15 cursor-pointer"
+                          className="w-full py-1 text-[9px] sm:text-[10px] font-bold border border-[#f5c451]/70 text-[#f5c451] bg-[#f5c451]/10 hover:bg-[#f5c451]/15 cursor-pointer flex items-center justify-center gap-1"
                         >
-                          ★ BUILD ON {boardTiles[quickBuildIdx].short} (-${boardTiles[quickBuildIdx].buildCost})
+                          <MetroTileIcon kind="house" className="w-2.5 h-2.5" />
+                          <span>BUILD ON {boardTiles[quickBuildIdx].short} (-${boardTiles[quickBuildIdx].buildCost})</span>
                         </button>
                       )}
                       <div className="flex items-center justify-center gap-1.5">
@@ -1886,8 +2010,11 @@ export function MetroBusinessGame({
                     {isActive ? "▸ " : `${meta.emblem} `}
                     {getSeatLabel(idx)}
                   </span>
-                  <span className="text-[9px] text-[#9c9587]">
-                    {p.bankrupt ? "OUT" : p.inLockup ? "LOCK" : `${deedsCount}D`}
+                  <span className="text-[9px] text-[#9c9587] flex items-center gap-1">
+                    {p.bailPasses > 0 && (
+                      <span className="px-1 border border-[#34d399]/50 text-[#34d399]">BP×{p.bailPasses}</span>
+                    )}
+                    <span>{p.bankrupt ? "OUT" : p.inLockup ? "LOCK" : `${deedsCount}D`}</span>
                   </span>
                 </div>
                 <div className="flex items-baseline justify-between">
@@ -1924,10 +2051,58 @@ export function MetroBusinessGame({
 
         {/* Tab Panel Content */}
         {activeTab === "portfolio" && (
-          <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1 text-[10px]">
+          <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1 text-[10px]">
+            {/* One-Tap Build Console for Active Player's Completed Pairs */}
+            {ownedMonopolies.length > 0 && (
+              <div className="border border-[#f5c451]/45 bg-[#120e07] p-2 space-y-1.5">
+                <div className="flex items-center justify-between text-[9px] font-bold text-[#f5c451]">
+                  <span className="inline-flex items-center gap-1">
+                    <MetroTileIcon kind="house" className="w-2.5 h-2.5" />
+                    <span>YOUR BUILDABLE EMPIRES ({getSeatLabel(snap.turnIdx)})</span>
+                  </span>
+                  <span className="text-[#9c9587]">{canManageNow ? "READY TO BUILD" : "WAIT"}</span>
+                </div>
+                {ownedMonopolies.map((dist) => {
+                  const pair = getDistrictTiles(dist, boardTiles);
+                  const tA = boardTiles[pair[0]];
+                  const tB = boardTiles[pair[1]];
+                  const nextIdx = pickNextEvenBuildTile(snap, snap.turnIdx, dist);
+                  const nextTile = nextIdx !== null ? boardTiles[nextIdx] : tA;
+                  const nextCheck = canBuildHouse(snap, snap.turnIdx, nextTile.idx);
+                  const curH = (snap.houses[tA.idx] ?? 0) + (snap.houses[tB.idx] ?? 0);
+                  return (
+                    <div
+                      key={`emp-${dist}`}
+                      className="flex items-center justify-between gap-2 border border-[#2a2214] bg-[#090806] px-2 py-1"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1 font-bold text-[#ededed]">
+                          <span className="w-2 h-2 shrink-0" style={{ backgroundColor: tA.colorHex }} />
+                          <span className="truncate">{boardMeta.districtLabels[dist]}</span>
+                          <span className="text-[9px] text-[#4ade80]">({curH}/8)</span>
+                        </div>
+                        <div className="text-[8.5px] text-[#9c9587]">
+                          {tA.short} [{snap.houses[tA.idx] === 4 ? "TWR" : `${snap.houses[tA.idx] ?? 0}H`}] · {tB.short} [{snap.houses[tB.idx] === 4 ? "TWR" : `${snap.houses[tB.idx] ?? 0}H`}]
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!canManageNow || !canControlActor(snap.turnIdx) || nextIdx === null}
+                        title={nextCheck.reason || "Build next even upgrade on this pair"}
+                        onClick={() => fireForActor(snap.turnIdx, { type: "BUILD_PAIR", district: dist })}
+                        className="px-2 py-1 border border-[#34d399] text-[#34d399] hover:bg-[#34d399]/12 text-[9px] font-bold disabled:opacity-35 cursor-pointer shrink-0"
+                      >
+                        {nextIdx !== null ? `+BUILD (${nextTile.short} $${nextTile.buildCost})` : nextCheck.reason ?? "LOCKED"}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
             {/* 6 Color District Pairs Summary */}
             {DISTRICTS_ORDER.map((dist) => {
-              const pair = getDistrictTiles(dist);
+              const pair = getDistrictTiles(dist, boardTiles);
               const tA = boardTiles[pair[0]];
               const tB = boardTiles[pair[1]];
               const ownerA = snap.owners[tA.idx];
@@ -1944,7 +2119,7 @@ export function MetroBusinessGame({
                     </span>
                     {monopolyOwner !== null && (
                       <span style={{ color: METRO_SEAT_META[monopolyOwner % 4].hex }}>
-                        ★ {getSeatLabel(monopolyOwner)} PAIR
+                        {getSeatLabel(monopolyOwner)} PAIR (2×)
                       </span>
                     )}
                   </div>
@@ -1962,9 +2137,12 @@ export function MetroBusinessGame({
                     const h = snap.houses[t.idx] ?? 0;
                     const mort = snap.mortgaged[t.idx] === 1;
                     const canActHere =
-                      (snap.phase === "MANAGE" || snap.phase === "DEBT_SETTLE") &&
+                      (canManageNow || snap.phase === "DEBT_SETTLE") &&
                       o === snap.turnIdx &&
                       canControlActor(snap.turnIdx);
+                    const buildRes = canBuildHouse(snap, o, t.idx);
+                    const sellRes = canSellHouse(snap, o, t.idx);
+                    const mortRes = canMortgageTile(snap, o, t.idx);
 
                     return (
                       <div key={t.idx} className="flex items-center justify-between gap-1 pl-2 tabular-nums">
@@ -1974,20 +2152,22 @@ export function MetroBusinessGame({
                           className="truncate text-left hover:underline cursor-pointer"
                           style={{ color: mort ? "#ef4444" : oMeta.hex }}
                         >
-                          {t.short} · {getSeatLabel(o)} {mort ? "[M]" : h === 4 ? "[★]" : h > 0 ? `[${h}H]` : ""}
+                          {t.short} · {getSeatLabel(o)} {mort ? "[M]" : h === 4 ? "[TWR]" : h > 0 ? `[${h}H]` : ""}
                         </button>
                         {canActHere && (
                           <div className="flex items-center gap-1 shrink-0">
-                            {snap.phase === "MANAGE" && canBuildHouse(snap, o, t.idx).ok && (
+                            {canManageNow && monopolyOwner === o && (
                               <button
                                 type="button"
+                                disabled={!buildRes.ok}
+                                title={buildRes.reason || `Build upgrade for $${t.buildCost}`}
                                 onClick={() => fireForActor(o, { type: "BUILD_HOUSE", tileIdx: t.idx })}
-                                className="px-1.5 py-0.5 border border-[#34d399] text-[#34d399] text-[9px] cursor-pointer"
+                                className="px-1.5 py-0.5 border border-[#34d399] text-[#34d399] text-[9px] disabled:opacity-30 cursor-pointer"
                               >
                                 +H ${t.buildCost}
                               </button>
                             )}
-                            {canSellHouse(snap, o, t.idx).ok && (
+                            {sellRes.ok && (
                               <button
                                 type="button"
                                 onClick={() => fireForActor(o, { type: "SELL_HOUSE", tileIdx: t.idx })}
@@ -1996,16 +2176,18 @@ export function MetroBusinessGame({
                                 -H
                               </button>
                             )}
-                            {!mort && canMortgageTile(snap, o, t.idx).ok && (
+                            {!mort && (
                               <button
                                 type="button"
+                                disabled={!mortRes.ok}
+                                title={mortRes.reason || `Mortgage for +$${t.mortgage}`}
                                 onClick={() => fireForActor(o, { type: "MORTGAGE", tileIdx: t.idx })}
-                                className="px-1.5 py-0.5 border border-[#fb7185] text-[#fb7185] text-[9px] cursor-pointer"
+                                className="px-1.5 py-0.5 border border-[#fb7185] text-[#fb7185] text-[9px] disabled:opacity-30 cursor-pointer"
                               >
                                 MORT +${t.mortgage}
                               </button>
                             )}
-                            {snap.phase === "MANAGE" && mort && (
+                            {canManageNow && mort && (
                               <button
                                 type="button"
                                 disabled={!canUnmortgageTile(snap, o, t.idx).ok}
@@ -2032,7 +2214,7 @@ export function MetroBusinessGame({
               const oMeta = METRO_SEAT_META[o % 4];
               const mort = snap.mortgaged[t.idx] === 1;
               const canActHere =
-                (snap.phase === "MANAGE" || snap.phase === "DEBT_SETTLE") &&
+                (canManageNow || snap.phase === "DEBT_SETTLE") &&
                 o === snap.turnIdx &&
                 canControlActor(snap.turnIdx);
               return (
@@ -2054,7 +2236,7 @@ export function MetroBusinessGame({
                           MORT +${t.mortgage}
                         </button>
                       )}
-                      {snap.phase === "MANAGE" && mort && (
+                      {canManageNow && mort && (
                         <button
                           type="button"
                           disabled={!canUnmortgageTile(snap, o, t.idx).ok}
@@ -2105,7 +2287,7 @@ export function MetroBusinessGame({
 
             <div className="grid grid-cols-2 gap-2 border border-[#1f1c17] bg-[#070706] p-2">
               <div>
-                <div className="font-bold text-[#34d399] mb-1">YOU OFFER (${tradeOfferCash})</div>
+                <div className="font-bold text-[#34d399] mb-1">{getSeatLabel(snap.turnIdx)} OFFERS (${tradeOfferCash})</div>
                 <div className="flex flex-wrap gap-1 mb-1.5">
                   <button
                     type="button"
@@ -2114,24 +2296,28 @@ export function MetroBusinessGame({
                   >
                     CLR
                   </button>
-                  {[25, 100, 250].map((c) => (
+                  {[-25, 25, 100, 250].map((c) => (
                     <button
                       key={c}
                       type="button"
                       onClick={() =>
                         setTradeOfferCash((prev) =>
-                          Math.min(snap.players[snap.turnIdx]?.cash ?? 0, prev + c),
+                          Math.max(0, Math.min(snap.players[snap.turnIdx]?.cash ?? 0, prev + c)),
                         )
                       }
-                      className="px-1 border border-[#252525] text-[8px] text-[#34d399] hover:border-[#34d399] cursor-pointer"
+                      className={`px-1 border border-[#252525] text-[8px] cursor-pointer ${
+                        c < 0 ? "text-[#fb7185] hover:border-[#fb7185]" : "text-[#34d399] hover:border-[#34d399]"
+                      }`}
                     >
-                      +${c}
+                      {c > 0 ? `+${c}` : c}
                     </button>
                   ))}
                 </div>
                 <div className="flex flex-wrap gap-1">
                   {boardTiles.filter((t) => canTradeTile(snap, snap.turnIdx, t.idx)).map((t) => {
                     const selected = tradeOfferDeeds.includes(t.idx);
+                    const sib = getDistrictSibling(t.idx, boardTiles);
+                    const partnerPair = sib !== null && snap.owners[sib] === resolvedTradeTarget;
                     return (
                       <button
                         key={t.idx}
@@ -2141,11 +2327,15 @@ export function MetroBusinessGame({
                             prev.includes(t.idx) ? prev.filter((x) => x !== t.idx) : [...prev, t.idx],
                           )
                         }
-                        className={`px-1.5 py-0.5 border text-[9px] cursor-pointer ${
+                        title={`${t.name} ($${t.price})${partnerPair ? " — Completes rival's pair!" : ""}`}
+                        className={`px-1.5 py-0.5 border text-[9px] cursor-pointer inline-flex items-center gap-1 ${
                           selected ? "border-[#34d399] bg-[#34d399]/15 text-[#ededed]" : "border-[#26231e] text-[#9c9587]"
                         }`}
                       >
-                        {t.short}
+                        <span className="w-1.5 h-1.5 shrink-0" style={{ backgroundColor: t.colorHex }} />
+                        <span>{t.short}</span>
+                        <span className="text-[7.5px] text-[#7a7468]">${t.price}</span>
+                        {partnerPair && <span className="text-[7px] text-[#fb7185]">2x!</span>}
                       </button>
                     );
                   })}
@@ -2162,24 +2352,28 @@ export function MetroBusinessGame({
                   >
                     CLR
                   </button>
-                  {[25, 100, 250].map((c) => (
+                  {[-25, 25, 100, 250].map((c) => (
                     <button
                       key={c}
                       type="button"
                       onClick={() =>
                         setTradeAskCash((prev) =>
-                          Math.min(snap.players[resolvedTradeTarget]?.cash ?? 0, prev + c),
+                          Math.max(0, Math.min(snap.players[resolvedTradeTarget]?.cash ?? 0, prev + c)),
                         )
                       }
-                      className="px-1 border border-[#252525] text-[8px] text-[#f5c451] hover:border-[#f5c451] cursor-pointer"
+                      className={`px-1 border border-[#252525] text-[8px] cursor-pointer ${
+                        c < 0 ? "text-[#fb7185] hover:border-[#fb7185]" : "text-[#f5c451] hover:border-[#f5c451]"
+                      }`}
                     >
-                      +${c}
+                      {c > 0 ? `+${c}` : c}
                     </button>
                   ))}
                 </div>
                 <div className="flex flex-wrap gap-1">
                   {boardTiles.filter((t) => canTradeTile(snap, resolvedTradeTarget, t.idx)).map((t) => {
                     const selected = tradeAskDeeds.includes(t.idx);
+                    const sib = getDistrictSibling(t.idx, boardTiles);
+                    const myPair = sib !== null && snap.owners[sib] === snap.turnIdx;
                     return (
                       <button
                         key={t.idx}
@@ -2189,11 +2383,15 @@ export function MetroBusinessGame({
                             prev.includes(t.idx) ? prev.filter((x) => x !== t.idx) : [...prev, t.idx],
                           )
                         }
-                        className={`px-1.5 py-0.5 border text-[9px] cursor-pointer ${
+                        title={`${t.name} ($${t.price})${myPair ? " — Completes your monopoly pair!" : ""}`}
+                        className={`px-1.5 py-0.5 border text-[9px] cursor-pointer inline-flex items-center gap-1 ${
                           selected ? "border-[#f5c451] bg-[#f5c451]/15 text-[#ededed]" : "border-[#26231e] text-[#9c9587]"
                         }`}
                       >
-                        {t.short}
+                        <span className="w-1.5 h-1.5 shrink-0" style={{ backgroundColor: t.colorHex }} />
+                        <span>{t.short}</span>
+                        <span className="text-[7.5px] text-[#7a7468]">${t.price}</span>
+                        {myPair && <span className="text-[7px] text-[#4ade80]">2x!</span>}
                       </button>
                     );
                   })}
@@ -2204,7 +2402,7 @@ export function MetroBusinessGame({
             <button
               type="button"
               disabled={
-                snap.phase !== "MANAGE" ||
+                !canManageNow ||
                 snap.tradeUsedThisTurn ||
                 !canControlActor(snap.turnIdx) ||
                 (tradeOfferCash === 0 &&
@@ -2225,13 +2423,15 @@ export function MetroBusinessGame({
                 });
                 setTradeOfferDeeds([]);
                 setTradeAskDeeds([]);
+                setTradeOfferCash(0);
+                setTradeAskCash(0);
               }}
               className="w-full py-1.5 font-bold border border-[#38bdf8] text-[#38bdf8] disabled:opacity-35 cursor-pointer"
             >
               {snap.tradeUsedThisTurn
-                ? "TRADE LIMIT REACHED THIS TURN"
-                : snap.phase !== "MANAGE"
-                  ? "ROLL & LAND FIRST TO TRADE"
+                ? "TRADE COMPLETED THIS TURN"
+                : !canManageNow
+                  ? "FINISH CURRENT ROLL FIRST TO TRADE"
                   : "PROPOSE SYNDICATE DEAL"}
             </button>
           </div>

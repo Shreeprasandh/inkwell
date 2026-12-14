@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import type { PartyScoreEntry } from "@/lib/ai/types";
 import { sfx } from "@/lib/sound/sfx";
+import { UiIcon } from "@/components/InkwellIcons";
 
 interface PartyPodiumModalProps {
   standings: PartyScoreEntry[];
@@ -12,10 +13,10 @@ interface PartyPodiumModalProps {
 }
 
 const MEDAL_STYLES = [
-  { rank: "1ST", glyph: "♛", border: "#f5c451", text: "#f5c451", bg: "rgba(245, 196, 81, 0.12)" },
-  { rank: "2ND", glyph: "★", border: "#cbd5e1", text: "#e2e8f0", bg: "rgba(203, 213, 225, 0.08)" },
-  { rank: "3RD", glyph: "◈", border: "#d97706", text: "#fbbf24", bg: "rgba(217, 119, 6, 0.08)" },
-  { rank: "4TH", glyph: "·", border: "#334155", text: "#94a3b8", bg: "rgba(30, 41, 59, 0.2)" },
+  { rank: "1ST", icon: "crown" as const, border: "#f5c451", text: "#f5c451", bg: "rgba(245, 196, 81, 0.12)" },
+  { rank: "2ND", icon: "star-filled" as const, border: "#cbd5e1", text: "#e2e8f0", bg: "rgba(203, 213, 225, 0.08)" },
+  { rank: "3RD", icon: "trophy" as const, border: "#d97706", text: "#fbbf24", bg: "rgba(217, 119, 6, 0.08)" },
+  { rank: "4TH", icon: "die" as const, border: "#334155", text: "#94a3b8", bg: "rgba(30, 41, 59, 0.2)" },
 ] as const;
 
 export function PartyPodiumModal({ standings, roomCode, onClose }: PartyPodiumModalProps) {
@@ -63,9 +64,9 @@ export function PartyPodiumModal({ standings, roomCode, onClose }: PartyPodiumMo
         </div>
 
         <pre className="text-[10px] text-[#f5c451] text-center leading-tight select-none">
-{`   ╔═════════════════════════╗
-   ║   ♛  INKWELL PODIUM  ♛  ║
-   ╚═════════════════════════╝`}
+{`   +-------------------------+
+   |     INKWELL PODIUM      |
+   +-------------------------+`}
         </pre>
 
         <div className="space-y-2">
@@ -78,8 +79,9 @@ export function PartyPodiumModal({ standings, roomCode, onClose }: PartyPodiumMo
                 style={{ borderColor: m.border, backgroundColor: m.bg }}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="font-black w-9 shrink-0" style={{ color: m.text }}>
-                    {m.glyph} {m.rank}
+                  <span className="font-black w-12 shrink-0 inline-flex items-center gap-1" style={{ color: m.text }}>
+                    <UiIcon kind={m.icon} className="w-3.5 h-3.5" />
+                    <span>{m.rank}</span>
                   </span>
                   <div className="min-w-0">
                     <div className="font-bold text-[#f5f5f5] truncate">

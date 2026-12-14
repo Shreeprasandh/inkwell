@@ -14,11 +14,11 @@ export interface ClusterPuzzleSpec {
   groups: [ClusterGroupSpec, ClusterGroupSpec, ClusterGroupSpec, ClusterGroupSpec];
 }
 
-export const TIER_COLORS: Record<ClusterTier, { label: string; emoji: string; hex: string; bg: string }> = {
-  0: { label: "STRAIGHTFORWARD", emoji: "🟨", hex: "#facc15", bg: "rgba(250, 204, 21, 0.14)" },
-  1: { label: "CLEVER", emoji: "🟩", hex: "#4ade80", bg: "rgba(74, 222, 128, 0.14)" },
-  2: { label: "TRICKY", emoji: "🟦", hex: "#38bdf8", bg: "rgba(56, 189, 248, 0.14)" },
-  3: { label: "WORDPLAY", emoji: "🟪", hex: "#c084fc", bg: "rgba(192, 132, 252, 0.14)" },
+export const TIER_COLORS: Record<ClusterTier, { label: string; symbol: string; hex: string; bg: string }> = {
+  0: { label: "STRAIGHTFORWARD", symbol: "[1]", hex: "#facc15", bg: "rgba(250, 204, 21, 0.14)" },
+  1: { label: "CLEVER", symbol: "[2]", hex: "#4ade80", bg: "rgba(74, 222, 128, 0.14)" },
+  2: { label: "TRICKY", symbol: "[3]", hex: "#38bdf8", bg: "rgba(56, 189, 248, 0.14)" },
+  3: { label: "WORDPLAY", symbol: "[4]", hex: "#c084fc", bg: "rgba(192, 132, 252, 0.14)" },
 };
 
 export const CLUSTER_PUZZLES: readonly ClusterPuzzleSpec[] = [
@@ -288,7 +288,7 @@ export function evaluateClusterSubmission(
 }
 
 export function buildClusterShareGrid(snap: WordClustersSnapshot): string {
-  const rows = snap.guessHistory.map((row) => row.map((t) => TIER_COLORS[t].emoji).join(""));
+  const rows = snap.guessHistory.map((row) => row.map((t) => TIER_COLORS[t].symbol).join(" "));
   return `INKWELL · WORD CLUSTERS (${snap.title})\n${rows.join("\n")}`;
 }
 

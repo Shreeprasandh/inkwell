@@ -65,7 +65,7 @@ export function useAnimatedDieRoll() {
       if (!mountedRef.current) return;
       if (finalFace === 6) {
         sfx.diceSix();
-        emitAsciiFx("dice", { label: "★ ROLLED A 6! ★", shape: "fountain-embers" });
+        emitAsciiFx("dice", { label: "CRITICAL SIX!", shape: "fountain-embers" });
       } else {
         sfx.dieLand();
       }
@@ -129,7 +129,7 @@ export function AsciiDie({
         }}
       >
         <div className="text-[9px] tracking-[0.2em] text-[#858585] mb-1 text-center">
-          {rolling ? "TUMBLING" : isSixLanded ? "★ CRITICAL SIX ★" : "DICE TRAY"}
+          {rolling ? "TUMBLING" : isSixLanded ? "CRITICAL SIX" : "DICE TRAY"}
         </div>
         <pre
           key={rolling ? "rolling" : `land-${landCount}-${value}`}

@@ -23,6 +23,7 @@ import {
 import { getActiveMatchSeed, getMatchRng } from "@/lib/games/rng";
 import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
+import { humanThinkMs } from "@/lib/ai/timing";
 
 type FiveDiceIntent =
   | { type: "SET_PLAYERS"; count: number }
@@ -259,7 +260,7 @@ export function FiveDiceGame({ config, remote, onMatchEnd, onStatusChange, onSco
       } else if (decision.kind === "SCORE") {
         handleHostIntent({ type: "SCORE", category: decision.category }, ((cur.turnIdx + 1) as SeatNumber));
       }
-    }, 680);
+    }, humanThinkMs(config.difficulty, "quick"));
     return () => clearTimeout(t);
   }, [botTurnActive, snap.turnIdx, snap.rollsLeft, snap.round, config.difficulty, isSeatBot, handleHostIntent, getSharedSeatLabel, triggerRollAnim, pushState]);
 

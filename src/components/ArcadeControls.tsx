@@ -70,8 +70,8 @@ export function ArcadeKeyControls({
     return (
       <div className="flex flex-wrap items-center justify-between gap-2.5 w-full max-w-[460px]">
         <div className="flex items-center gap-2">
-          <HoldButton label="[ ◀ ]" accentColor={primaryColor} {...bind("ArrowLeft")} className="px-4 sm:px-5" />
-          <HoldButton label="[ ▶ ]" accentColor={primaryColor} {...bind("ArrowRight")} className="px-4 sm:px-5" />
+          <HoldButton label="[ < ]" accentColor={primaryColor} {...bind("ArrowLeft")} className="px-4 sm:px-5" />
+          <HoldButton label="[ > ]" accentColor={primaryColor} {...bind("ArrowRight")} className="px-4 sm:px-5" />
         </div>
         <HoldButton label="[ FIRE (SPACE) ]" accentColor={secondaryColor} {...bind("Space")} />
       </div>
@@ -82,8 +82,8 @@ export function ArcadeKeyControls({
     return (
       <div className="flex flex-wrap items-center justify-between gap-2.5 w-full max-w-[460px]">
         <div className="flex items-center gap-2">
-          <HoldButton label="[ ◀ MOVE ]" accentColor={primaryColor} {...bind("ArrowLeft")} />
-          <HoldButton label="[ MOVE ▶ ]" accentColor={primaryColor} {...bind("ArrowRight")} />
+          <HoldButton label="[ < MOVE ]" accentColor={primaryColor} {...bind("ArrowLeft")} />
+          <HoldButton label="[ MOVE > ]" accentColor={primaryColor} {...bind("ArrowRight")} />
         </div>
         <HoldButton label="[ LAUNCH / FIRE ]" accentColor={secondaryColor} {...bind("Space")} />
       </div>
@@ -93,12 +93,12 @@ export function ArcadeKeyControls({
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 w-full max-w-[540px]">
       <div className="flex items-center gap-1.5 sm:gap-2">
-        <HoldButton label="[ ◀ RUN ]" accentColor={primaryColor} {...bind("ArrowLeft")} />
-        <HoldButton label="[ RUN ▶ ]" accentColor={primaryColor} {...bind("ArrowRight")} />
-        <HoldButton label="[ ▼ ]" accentColor="#22d3ee" {...bind("ArrowDown")} />
+        <HoldButton label="[ < RUN ]" accentColor={primaryColor} {...bind("ArrowLeft")} />
+        <HoldButton label="[ RUN > ]" accentColor={primaryColor} {...bind("ArrowRight")} />
+        <HoldButton label="[ v ]" accentColor="#22d3ee" {...bind("ArrowDown")} />
       </div>
       <div className="flex items-center gap-1.5 sm:gap-2">
-        <HoldButton label="[ ⚡ SPRINT ]" accentColor="#38bdf8" {...bind("VirtualSprint")} />
+        <HoldButton label="[ + SPRINT ]" accentColor="#38bdf8" {...bind("VirtualSprint")} />
         <HoldButton label="[ JUMP ]" accentColor={secondaryColor} {...bind("Space")} className="px-4 sm:px-5" />
       </div>
     </div>
@@ -127,7 +127,7 @@ export function DPadControls({ accentColor, onDirection }: DPadProps) {
         className="touch-none select-none px-5 py-2.5 min-h-[44px] text-xs font-bold border bg-[#070707] active:scale-[0.97] transition-transform cursor-pointer"
         style={{ borderColor: accentColor, color: accentColor }}
       >
-        [ ▲ UP ]
+        [ ^ UP ]
       </button>
       <div className="flex items-center gap-2">
         <button
@@ -139,7 +139,7 @@ export function DPadControls({ accentColor, onDirection }: DPadProps) {
           className="touch-none select-none px-4 sm:px-5 py-2.5 min-h-[44px] text-xs font-bold border bg-[#070707] active:scale-[0.97] transition-transform cursor-pointer"
           style={{ borderColor: accentColor, color: accentColor }}
         >
-          [ ◀ LEFT ]
+          {"[ < LEFT ]"}
         </button>
         <button
           type="button"
@@ -150,7 +150,7 @@ export function DPadControls({ accentColor, onDirection }: DPadProps) {
           className="touch-none select-none px-4 sm:px-5 py-2.5 min-h-[44px] text-xs font-bold border bg-[#070707] active:scale-[0.97] transition-transform cursor-pointer"
           style={{ borderColor: accentColor, color: accentColor }}
         >
-          [ ▼ DOWN ]
+          {"[ v DOWN ]"}
         </button>
         <button
           type="button"
@@ -161,7 +161,7 @@ export function DPadControls({ accentColor, onDirection }: DPadProps) {
           className="touch-none select-none px-4 sm:px-5 py-2.5 min-h-[44px] text-xs font-bold border bg-[#070707] active:scale-[0.97] transition-transform cursor-pointer"
           style={{ borderColor: accentColor, color: accentColor }}
         >
-          [ RIGHT ▶ ]
+          {"[ RIGHT > ]"}
         </button>
       </div>
     </div>

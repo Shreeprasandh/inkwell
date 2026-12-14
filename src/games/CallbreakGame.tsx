@@ -20,6 +20,7 @@ import {
 import { getMatchRng } from "@/lib/games/rng";
 import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
+import { humanThinkMs } from "@/lib/ai/timing";
 
 type CallbreakIntent =
   | { type: "SET_CONFIG"; mode?: CallbreakMode; maxRounds?: number }
@@ -294,7 +295,7 @@ export function CallbreakGame({ config, remote, onMatchEnd, onStatusChange, onSc
         const card = chooseCallbreakAiCard(cur, cur.turnIdx, config.difficulty);
         handleHostIntent({ type: "PLAY", cardId: card.id }, ((cur.turnIdx + 1) as SeatNumber));
       }
-    }, 620);
+    }, humanThinkMs(config.difficulty, "quick"));
     return () => clearTimeout(t);
   }, [botTurnActive, hostCore.turnIdx, hostCore.phase, hostCore.currentTrick.length, config.difficulty, isSeatBot, handleHostIntent]);
 

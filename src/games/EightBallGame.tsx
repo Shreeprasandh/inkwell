@@ -536,7 +536,7 @@ export function EightBallGame({
 
   useEffect(() => {
     if (!botTurnActive) return;
-    const delay = snap.phase === "AIMING" ? 860 : 650;
+    const delay = snap.phase === "AIMING" ? Math.round(1050 + Math.random() * 550) : 900;
     const t = setTimeout(() => {
       if (!mountedRef.current || shotInProgressRef.current) return;
       const cur = snapRef.current;

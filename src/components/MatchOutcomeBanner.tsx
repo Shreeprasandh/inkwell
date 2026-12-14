@@ -7,6 +7,7 @@ import { buildAsciiMatchReceipt, downloadMatchReceiptPng } from "@/lib/games/rec
 import type { GameStatEntry } from "@/lib/games/stats";
 import { copyTextWithFallback } from "@/lib/platform/device";
 import { sfx } from "@/lib/sound/sfx";
+import { UiIcon } from "@/components/InkwellIcons";
 
 export type MatchOutcomeKind = "win" | "lose" | "draw";
 
@@ -34,9 +35,9 @@ interface MatchOutcomeBannerProps {
 }
 
 const WIN_ART = [
-  "╔════════════════════════════════════╗",
-  "║      ★  M A T C H   W O N  ★       ║",
-  "╚════════════════════════════════════╝",
+  "+------------------------------------+",
+  "|         M A T C H   W O N          |",
+  "+------------------------------------+",
 ];
 
 const LOSE_ART = [
@@ -150,17 +151,20 @@ export function MatchOutcomeBanner({
             }`}
           >
             {duelBeat
-              ? `★ DUEL BEATEN · ${numericScore ?? 0} VS ${runMode.duel.targetScore} PTS (@${runMode.duel.challengerName})`
+              ? `DUEL BEATEN · ${numericScore ?? 0} VS ${runMode.duel.targetScore} PTS (@${runMode.duel.challengerName})`
               : duelTied
-                ? `≡ DUEL TIED · ${numericScore ?? 0} PTS VS @${runMode.duel.challengerName}`
+                ? `DUEL TIED · ${numericScore ?? 0} PTS VS @${runMode.duel.challengerName}`
                 : `@${runMode.duel.challengerName} DEFENDED TARGET (${numericScore ?? 0} / ${runMode.duel.targetScore} PTS)`}
           </div>
         )}
 
         {runMode?.kind === "daily" && (
-          <div className="w-full border border-[#854d0e] bg-[#422006]/30 px-3 py-1 text-[10px] font-bold tracking-widest text-[#f5c451] tabular-nums">
-            ★ DAILY CHALLENGE · {runMode.dateKey}
-            {typeof dailyStreak === "number" && dailyStreak > 0 ? ` · ${dailyStreak}D STREAK` : ""}
+          <div className="w-full border border-[#854d0e] bg-[#422006]/30 px-3 py-1 text-[10px] font-bold tracking-widest text-[#f5c451] tabular-nums inline-flex items-center justify-center gap-1.5">
+            <UiIcon kind="star-filled" className="w-3 h-3" />
+            <span>
+              DAILY CHALLENGE · {runMode.dateKey}
+              {typeof dailyStreak === "number" && dailyStreak > 0 ? ` · ${dailyStreak}D STREAK` : ""}
+            </span>
           </div>
         )}
 
@@ -172,8 +176,9 @@ export function MatchOutcomeBanner({
         )}
 
         {isNewBest && (
-          <div className="animate-tile-pop text-[11px] font-bold tracking-widest px-2.5 py-0.5 border border-[#facc15] text-[#facc15] tabular-nums">
-            ★ NEW PERSONAL BEST: {score} ★
+          <div className="animate-tile-pop text-[11px] font-bold tracking-widest px-2.5 py-0.5 border border-[#facc15] text-[#facc15] tabular-nums inline-flex items-center gap-1.5">
+            <UiIcon kind="star-filled" className="w-3 h-3" />
+            <span>NEW PERSONAL BEST: {score}</span>
           </div>
         )}
 
@@ -235,13 +240,16 @@ export function MatchOutcomeBanner({
             <button
               type="button"
               onClick={handleShareDuel}
-              className="px-3.5 py-2 text-xs font-bold border border-[#f5c451]/70 bg-[#f5c451]/10 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] transition-colors cursor-pointer active:scale-[0.98]"
+              className="px-3.5 py-2 text-xs font-bold border border-[#f5c451]/70 bg-[#f5c451]/10 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] transition-colors cursor-pointer active:scale-[0.98] inline-flex items-center gap-1.5"
             >
-              {duelCopied
-                ? "[ ✓ DUEL LINK COPIED ]"
-                : duelBeat
-                  ? "[ ⚔ CHALLENGE BACK ]"
-                  : "[ ⚔ SHARE DUEL ]"}
+              <UiIcon kind={duelCopied ? "check" : "duel"} className="w-3 h-3" />
+              <span>
+                {duelCopied
+                  ? "DUEL LINK COPIED"
+                  : duelBeat
+                    ? "CHALLENGE BACK"
+                    : "SHARE DUEL"}
+              </span>
             </button>
           )}
           <button

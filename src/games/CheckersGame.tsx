@@ -8,6 +8,7 @@ import { emitAsciiFx } from "@/lib/ascii/fx";
 import { getMatchRng } from "@/lib/games/rng";
 import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
+import { UiIcon } from "@/components/InkwellIcons";
 
 type Piece = 0 | 1 | 2 | 3 | 4;
 
@@ -455,7 +456,7 @@ export function CheckersGame({
                       className="w-6 h-6 sm:w-9 sm:h-9 md:w-10 md:h-10 rounded-full border-2 border-[#080506] bg-[#ef4444] text-[#080506] shadow-[0_2px_8px_rgba(0,0,0,0.9)] flex items-center justify-center ring-2 ring-[#fde68a] font-black text-xs sm:text-base md:text-lg leading-none"
                       title="P1 Crimson King"
                     >
-                      ♛
+                      <UiIcon kind="crown" className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </span>
                   ) : cell === 3 ? (
                     <span
@@ -469,7 +470,7 @@ export function CheckersGame({
                       className="w-6 h-6 sm:w-9 sm:h-9 md:w-10 md:h-10 rounded-full border-2 border-[#080506] bg-[#fde68a] text-[#080506] shadow-[0_2px_8px_rgba(0,0,0,0.9)] flex items-center justify-center ring-2 ring-[#ef4444]/80 font-black text-xs sm:text-base md:text-lg leading-none"
                       title="P2 Gold King"
                     >
-                      ♛
+                      <UiIcon kind="crown" className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </span>
                   ) : targetMove ? (
                     <span className="text-xs sm:text-base font-bold text-[#fde68a]">[◎]</span>

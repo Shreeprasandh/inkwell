@@ -158,20 +158,22 @@ export type MetroIntent =
   | { type: "AUCTION_BID"; amount: number }
   | { type: "AUCTION_PASS" }
   | { type: "BUILD_HOUSE"; tileIdx: number }
+  | { type: "BUILD_PAIR"; district: MetroDistrict }
   | { type: "SELL_HOUSE"; tileIdx: number }
   | { type: "MORTGAGE"; tileIdx: number }
   | { type: "UNMORTGAGE"; tileIdx: number }
   | { type: "PAY_DEBT" }
+  | { type: "AUTO_LIQUIDATE" }
   | { type: "DECLARE_BANKRUPTCY" }
   | { type: "PROPOSE_TRADE"; offer: Omit<MetroTradeOffer, "fromIdx"> }
   | { type: "RESPOND_TRADE"; accept: boolean }
   | { type: "END_TURN" };
 
 export const METRO_SEAT_META = [
-  { name: "AMBER", hex: "#f5c451", bot: "YOU", emblem: "◈" },
-  { name: "EMERALD", hex: "#34d399", bot: "LUNA", emblem: "◆" },
-  { name: "SKY", hex: "#38bdf8", bot: "NOVA", emblem: "▲" },
-  { name: "CORAL", hex: "#fb7185", bot: "KAI", emblem: "●" },
+  { name: "AMBER", hex: "#f5c451", bot: "YOU", emblem: "1" },
+  { name: "EMERALD", hex: "#34d399", bot: "LUNA", emblem: "2" },
+  { name: "SKY", hex: "#38bdf8", bot: "NOVA", emblem: "3" },
+  { name: "CORAL", hex: "#fb7185", bot: "KAI", emblem: "4" },
 ] as const;
 
 export const BANK_HOUSE_CAP = 24;
@@ -444,24 +446,36 @@ export function isOwnableTile(tile: MetroTileSpec): boolean {
   return tile.kind === "street" || tile.kind === "transit" || tile.kind === "utility";
 }
 
-export function getDistrictTiles(district: MetroDistrict): number[] {
-  return METRO_TILES.filter((t) => t.district === district).map((t) => t.idx);
+export function getDistrictTiles(
+  district: MetroDistrict,
+  tiles: readonly MetroTileSpec[] = METRO_TILES,
+): number[] {
+  return tiles.filter((t) => t.district === district).map((t) => t.idx);
 }
 
-export function getDistrictSibling(tileIdx: number): number | null {
-  const tile = METRO_TILES[tileIdx];
+export function getDistrictSibling(
+  tileIdx: number,
+  tiles: readonly MetroTileSpec[] = METRO_TILES,
+): number | null {
+  const tile = tiles[tileIdx];
   if (!tile?.district) return null;
-  const pair = getDistrictTiles(tile.district);
+  const pair = getDistrictTiles(tile.district, tiles);
   return pair.find((idx) => idx !== tileIdx) ?? null;
 }
 
 export function ownsFullDistrict(snap: MetroSnapshot, pIdx: number, district: MetroDistrict): boolean {
-  const pair = getDistrictTiles(district);
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
+  const pair = getDistrictTiles(district, tiles);
   return pair.length === 2 && pair.every((idx) => snap.owners[idx] === pIdx);
 }
 
-export function districtHasAnyUnmortgagedFullSet(snap: MetroSnapshot, pIdx: number, district: MetroDistrict): boolean {
-  const pair = getDistrictTiles(district);
+export function districtHasAnyUnmortgagedFullSet(
+  snap: MetroSnapshot,
+  pIdx: number,
+  district: MetroDistrict,
+): boolean {
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
+  const pair = getDistrictTiles(district, tiles);
   return pair.length === 2 && pair.every((idx) => snap.owners[idx] === pIdx && snap.mortgaged[idx] === 0);
 }
 
@@ -547,7 +561,8 @@ export function calculateTileRent(
 }
 
 export function canBuildHouse(snap: MetroSnapshot, pIdx: number, tileIdx: number): { ok: boolean; reason?: string } {
-  const tile = METRO_TILES[tileIdx];
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
+  const tile = tiles[tileIdx];
   const p = snap.players[pIdx];
   if (!tile || tile.kind !== "street" || !tile.district) return { ok: false, reason: "Not a street" };
   if (!p || p.bankrupt) return { ok: false, reason: "Out" };
@@ -557,7 +572,7 @@ export function canBuildHouse(snap: MetroSnapshot, pIdx: number, tileIdx: number
   }
   const cur = snap.houses[tileIdx] ?? 0;
   if (cur >= 4) return { ok: false, reason: "Max Tower built" };
-  const sibIdx = getDistrictSibling(tileIdx);
+  const sibIdx = getDistrictSibling(tileIdx, tiles);
   if (sibIdx !== null && cur > (snap.houses[sibIdx] ?? 0)) {
     return { ok: false, reason: "Build evenly on pair" };
   }
@@ -569,11 +584,12 @@ export function canBuildHouse(snap: MetroSnapshot, pIdx: number, tileIdx: number
 }
 
 export function canSellHouse(snap: MetroSnapshot, pIdx: number, tileIdx: number): { ok: boolean; reason?: string } {
-  const tile = METRO_TILES[tileIdx];
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
+  const tile = tiles[tileIdx];
   if (!tile || tile.kind !== "street" || snap.owners[tileIdx] !== pIdx) return { ok: false };
   const cur = snap.houses[tileIdx] ?? 0;
   if (cur <= 0) return { ok: false };
-  const sibIdx = getDistrictSibling(tileIdx);
+  const sibIdx = getDistrictSibling(tileIdx, tiles);
   if (sibIdx !== null && cur < (snap.houses[sibIdx] ?? 0)) {
     return { ok: false, reason: "Sell evenly on pair" };
   }
@@ -581,11 +597,12 @@ export function canSellHouse(snap: MetroSnapshot, pIdx: number, tileIdx: number)
 }
 
 export function canMortgageTile(snap: MetroSnapshot, pIdx: number, tileIdx: number): { ok: boolean; reason?: string } {
-  const tile = METRO_TILES[tileIdx];
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
+  const tile = tiles[tileIdx];
   if (!tile || !isOwnableTile(tile) || snap.owners[tileIdx] !== pIdx) return { ok: false };
   if (snap.mortgaged[tileIdx] === 1) return { ok: false, reason: "Already mortgaged" };
   if (tile.district) {
-    const pair = getDistrictTiles(tile.district);
+    const pair = getDistrictTiles(tile.district, tiles);
     if (pair.some((i) => (snap.houses[i] ?? 0) > 0)) {
       return { ok: false, reason: "Sell district houses first" };
     }
@@ -594,7 +611,8 @@ export function canMortgageTile(snap: MetroSnapshot, pIdx: number, tileIdx: numb
 }
 
 export function canUnmortgageTile(snap: MetroSnapshot, pIdx: number, tileIdx: number): { ok: boolean; reason?: string } {
-  const tile = METRO_TILES[tileIdx];
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
+  const tile = tiles[tileIdx];
   const p = snap.players[pIdx];
   if (!tile || !p || snap.owners[tileIdx] !== pIdx || snap.mortgaged[tileIdx] === 0) return { ok: false };
   const cost = getUnmortgageCost(tile);
@@ -603,14 +621,103 @@ export function canUnmortgageTile(snap: MetroSnapshot, pIdx: number, tileIdx: nu
 }
 
 export function canTradeTile(snap: MetroSnapshot, ownerIdx: number, tileIdx: number): boolean {
-  const tile = METRO_TILES[tileIdx];
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
+  const tile = tiles[tileIdx];
   if (!tile || !isOwnableTile(tile)) return false;
   if (snap.owners[tileIdx] !== ownerIdx || snap.mortgaged[tileIdx] === 1) return false;
   if (tile.district) {
-    const pair = getDistrictTiles(tile.district);
+    const pair = getDistrictTiles(tile.district, tiles);
     if (pair.some((i) => (snap.houses[i] ?? 0) > 0)) return false;
   }
   return true;
+}
+
+/** Returns whichever deed in a completed monopoly should be built next for even progression. */
+export function pickNextEvenBuildTile(snap: MetroSnapshot, pIdx: number, district: MetroDistrict): number | null {
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
+  const pair = getDistrictTiles(district, tiles);
+  const sorted = [...pair].sort((a, b) => (snap.houses[a] ?? 0) - (snap.houses[b] ?? 0));
+  for (const idx of sorted) {
+    if (canBuildHouse(snap, pIdx, idx).ok) return idx;
+  }
+  return null;
+}
+
+export function applyBuildHouse(
+  baseSnap: MetroSnapshot,
+  actorIdx: number,
+  tileIdx: number,
+  seatLabelFn: (idx: number) => string,
+): { snapshot: MetroSnapshot; builtTower: boolean } | null {
+  if (!canBuildHouse(baseSnap, actorIdx, tileIdx).ok) return null;
+  const next = cloneSnapshot(baseSnap);
+  const tile = getBoardTiles(next.boardId, next.boardSeed)[tileIdx];
+  next.players[actorIdx].cash -= tile.buildCost;
+  next.houses[tileIdx] += 1;
+  const level = next.houses[tileIdx];
+  const tag = level === 4 ? "TOWER" : `HOUSE #${level}`;
+  next.lastCallout = `${seatLabelFn(actorIdx)} BUILT ${tag} ON ${tile.short}`;
+  next.logs = appendLog(next.logs, `${seatLabelFn(actorIdx)} BUILT ${tag} AT ${tile.name} (-$${tile.buildCost})`);
+  return { snapshot: next, builtTower: level === 4 };
+}
+
+export function applySellHouse(
+  baseSnap: MetroSnapshot,
+  actorIdx: number,
+  tileIdx: number,
+  seatLabelFn: (idx: number) => string,
+): MetroSnapshot | null {
+  if (!canSellHouse(baseSnap, actorIdx, tileIdx).ok) return null;
+  const next = cloneSnapshot(baseSnap);
+  const tile = getBoardTiles(next.boardId, next.boardSeed)[tileIdx];
+  const cur = next.houses[tileIdx] ?? 0;
+  const halfCost = Math.floor(tile.buildCost / 2);
+  let targetLevel = cur - 1;
+  // Never exceed BANK_HOUSE_CAP when downgrading a Tower (4 -> 3 needs 3 houses in bank)
+  if (cur === 4) {
+    const supply = getBankSupply(next);
+    targetLevel = Math.min(3, supply.housesLeft);
+  }
+  const soldLevels = cur - targetLevel;
+  const refund = soldLevels * halfCost;
+  next.houses[tileIdx] = targetLevel;
+  next.players[actorIdx].cash += refund;
+  next.lastCallout = `${seatLabelFn(actorIdx)} SOLD ${soldLevels > 1 ? "TOWER" : "UPGRADE"} ON ${tile.short} (+$${refund})`;
+  next.logs = appendLog(next.logs, `${seatLabelFn(actorIdx)} SOLD ${soldLevels} LVL ON ${tile.name} (+$${refund})`);
+  return next;
+}
+
+export function applyAutoLiquidate(
+  baseSnap: MetroSnapshot,
+  debtorIdx: number,
+  seatLabelFn: (idx: number) => string,
+): { snapshot: MetroSnapshot; continueRollMove?: number } {
+  const debt = baseSnap.debt;
+  if (baseSnap.phase !== "DEBT_SETTLE" || !debt || debt.debtorIdx !== debtorIdx) {
+    return { snapshot: baseSnap };
+  }
+  let s = cloneSnapshot(baseSnap);
+  const tiles = getBoardTiles(s.boardId, s.boardSeed);
+  let safety = 0;
+  while (s.players[debtorIdx].cash < debt.amount && safety < 60) {
+    safety++;
+    const step = pickBotLiquidationAction(s, debtorIdx);
+    if (!step) break;
+    if (step.kind === "SELL_HOUSE") {
+      const res = applySellHouse(s, debtorIdx, step.tileIdx, seatLabelFn);
+      if (!res) break;
+      s = res;
+    } else {
+      const tile = tiles[step.tileIdx];
+      s.mortgaged[step.tileIdx] = 1;
+      s.players[debtorIdx].cash += tile.mortgage;
+      s.logs = appendLog(s.logs, `${seatLabelFn(debtorIdx)} AUTO-MORTGAGED ${tile.name} (+$${tile.mortgage})`);
+    }
+  }
+  if (s.players[debtorIdx].cash >= debt.amount) {
+    return settleOrBankrupt(s, debtorIdx, false, seatLabelFn);
+  }
+  return { snapshot: s };
 }
 
 export function createInitialMetroState(
@@ -727,7 +834,7 @@ export function createInitialMetroState(
 }
 
 function appendLog(logs: string[], entry: string): string[] {
-  return [entry, ...logs].slice(0, 6);
+  return [entry, ...logs].slice(0, 24);
 }
 
 export function findNextActiveSeat(players: MetroPlayerState[], fromIdx: number): number {
@@ -1175,6 +1282,7 @@ export function settleOrBankrupt(
       s.houses[i] = 0;
     }
   }
+  const transferPasses = debtor.bailPasses;
   debtor.cash = 0;
   debtor.bailPasses = 0;
   debtor.inLockup = false;
@@ -1182,6 +1290,7 @@ export function settleOrBankrupt(
 
   if (debt.creditorIdx !== "BANK") {
     s.players[debt.creditorIdx].cash += raisedCash;
+    s.players[debt.creditorIdx].bailPasses += transferPasses;
     for (let i = 0; i < 24; i++) {
       if (s.owners[i] === debtorIdx) s.owners[i] = debt.creditorIdx;
     }
@@ -1219,15 +1328,18 @@ export function applyTradeResponse(
 
   const fromP = s.players[tr.fromIdx];
   const toP = s.players[tr.toIdx];
+  const returnPhase: MetroPhase = s.dice !== null ? "MANAGE" : "ROLL_OR_BAIL";
+
   if (!fromP || !toP || fromP.bankrupt || toP.bankrupt) {
     s.trade = null;
-    s.phase = "MANAGE";
+    s.phase = returnPhase;
     return s;
   }
 
   if (!accept) {
     s.trade = null;
-    s.phase = "MANAGE";
+    s.tradeUsedThisTurn = false;
+    s.phase = returnPhase;
     s.lastCallout = `${seatLabelFn(responderIdx)} DECLINED TRADE`;
     s.logs = appendLog(s.logs, `${seatLabelFn(responderIdx)} DECLINED TRADE`);
     return s;
@@ -1241,7 +1353,7 @@ export function applyTradeResponse(
 
   if (!valid) {
     s.trade = null;
-    s.phase = "MANAGE";
+    s.phase = returnPhase;
     return s;
   }
 
@@ -1255,9 +1367,9 @@ export function applyTradeResponse(
   });
 
   s.trade = null;
-  s.phase = "MANAGE";
-  s.lastCallout = `DEAL CLOSED: ${seatLabelFn(tr.fromIdx)} ↔ ${seatLabelFn(tr.toIdx)}`;
-  s.logs = appendLog(s.logs, `TRADE COMPLETED (${seatLabelFn(tr.fromIdx)} ↔ ${seatLabelFn(tr.toIdx)})`);
+  s.phase = returnPhase;
+  s.lastCallout = `DEAL CLOSED: ${seatLabelFn(tr.fromIdx)} <-> ${seatLabelFn(tr.toIdx)}`;
+  s.logs = appendLog(s.logs, `TRADE COMPLETED (${seatLabelFn(tr.fromIdx)} <-> ${seatLabelFn(tr.toIdx)})`);
   return s;
 }
 
@@ -1272,11 +1384,12 @@ export function computeBotBuyDecision(
   difficulty: "casual" | "tactical" | "ruthless",
 ): boolean {
   const bot = snap.players[botIdx];
-  const tile = getBoardTiles(snap.boardId, snap.boardSeed)[tileIdx];
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
+  const tile = tiles[tileIdx];
   if (!bot || bot.cash < tile.price) return false;
   const reserve = difficulty === "casual" ? 120 : difficulty === "tactical" ? 70 : 40;
   if (tile.district) {
-    const sib = getDistrictSibling(tileIdx);
+    const sib = getDistrictSibling(tileIdx, tiles);
     const completesMine = sib !== null && snap.owners[sib] === botIdx;
     const blocksRival = sib !== null && snap.owners[sib] !== -1 && snap.owners[sib] !== botIdx;
     if (completesMine || (difficulty !== "casual" && blocksRival)) {
@@ -1294,16 +1407,23 @@ export function computeBotAuctionBid(
   const a = snap.auction;
   const bot = snap.players[botIdx];
   if (!a || !bot) return { type: "PASS" };
-  const tile = getBoardTiles(snap.boardId, snap.boardSeed)[a.tileIdx];
-  const minRequired = a.highIdx === null ? a.minBid : a.highBid + 10;
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
+  const tile = tiles[a.tileIdx];
+  const minRequired = a.highIdx === null ? a.minBid : a.highBid + 5;
 
   let mult = difficulty === "casual" ? 0.85 : difficulty === "tactical" ? 1.05 : 1.15;
   if (tile.district) {
-    const sib = getDistrictSibling(a.tileIdx);
+    const sib = getDistrictSibling(a.tileIdx, tiles);
     const completesMine = sib !== null && snap.owners[sib] === botIdx;
     const blocksRival = sib !== null && snap.owners[sib] !== -1 && snap.owners[sib] !== botIdx;
     if (completesMine) mult = difficulty === "casual" ? 1.15 : difficulty === "tactical" ? 1.45 : 1.7;
     else if (blocksRival && difficulty !== "casual") mult = difficulty === "tactical" ? 1.25 : 1.45;
+  } else if (tile.kind === "transit") {
+    const hasOtherTransit = tiles.some((t) => t.kind === "transit" && t.idx !== tile.idx && snap.owners[t.idx] === botIdx);
+    if (hasOtherTransit) mult = difficulty === "casual" ? 1.1 : 1.4;
+  } else if (tile.kind === "utility") {
+    const hasOtherUtil = tiles.some((t) => t.kind === "utility" && t.idx !== tile.idx && snap.owners[t.idx] === botIdx);
+    if (hasOtherUtil) mult = difficulty === "casual" ? 1.05 : 1.3;
   }
 
   const reserve = difficulty === "ruthless" ? 30 : 80;
@@ -1318,23 +1438,34 @@ export function pickBotLiquidationAction(
   snap: MetroSnapshot,
   botIdx: number,
 ): { kind: "SELL_HOUSE" | "MORTGAGE"; tileIdx: number } | null {
-  // 1. Prefer unmortgaged singletons / non-monopoly tiles first? Houses first when built, else non-pair mortgages
+  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
+  const singletonMortgages: Array<{ idx: number; price: number }> = [];
+  const monopolyMortgages: Array<{ idx: number; price: number }> = [];
+
+  for (let i = 0; i < 24; i++) {
+    if (canMortgageTile(snap, botIdx, i).ok) {
+      const t = tiles[i];
+      const hasPair = t.district ? ownsFullDistrict(snap, botIdx, t.district) : false;
+      if (hasPair) monopolyMortgages.push({ idx: i, price: t.price });
+      else singletonMortgages.push({ idx: i, price: t.price });
+    }
+  }
+  // 1. Preserve monopoly houses by mortgaging loose non-monopoly deeds first
+  singletonMortgages.sort((a, b) => a.price - b.price);
+  if (singletonMortgages.length > 0) {
+    return { kind: "MORTGAGE", tileIdx: singletonMortgages[0].idx };
+  }
+  // 2. Downgrade built houses/towers legally (even-sell enforced)
   for (let i = 0; i < 24; i++) {
     if (canSellHouse(snap, botIdx, i).ok) {
       return { kind: "SELL_HOUSE", tileIdx: i };
     }
   }
-  const tiles = getBoardTiles(snap.boardId, snap.boardSeed);
-  const candidates: Array<{ idx: number; score: number }> = [];
-  for (let i = 0; i < 24; i++) {
-    if (canMortgageTile(snap, botIdx, i).ok) {
-      const t = tiles[i];
-      const hasPair = t.district ? ownsFullDistrict(snap, botIdx, t.district) : false;
-      candidates.push({ idx: i, score: hasPair ? t.price + 500 : t.price });
-    }
+  // 3. Last resort: mortgage cleared monopoly deeds
+  monopolyMortgages.sort((a, b) => a.price - b.price);
+  if (monopolyMortgages.length > 0) {
+    return { kind: "MORTGAGE", tileIdx: monopolyMortgages[0].idx };
   }
-  candidates.sort((a, b) => a.score - b.score);
-  if (candidates.length > 0) return { kind: "MORTGAGE", tileIdx: candidates[0].idx };
   return null;
 }
 
@@ -1378,8 +1509,10 @@ export function evaluateBotTradeOffer(
       const t = tiles[id];
       let v = t.price;
       if (t.district) {
-        const sib = getDistrictSibling(id);
-        if (sib !== null && snap.owners[sib] === perspectiveIdx) v *= 1.85;
+        const sib = getDistrictSibling(id, tiles);
+        if (sib !== null && (snap.owners[sib] === perspectiveIdx || deeds.includes(sib))) {
+          v *= 1.85;
+        }
       }
       score += v;
     }
@@ -1388,8 +1521,11 @@ export function evaluateBotTradeOffer(
 
   const botIdx = offer.toIdx;
   const gained = valueForSeat(offer.offerDeeds, offer.offerCash, botIdx);
-  const lost = valueForSeat(offer.askDeeds, offer.askCash, botIdx);
-  // Ruthless requires slight edge (+10%), Tactical takes fair deals (+0%), Casual accepts within -10%
+  // Protect against giving proposer a cheap monopoly without premium payment
+  const lostVsProposer = Math.max(
+    valueForSeat(offer.askDeeds, offer.askCash, botIdx),
+    difficulty === "casual" ? 0 : valueForSeat(offer.askDeeds, offer.askCash, offer.fromIdx) * 0.92,
+  );
   const factor = difficulty === "ruthless" ? 1.1 : difficulty === "tactical" ? 1.0 : 0.9;
-  return gained >= lost * factor;
+  return gained >= lostVsProposer * factor;
 }

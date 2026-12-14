@@ -292,7 +292,7 @@ export function WordClustersGame({ config, remote, onMatchEnd, onStatusChange, o
                 style={{ borderColor: style.hex, backgroundColor: style.bg }}
               >
                 <div className="text-xs font-black tracking-widest" style={{ color: style.hex }}>
-                  {style.emoji} {g.theme}
+                  {style.symbol} {g.theme}
                 </div>
                 <div className="text-[11px] font-bold text-[#f3f4f6] tracking-wider mt-0.5">
                   {g.words.join(" · ")}
@@ -367,7 +367,7 @@ export function WordClustersGame({ config, remote, onMatchEnd, onStatusChange, o
             onClick={handleCopyShare}
             className="px-4 py-2 text-xs font-bold border border-[#34d399] bg-[#34d399]/15 text-[#34d399] hover:bg-[#34d399]/25 cursor-pointer"
           >
-            {copiedGrid ? "[ ✓ EMOJI GRID COPIED ]" : "[ SHARE EMOJI GRID ]"}
+            {copiedGrid ? "[ RESULT GRID COPIED ]" : "[ SHARE RESULT GRID ]"}
           </button>
         </div>
       )}

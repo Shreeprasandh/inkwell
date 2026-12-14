@@ -128,13 +128,13 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     page,
   }) => {
     await page.goto("/");
-    await expect(page.getByText("★ DAILY CHALLENGE")).toBeVisible();
+    await expect(page.getByText("DAILY CHALLENGE").first()).toBeVisible();
     await expect(page.getByRole("button", { name: /SOLO DAILY/i })).toBeVisible();
 
     await page.goto("/?game=game2048&seed=DUEL77&target=120&by=RIVAL");
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator("header").getByText("2048")).toBeVisible();
-    await expect(page.getByText(/⚔ SCORE DUEL VS @RIVAL · SEED: DUEL77/)).toBeVisible();
+    await expect(page.getByText(/SCORE DUEL VS @RIVAL · SEED: DUEL77/)).toBeVisible();
     await expect(page.getByText(/TARGET: 120 PTS/)).toBeVisible();
 
     const gridCells = page.locator(".grid.grid-cols-4 > div");
@@ -148,9 +148,9 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
 
     // Exiting cleanly returns to Launcher and reload stays on Launcher
     await page.getByRole("button", { name: "[ ← INKWELL ]" }).click();
-    await expect(page.getByText("★ DAILY CHALLENGE")).toBeVisible();
+    await expect(page.getByText("DAILY CHALLENGE").first()).toBeVisible();
     await page.reload();
-    await expect(page.getByText("★ DAILY CHALLENGE")).toBeVisible();
+    await expect(page.getByText("DAILY CHALLENGE").first()).toBeVisible();
   });
 
   test("Rules modal Escape close & Downloads modal offline GitHub API fallback", async ({

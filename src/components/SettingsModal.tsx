@@ -26,6 +26,7 @@ import { computeEarnedBadges } from "@/lib/games/achievements";
 import { audioBus } from "@/lib/sound/audioBus";
 import { copyTextWithFallback } from "@/lib/platform/device";
 import { sfx } from "@/lib/sound/sfx";
+import { UiIcon } from "@/components/InkwellIcons";
 
 interface SettingsModalProps {
   onClose: () => void;
@@ -92,8 +93,9 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
     >
       <div className="w-full max-w-xl border border-[#2e2e2e] bg-[#0a0a0a] text-[#ededed] flex flex-col max-h-[90vh] animate-banner-wipe">
         <div className="px-4 py-3 border-b border-[#242424] flex items-center justify-between gap-2">
-          <span className="text-xs font-bold tracking-widest text-[#f5c451]">
-            ⚙ INKWELL — SETTINGS &amp; PROFILE
+          <span className="text-xs font-bold tracking-widest text-[#f5c451] inline-flex items-center gap-1.5">
+            <UiIcon kind="settings" className="w-3.5 h-3.5" />
+            <span>INKWELL — SETTINGS &amp; PROFILE</span>
           </span>
           <button
             type="button"
@@ -424,8 +426,10 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                   }`}
                 >
                   <div className="flex items-center justify-between font-bold">
-                    <span>{b.glyph}</span>
-                    <span className="tabular-nums text-[9px]">{b.progress}</span>
+                    <span className="inline-flex items-center gap-1">
+                      <UiIcon kind={b.unlocked ? "star-filled" : "star"} className="w-3 h-3" />
+                      <span className="tabular-nums text-[9px]">{b.progress}</span>
+                    </span>
                   </div>
                   <div className="font-bold truncate mt-0.5">{b.title}</div>
                 </div>

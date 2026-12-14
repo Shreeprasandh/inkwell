@@ -8,6 +8,7 @@ import { emitAsciiFx } from "@/lib/ascii/fx";
 import { getMatchRng } from "@/lib/games/rng";
 import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
+import { ChessPieceSvg } from "@/components/InkwellIcons";
 
 type Color = "w" | "b";
 type PieceKind = "p" | "n" | "b" | "r" | "q" | "k";
@@ -42,9 +43,13 @@ interface ChessMove {
   enPassant?: boolean;
 }
 
-const GLYPHS: Record<Color, Record<PieceKind, string>> = {
-  w: { k: "♔", q: "♕", r: "♖", b: "♗", n: "♘", p: "♙" },
-  b: { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" },
+const PIECE_CODES: Record<PieceKind, string> = {
+  k: "K",
+  q: "Q",
+  r: "R",
+  b: "B",
+  n: "N",
+  p: "P",
 };
 
 const ASCII_PIECES: Record<PieceKind, [string, string, string]> = {
@@ -521,7 +526,7 @@ export function ChessGame({
       if (captured) {
         sfx.capture();
         emitAsciiFx("capture");
-        const glyph = GLYPHS[captured.color][captured.kind];
+        const glyph = PIECE_CODES[captured.kind];
         if (captured.color === "w") {
           nextCapW = [...capturedW, glyph];
           setCapturedW(nextCapW);
@@ -538,7 +543,7 @@ export function ChessGame({
         ? m.castle === "K"
           ? "O-O"
           : "O-O-O"
-        : `${GLYPHS[state.turn][movingPiece.kind]} ${files[m.fc]}${8 - m.fr}→${files[m.tc]}${8 - m.tr}${
+        : `${PIECE_CODES[movingPiece.kind]} ${files[m.fc]}${8 - m.fr}->${files[m.tc]}${8 - m.tr}${
             promoChoice ? `=${promoChoice.toUpperCase()}` : ""
           }`;
       const nextLog = [notation, ...moveLog.slice(0, 15)];
@@ -813,7 +818,10 @@ export function ChessGame({
                             {ASCII_PIECES[sq.kind].join("\n")}
                           </pre>
                         ) : (
-                          <span className="text-xl sm:text-3xl md:text-4xl leading-none">{GLYPHS[sq.color][sq.kind]}</span>
+                          <ChessPieceSvg
+                            kind={sq.kind}
+                            className="w-6 h-6 sm:w-9 sm:h-9 md:w-11 md:h-11 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
+                          />
                         )
                       ) : target ? (
                         <span className="text-xs sm:text-sm font-bold">[·]</span>
@@ -840,9 +848,9 @@ export function ChessGame({
                   key={k}
                   type="button"
                   onClick={() => commitMove(pendingPromo, k)}
-                  className="w-12 h-12 border border-[#f5c451] bg-[#09090d] text-2xl text-[#f5c451] hover:bg-[#f5c451]/15 cursor-pointer"
+                  className="w-12 h-12 border border-[#f5c451] bg-[#09090d] text-[#f5c451] hover:bg-[#f5c451]/15 cursor-pointer flex items-center justify-center"
                 >
-                  {GLYPHS[state.turn][k]}
+                  <ChessPieceSvg kind={k} className="w-7 h-7" />
                 </button>
               ))}
             </div>

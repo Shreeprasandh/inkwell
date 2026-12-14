@@ -23,6 +23,7 @@ import {
 } from "@/lib/ai/types";
 import { clearHudState, emitAsciiFx, useGameFx, type AsciiFxKind, type AsciiFxPayload } from "@/lib/ascii/fx";
 import { AmbientAsciiField } from "@/components/AmbientAsciiField";
+import { GameGlyph, UiIcon } from "@/components/InkwellIcons";
 import { MatchOutcomeBanner, type MatchOutcomeKind } from "@/components/MatchOutcomeBanner";
 import { RulesModal } from "@/components/RulesModal";
 import { SettingsModal } from "@/components/SettingsModal";
@@ -367,12 +368,13 @@ export function GameShell({
   // Typewriter reveal for dialogue
   useEffect(() => {
     if (!commentary) return;
+    // Humanized typing rhythm for dialogue
     let idx = 0;
     const timer = setInterval(() => {
       idx++;
       setTypedState({ source: commentary, count: idx });
       if (idx >= commentary.length) clearInterval(timer);
-    }, 18);
+    }, 26);
     return () => clearInterval(timer);
   }, [commentary]);
 
@@ -447,8 +449,9 @@ export function GameShell({
             </button>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span style={{ color: game.palette.primary }} className="text-sm sm:text-base font-bold">
-                  {game.glyph} {game.title}
+                <span style={{ color: game.palette.primary }} className="inline-flex items-center gap-1.5 text-sm sm:text-base font-bold">
+                  <GameGlyph id={game.id} className="w-4 h-4 shrink-0" />
+                  <span>{game.title}</span>
                 </span>
                 <span className="text-[11px] px-1.5 py-0.5 border border-[#242424] text-[#858585] tabular-nums">
                   #{game.code}
@@ -473,9 +476,10 @@ export function GameShell({
                   sfx.click();
                   setShowKeys((v) => !v);
                 }}
-                className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer"
+                className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer inline-flex items-center gap-1"
               >
-                {showKeys ? "[ × KEYS ]" : "[ ⌨ KEYS ]"}
+                <UiIcon kind={showKeys ? "close" : "keys"} className="w-3 h-3" />
+                <span>KEYS</span>
               </button>
             )}
             <button
@@ -497,9 +501,10 @@ export function GameShell({
                 if (!nextMuted) sfx.click();
               }}
               title="Quick mute/unmute audio"
-              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer"
+              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer inline-flex items-center gap-1"
             >
-              {prefs.sfxMuted && prefs.musicMuted ? "[ ♪ OFF ]" : "[ ♪ ON ]"}
+              <UiIcon kind={prefs.sfxMuted && prefs.musicMuted ? "sound-off" : "sound-on"} className="w-3 h-3" />
+              <span>{prefs.sfxMuted && prefs.musicMuted ? "OFF" : "ON"}</span>
             </button>
             <button
               type="button"
@@ -509,13 +514,14 @@ export function GameShell({
               }}
               aria-pressed={expandedBoard}
               title="Toggle enlarged game board view"
-              className={`px-2 sm:px-2.5 py-1.5 text-[11px] border cursor-pointer transition-colors ${
+              className={`px-2 sm:px-2.5 py-1.5 text-[11px] border cursor-pointer transition-colors inline-flex items-center gap-1 ${
                 expandedBoard
                   ? "border-[#f5c451] bg-[#f5c451]/15 text-[#f5c451] font-bold"
                   : "border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed]"
               }`}
             >
-              {expandedBoard ? "[ ⊡ COMPACT ]" : "[ ⛶ ENLARGE ]"}
+              <UiIcon kind={expandedBoard ? "compact" : "expand"} className="w-3 h-3" />
+              <span>{expandedBoard ? "COMPACT" : "ENLARGE"}</span>
             </button>
             <button
               type="button"
@@ -523,9 +529,10 @@ export function GameShell({
                 sfx.click();
                 setShowSettings(true);
               }}
-              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed] cursor-pointer"
+              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed] cursor-pointer inline-flex items-center gap-1"
             >
-              [ ⚙ SETTINGS ]
+              <UiIcon kind="settings" className="w-3 h-3" />
+              <span>SETTINGS</span>
             </button>
             {!remote && onRetrySeed && (runMode?.kind === "daily" || runMode?.kind === "duel") && (
               <button
@@ -579,8 +586,9 @@ export function GameShell({
           <div className="border border-[#854d0e] bg-[#0a0a0a] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] tracking-wider tabular-nums">
             {runMode.kind === "daily" ? (
               <>
-                <span className="text-[#f5c451] font-bold">
-                  ★ DAILY CHALLENGE · {runMode.dateKey} · SEED: {runMode.seed}
+                <span className="text-[#f5c451] font-bold inline-flex items-center gap-1.5">
+                  <UiIcon kind="star-filled" className="w-3 h-3" />
+                  <span>DAILY CHALLENGE · {runMode.dateKey} · SEED: {runMode.seed}</span>
                 </span>
                 <span className="text-[#d4d4d4]">
                   {dailyStats.currentStreak > 0 ? `STREAK ${dailyStats.currentStreak}D · ` : ""}
@@ -591,8 +599,9 @@ export function GameShell({
               </>
             ) : (
               <>
-                <span className="text-[#f5c451] font-bold">
-                  ⚔ SCORE DUEL VS @{runMode.duel.challengerName} · SEED: {runMode.seed}
+                <span className="text-[#f5c451] font-bold inline-flex items-center gap-1.5">
+                  <UiIcon kind="duel" className="w-3 h-3" />
+                  <span>SCORE DUEL VS @{runMode.duel.challengerName} · SEED: {runMode.seed}</span>
                 </span>
                 <span
                   className={

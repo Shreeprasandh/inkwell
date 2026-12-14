@@ -29,7 +29,7 @@ export function computeEarnedBadges(
   return [
     {
       id: "first-win",
-      glyph: "✦",
+      glyph: "+",
       title: "FIRST SPARK",
       desc: "Claim your first Inkwell victory",
       unlocked: wins >= 1,
@@ -37,7 +37,7 @@ export function computeEarnedBadges(
     },
     {
       id: "regular",
-      glyph: "◈",
+      glyph: "#",
       title: "ARCADE REGULAR",
       desc: "Complete 10 total matches",
       unlocked: played >= 10,
@@ -45,7 +45,7 @@ export function computeEarnedBadges(
     },
     {
       id: "parlor-shark",
-      glyph: "♠",
+      glyph: "A",
       title: "PARLOR SHARK",
       desc: "Earn 25 total victories",
       unlocked: wins >= 25,
@@ -53,7 +53,7 @@ export function computeEarnedBadges(
     },
     {
       id: "hot-hand",
-      glyph: "★",
+      glyph: "*",
       title: "HOT HAND",
       desc: "Reach a 5-game win streak in one title",
       unlocked: maxStreak >= 5,
@@ -61,7 +61,7 @@ export function computeEarnedBadges(
     },
     {
       id: "daily-devotee",
-      glyph: "☀",
+      glyph: "D",
       title: "DAILY DEVOTEE",
       desc: "Hold a 3-day Daily Challenge streak",
       unlocked: daily.bestStreak >= 3,
@@ -69,7 +69,7 @@ export function computeEarnedBadges(
     },
     {
       id: "explorer",
-      glyph: "▤",
+      glyph: "=",
       title: "CARTRIDGE EXPLORER",
       desc: "Play 10 different Inkwell cartridges",
       unlocked: distinctPlayed >= 10,
@@ -77,7 +77,7 @@ export function computeEarnedBadges(
     },
     {
       id: "collector",
-      glyph: "⑧",
+      glyph: "8",
       title: "GRAND COLLECTOR",
       desc: "Play 25 different Inkwell cartridges",
       unlocked: distinctPlayed >= 25,
@@ -85,7 +85,7 @@ export function computeEarnedBadges(
     },
     {
       id: "centurion",
-      glyph: "♛",
+      glyph: "K",
       title: "CENTURION",
       desc: "Complete 100 total arcade matches",
       unlocked: played >= 100,

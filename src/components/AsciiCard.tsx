@@ -1,6 +1,7 @@
 "use client";
 
 import { isRedSuit } from "@/lib/games/cards";
+import { ChessPieceSvg, SuitSvg, UiIcon } from "@/components/InkwellIcons";
 
 export type UnoColorKey = "R" | "G" | "B" | "Y" | "W";
 export type UnoKindKey =
@@ -30,14 +31,6 @@ export const UNO_COLOR_STYLE: Record<
   Y: { name: "YLW", tag: "YL", hex: "#facc15", tint: "rgba(250, 204, 21, 0.13)" },
   W: { name: "WILD", tag: "WD", hex: "#f5f5f5", tint: "rgba(255, 255, 255, 0.08)" },
 };
-
-function playingCenterGlyph(rank: string, suit: string): string {
-  if (rank === "K") return "♔";
-  if (rank === "Q") return "♕";
-  if (rank === "J") return "♗";
-  if (rank === "A") return suit === "♠" ? "♠✦" : suit;
-  return suit;
-}
 
 export function PlayingCardView({
   rank,
@@ -126,23 +119,23 @@ export function PlayingCardView({
       <div className="flex items-start justify-between leading-none font-bold">
         <span className="flex flex-col items-center">
           <span>{rank}</span>
-          <span className="text-[9px] opacity-85">{suit}</span>
+          <SuitSvg suit={suit} className="w-2.5 h-2.5 opacity-90" />
         </span>
-        {wild && <span className="text-[9px] text-[#facc15]">★</span>}
+        {wild && <UiIcon kind="star-filled" className="w-2.5 h-2.5 text-[#facc15]" />}
       </div>
 
-      <div
-        className={`text-center leading-none font-bold ${
-          size === "lg" ? "text-xl" : size === "sm" ? "text-sm" : "text-base"
-        }`}
-      >
-        {playingCenterGlyph(rank, suit)}
+      <div className="flex items-center justify-center leading-none font-bold">
+        {rank === "K" || rank === "Q" || rank === "J" ? (
+          <ChessPieceSvg kind={rank === "K" ? "k" : rank === "Q" ? "q" : "b"} className={size === "lg" ? "w-6 h-6" : size === "sm" ? "w-4 h-4" : "w-5 h-5"} />
+        ) : (
+          <SuitSvg suit={suit} className={size === "lg" ? "w-6 h-6" : size === "sm" ? "w-3.5 h-3.5" : "w-5 h-5"} />
+        )}
       </div>
 
       <div className="flex items-end justify-end leading-none font-bold opacity-80 rotate-180">
         <span className="flex flex-col items-center">
           <span>{rank}</span>
-          <span className="text-[9px]">{suit}</span>
+          <SuitSvg suit={suit} className="w-2.5 h-2.5" />
         </span>
       </div>
     </div>

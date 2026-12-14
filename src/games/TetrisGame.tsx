@@ -578,7 +578,7 @@ export function TetrisGame({
           }}
           className="touch-none flex-1 py-2.5 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#070707] cursor-pointer active:scale-95"
         >
-          [ ◀ ]
+          {"[ < ]"}
         </button>
         <button
           type="button"
@@ -594,7 +594,7 @@ export function TetrisGame({
           }}
           className="touch-none flex-1 py-2.5 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#070707] cursor-pointer active:scale-95"
         >
-          [ ▼ ]
+          [ v ]
         </button>
         <button
           type="button"
@@ -604,7 +604,7 @@ export function TetrisGame({
           }}
           className="touch-none flex-1 py-2.5 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#070707] cursor-pointer active:scale-95"
         >
-          [ ▶ ]
+          {"[ > ]"}
         </button>
         <button
           type="button"

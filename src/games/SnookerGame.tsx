@@ -526,7 +526,7 @@ export function SnookerGame({
 
   useEffect(() => {
     if (!botTurnActive) return;
-    const delay = snap.phase === "FOUL_CHOICE" ? 650 : 880;
+    const delay = snap.phase === "FOUL_CHOICE" ? 950 : Math.round(1050 + Math.random() * 550);
     const t = setTimeout(() => {
       if (!mountedRef.current || shotInProgressRef.current) return;
       const cur = snapRef.current;

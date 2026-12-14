@@ -7,6 +7,7 @@ import {
   usePwaInstallPrompt,
 } from "@/lib/platform/device";
 import { sfx } from "@/lib/sound/sfx";
+import { UiIcon } from "@/components/InkwellIcons";
 
 interface ReleaseAsset {
   name: string;
@@ -191,7 +192,7 @@ export function DownloadsModal({ onClose }: DownloadsModalProps) {
                     className="w-full flex items-center justify-between gap-2 border border-[#f5c451] bg-[#f5c451]/10 hover:bg-[#f5c451] text-[#f5c451] hover:text-[#070707] px-3 py-2 font-bold transition-colors"
                   >
                     <span>↓ DOWNLOAD MACOS (.DMG / .ZIP)</span>
-                    <span>↗</span>
+                    <UiIcon kind="arrow-ur" className="w-3 h-3" />
                   </a>
                 )}
 
@@ -297,7 +298,7 @@ export function DownloadsModal({ onClose }: DownloadsModalProps) {
                     className="w-full flex items-center justify-between gap-2 border border-[#f5c451] bg-[#f5c451]/10 hover:bg-[#f5c451] text-[#f5c451] hover:text-[#070707] px-3 py-2 font-bold transition-colors"
                   >
                     <span>↓ DOWNLOAD WINDOWS (.EXE)</span>
-                    <span>↗</span>
+                    <UiIcon kind="arrow-ur" className="w-3 h-3" />
                   </a>
                 )}
 
@@ -383,9 +384,11 @@ export function DownloadsModal({ onClose }: DownloadsModalProps) {
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => sfx.click()}
-                  className="px-2.5 py-1 border border-[#242424] hover:border-[#ededed] text-[#a3a3a3] hover:text-[#ededed] text-[11px]"
+                  className="px-2.5 py-1 border border-[#242424] hover:border-[#ededed] text-[#a3a3a3] hover:text-[#ededed] text-[11px] inline-flex items-center gap-1"
                 >
-                  [ ALL GITHUB RELEASES ↗ ]
+                  <span>[ ALL GITHUB RELEASES</span>
+                  <UiIcon kind="arrow-ur" className="w-3 h-3" />
+                  <span>]</span>
                 </a>
               </div>
             </div>

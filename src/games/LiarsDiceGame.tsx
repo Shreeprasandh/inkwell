@@ -11,7 +11,7 @@ import { PrivacyCurtain } from "@/components/PrivacyCurtain";
 import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
 
-const FACES = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
+const FACES = ["", "1", "2", "3", "4", "5", "6"];
 const SEAT_COLORS = ["#fbbf24", "#f43f5e", "#4ade80", "#38bdf8"] as const;
 const BOT_NAMES = ["LUNA", "NOVA", "KAI"] as const;
 

@@ -464,7 +464,7 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
       const { shot, strikerPos } = computeCarromAiShot(cur, bodiesRef.current, tableRef.current, config.difficulty, rng);
       aimAngleRef.current = Math.atan2(shot.vy, shot.vx);
       startHostShot(shot, strikerPos.x, strikerPos.y);
-    }, 820);
+    }, Math.round(1050 + Math.random() * 500));
     return () => clearTimeout(t);
   }, [botTurnActive, snap.phase, snap.turnIdx, config.difficulty, startHostShot]);
 

@@ -47,7 +47,7 @@ interface Shockwave {
 
 const KOI_RIGHT = "><((º>";
 const KOI_LEFT = "<º))><";
-const ICON_POOL = ["♔", "♠", "♥", "♦", "♣", "▲", "▣", "★", "⚄", "◈", "#"];
+const ICON_POOL = ["K", "S", "H", "D", "C", "+", "#", "*", "6", "◈", "$"];
 const CONTOUR_RAMP = " ·:;+*";
 const MATRIX_GLYPHS = "01+*◈#=:";
 

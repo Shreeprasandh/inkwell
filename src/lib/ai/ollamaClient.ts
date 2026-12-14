@@ -15,252 +15,315 @@ export type DialogueMood =
   | "draw";
 
 const RECENT_LINES: string[] = [];
+let lastRoutineMoveCommentAt = 0;
 
 function pickFresh(pool: string[]): string {
   const candidates = pool.filter((line) => !RECENT_LINES.includes(line));
   const source = candidates.length > 0 ? candidates : pool;
   const chosen = source[Math.floor(Math.random() * source.length)];
   RECENT_LINES.push(chosen);
-  if (RECENT_LINES.length > 14) RECENT_LINES.shift();
+  if (RECENT_LINES.length > 18) RECENT_LINES.shift();
   return chosen;
 }
 
 const MOOD_POOLS: Record<DialogueMood, string[]> = {
   move: [
-    "Alright, let's see how you answer this.",
-    "Took me a second to spot that — your turn.",
-    "Hmm. Okay, I'll go here.",
-    "Not bad. Let's keep it moving.",
-    "Wait, let me double-check that lane... yeah, this one.",
-    "Putting a little pressure on you now.",
-    "Interesting choice earlier. Here's mine.",
-    "Playing it steady for a moment.",
-    "You're making me actually think here.",
-    "Let's test this side of the board.",
+    "hmm okay, let's see what you do with that",
+    "took a second to decide, your turn",
+    "alright, keeping it steady here",
+    "wait let me try this angle",
+    "okay your move, no rush",
+    "actually you're making me think here",
+    "let's see how this plays out",
+    "alright putting a tiny bit of pressure on",
+    "fair enough, here's mine",
+    "testing this side for a sec",
   ],
   capture: [
-    "Ooh, couldn't pass that up.",
-    "I'll take that, thank you.",
-    "Caught that one! Your move.",
-    "Clean hit — sorry not sorry.",
-    "Saw that opening a turn ago.",
-    "And that piece is mine.",
-    "Nice trade? Let's find out.",
+    "ooh couldn't leave that sitting there",
+    "snagged that one, your go",
+    "haha spotted that a turn ago",
+    "okay nice trade or did i just blunder?",
+    "gotta take that opening",
+    "sorry not sorry on that one",
+    "and boom, grabbed it",
   ],
   big_play: [
-    "Whoa, did you see that setup coming?",
-    "Okay, that felt huge. Back to you.",
-    "Boom! That changes the whole board.",
-    "Finally lined that one up!",
-    "Oh man, things just got real.",
-    "Hold on — I might actually pull ahead here.",
+    "wait did you see that setup coming?!",
+    "okay that felt massive",
+    "oof that shifts the whole board",
+    "finally lined that up properly",
+    "hold on, things just got spicy",
+    "okay now we're playing",
   ],
   setback: [
-    "Ugh, walked right into that one.",
-    "Okay okay, good move. Give me a second.",
-    "Ouch. That actually hurt.",
-    "Wait, how did I miss that?!",
-    "Alright, you got me there. Recovering...",
-    "That was sneaky. Respect.",
+    "ugh walked right into that",
+    "wait how did i miss that line?!",
+    "ouch okay that actually stung",
+    "alright fair play, give me a sec",
+    "yikes you cooked me there",
+    "okay that was sneaky, respect",
   ],
   win: [
-    "GG! That was a seriously good match.",
-    "Yes! Barely pulled that off — rematch?",
-    "Check and done. Wanna run it back?",
-    "Okay, I'm hyped. Best two out of three?",
-    "Clean finish. You had me sweating earlier though.",
+    "gg! that was way too close lol",
+    "barely pulled that off, run it back?",
+    "okay i'm hyped, best two out of three?",
+    "clean finish, you had me sweating though",
+    "gg! seriously good match",
   ],
   lose: [
-    "GG — you completely outplayed me there.",
-    "Fair play, I didn't see the counter in time.",
-    "Alright, you win this round. Rematch right now.",
-    "Okay, that was clean. I'm taking notes.",
-    "You got me! Let's go again.",
+    "gg, you totally outread me there",
+    "alright fair play, rematch right now",
+    "okay that was clean, taking notes",
+    "didn't see that counter in time, gg!",
+    "you got me lol, let's go again",
   ],
   draw: [
-    "Dead even! Nobody gave an inch.",
-    "A tie? No way — we have to settle this.",
-    "Stalemate. Neither of us blinked.",
+    "dead even, nobody gave an inch",
+    "a tie?? nah we gotta break that",
+    "stalemate lol neither of us blinked",
   ],
 };
 
 const GAME_FLAVOR: Record<string, Partial<Record<DialogueMood, string[]>>> = {
   Chess: {
     move: [
-      "Developing slow and steady. Your move.",
-      "Keeping the king safe for now.",
-      "Watch that diagonal — just saying.",
-      "Okay, central tension is rising.",
+      "developing slow for now, your move",
+      "keeping the king tucked away",
+      "watch that diagonal btw",
+      "central tension is getting real",
     ],
     capture: [
-      "Snagged that material. Your counter?",
-      "One fewer defender on your side.",
+      "snagged that piece, what's the counter?",
+      "one less defender over there",
+    ],
+  },
+  Checkers: {
+    move: [
+      "sliding forward, watch the double jump",
+      "trying to slip into your back row",
+    ],
+    capture: [
+      "yoink! cleared the lane",
+    ],
+  },
+  Reversi: {
+    move: [
+      "chasing edges before corners open up",
+      "careful giving away a corner square",
+    ],
+    big_play: [
+      "corner locked! whole row flipped",
+    ],
+  },
+  "Connect 4": {
+    move: [
+      "stacking the middle, your turn",
+      "had to block that before it got ugly",
+    ],
+  },
+  "Dots & Boxes": {
+    move: [
+      "playing carefully around that 3-wall box",
+      "don't give up the whole chain now",
+    ],
+    capture: [
+      "closed the box, free bonus turn!",
+    ],
+  },
+  SOS: {
+    move: [
+      "slipping an S in here, watch out",
+      "hmm trying not to hand you a free SOS",
+    ],
+    capture: [
+      "spotted the SOS line, bonus move!",
+    ],
+  },
+  Bingo: {
+    move: [
+      "crossed that one off, your call next",
+      "getting really close to line four...",
+    ],
+    big_play: [
+      "completed a line! racing to five",
     ],
   },
   Battleship: {
     move: [
-      "Sending a shot into the dark...",
-      "Trying a fresh sector this time.",
-      "Waters are quiet... too quiet.",
+      "taking a shot in the dark here...",
+      "testing a fresh quadrant",
+      "waters feel way too quiet",
     ],
     capture: [
-      "Direct hit! Wait, which ship is that?",
-      "Splash turned into smoke — I'm locking onto that line!",
+      "direct hit! staying right on that line",
+      "smoke spotted, locking in nearby",
     ],
   },
   "Liar's Dice": {
     move: [
-      "Looking right at my dice... yeah, I'm raising.",
-      "Relax, I definitely have those.",
-      "Your turn — trust me or call it.",
+      "checking my cup... yeah i'm raising",
+      "relax, i definitely have at least two of those",
+      "your call — trust me or call bluff",
     ],
     big_play: [
-      "Called it! Knew you were bluffing!",
-      "Look at those 1s saving the whole bid.",
+      "called it! knew you were bluffing lol",
     ],
   },
   "Snakes & Ladders": {
     big_play: [
-      "Ladder! See you at the top!",
-      "Haha, straight up the board!",
+      "ladder!! see you at the top",
+      "haha straight up the board",
     ],
     setback: [
-      "Noooo, not that snake right near the end!",
-      "Sliding all the way back down... brutal.",
+      "noooo not the snake right near 100",
+      "sliding all the way back down is brutal",
+    ],
+  },
+  Ludo: {
+    move: [
+      "rolling to bring another token out",
+      "inching closer to home stretch",
+    ],
+    capture: [
+      "sent your token back to yard! bonus roll!",
     ],
   },
   "Arena Duel": {
     capture: [
-      "Clean hit! How's your HP holding up?",
-      "Right through the guard!",
+      "clean hit! how's your hp looking?",
+      "caught you right through the guard",
     ],
     big_play: [
-      "Full Overdrive! Take that!",
-      "Heavy cleave landed square!",
+      "full overdrive!! take that",
     ],
   },
   "Metro Business": {
     move: [
-      "Rolling past Payday — watch the Sovereign district.",
-      "Every declined deed hits the auction block. Ready to bid?",
-      "Keep liquid cash handy before stepping onto an emerald tower.",
+      "keeping liquid cash before stepping past payday",
+      "careful declining good deeds, auctions get spicy",
+      "eyeing a monopoly pair right now",
+    ],
+    big_play: [
+      "district locked and houses going up!",
     ],
     setback: [
-      "Oof — landing on a built district hurts the ledger!",
-      "Time to mortgage a corner deed or sell off some houses!",
+      "oof landing on built turf hurts the wallet",
+      "gonna have to mortgage a side deed after that",
     ],
   },
   Snooker: {
     move: [
-      "Chalking up... lining a thin cut to the corner pocket.",
-      "Playing safe up into baulk — let's see your escape.",
-      "Eyes on the Black after this Red.",
+      "chalking up... taking a thin cut here",
+      "tucking white safely behind baulk",
+      "lining up position for the black next",
     ],
     big_play: [
-      "Long pot clean into the heart of the pocket!",
-      "Century pace building nicely!",
+      "clean long pot straight into the pocket!",
+      "break building nicely now",
     ],
     setback: [
-      "Rattled the jaws! Leaving you an open table...",
-      "Ouch, scratch into the middle pocket.",
+      "rattled the jaws! left you an easy starter",
+      "scratch into the pocket, rough break",
     ],
   },
   "Eight-Ball": {
     move: [
-      "Banking a clean stripe off the rail...",
-      "Setting up shape for the 8-ball next.",
+      "banking this cleanly off the cushion",
+      "setting shape for my next ball",
     ],
     big_play: [
-      "Called corner pocket — straight down the center!",
-      "Clean break, spreading the whole rack open!",
+      "called corner pocket — dead center!",
+      "clean break, wide open rack",
     ],
     setback: [
-      "Scratch gives you ball-in-hand... go easy on me!",
-      "Left you wide open on that cluster.",
+      "ball in hand for you... go easy on me",
+      "left myself hooked behind that cluster",
     ],
   },
   Carrom: {
     move: [
-      "Sliding the striker cleanly along the baseline...",
-      "Carrom rebound lined up for the top corner pocket.",
+      "sliding along the baseline for a clean cut",
+      "lining up a pocket rebound off the frame",
     ],
     big_play: [
-      "Crimson Queen covered cleanly on the follow-up!",
-      "Double coin cut straight into the side pocket!",
+      "crimson queen pocketed and covered cleanly!",
+      "sweet double coin strike!",
     ],
     setback: [
-      "Striker pocketed — coin returned to the center circle.",
-      "Uncovered Queen heads right back to the middle.",
+      "oops pocketed the striker, coin back to center",
+      "missed the queen cover by an inch",
     ],
   },
   "Five Dice": {
     move: [
-      "Locking the pair of 6s and fishing for a 4-of-a-Kind.",
-      "Going for that Upper +35 bonus right on schedule.",
+      "holding sixes and fishing for a big hand",
+      "chasing that upper +35 bonus",
     ],
     big_play: [
-      "FIVE OF A KIND! Putting 50 straight onto the ledger!",
-      "Large Straight nailed cleanly on the final roll!",
+      "five of a kind!! 50 right on the card",
     ],
     setback: [
-      "Had to dump a zero in Ones... hurts the card.",
-      "Missed the straight by one pip!",
+      "had to scratch a zero there... painful",
     ],
   },
   "501 Darts": {
     move: [
-      "Lining up cleanly down the middle of the T20 bed.",
-      "Setting up Double-16 for the next visit.",
+      "aiming high at treble-20 here",
+      "setting up double-16 for checkout",
     ],
     big_play: [
-      "180 maximum!! Right inside the lipstick!",
-      "Pinned Double-Top on the first dart for checkout!",
+      "180!! right in the red bed!",
+      "pinned tops for the leg!",
     ],
     setback: [
-      "Bust! Wired the Double and snapped right back.",
-      "Drift pulled that third dart clean into Single 1.",
+      "bust! clipped the wire on double",
     ],
   },
   Callbreak: {
     move: [
-      "Leading strong Spade — forcing trumps early.",
-      "Holding Aces to close out the final three tricks.",
+      "leading high spade to pull trumps out",
+      "saving aces for the closing tricks",
     ],
     big_play: [
-      "Over-trumped on the fourth seat to hit my exact bid!",
-      "Zero bags — exact contract sealed cleanly.",
+      "over-trumped on the fourth seat, exact bid!",
     ],
     setback: [
-      "Over-trumped right at the death — missed bid by 1.",
-      "Void in Hearts forced my Spade out early.",
+      "got over-trumped right at the end, oof",
     ],
   },
   "Texas Hold'em": {
     move: [
-      "Slow-playing from the button... let's see your bet.",
-      "Pot odds look tempting enough for a river call.",
+      "slow-playing from the button, your move",
+      "pot odds are good enough to peel a card",
     ],
     big_play: [
-      "All-in! Top Full House takes the whole side pot!",
-      "Nailed the Nut Flush on the Turn!",
+      "all-in! let's see what you're holding",
+      "nailed the flush right on the turn!",
     ],
     setback: [
-      "Good fold — saved the rest of my stack for the next blind level.",
-      "Board paired and cracked my pocket Kings!",
+      "smart fold — saving chips for a better spot",
     ],
   },
   "Striker Hockey": {
     move: [
-      "Banking a sharp ricochet off the side rail!",
-      "Guarding the crease—let's see your fastbreak.",
+      "banking a sharp shot off the side wall",
+      "guarding the crease, bring it",
     ],
     big_play: [
-      "Slapshot past the post—what a goal!",
-      "Denied at the crease and countered full speed!",
+      "top corner!! what a shot",
     ],
     setback: [
-      "Clean deflection right past my blocker!",
-      "Ricocheted into my own corner!",
+      "deflected right past my paddle, nice one",
+    ],
+  },
+  "Last Card": {
+    move: [
+      "dropping a card and watching your hand size",
+      "holding onto my wild just in case",
+    ],
+    big_play: [
+      "hit you with a draw stack, sorry lol",
     ],
   },
 };
@@ -303,17 +366,27 @@ export async function getOpponentComment(
   if (config.opponent === "friend") {
     return `PASS & PLAY · ${context}`;
   }
+
+  // Throttle routine move chatter so Luna sounds like a human friend instead of nagging every turn
+  const now = Date.now();
+  if (mood === "move") {
+    if (now - lastRoutineMoveCommentAt < 3800) {
+      return "";
+    }
+    lastRoutineMoveCommentAt = now;
+  }
+
   if (config.opponent === "ollama" && config.ollamaModel) {
     const reply = await askOllama(
       config.ollamaModel,
-      `You are playing ${gameName} against a friend on ${config.difficulty} difficulty. Speak like a casual, sharp human gamer reacting naturally in the moment (1 short sentence, max 16 words, never repeat yourself, no robotic jargon).`,
+      `You are playing ${gameName} casually with a friend (${config.difficulty} mode). Text back naturally like a real gamer in 1 short casual line (max 14 words, no emojis, no robotic phrases).`,
       `Event (${mood}): ${context}`,
     );
     if (reply) return reply;
   }
 
   const flavor = GAME_FLAVOR[gameName]?.[mood];
-  if (flavor && Math.random() < 0.55) {
+  if (flavor && Math.random() < 0.6) {
     return pickFresh(flavor);
   }
   return pickFresh(MOOD_POOLS[mood]);

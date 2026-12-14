@@ -272,7 +272,7 @@ describe("Striker Hockey, Word Clusters & Solitaire Klondike Engines", () => {
 
     const hitSnap = evaluateClusterSubmission(missSnap, p0.groups[0].words, () => "YOU");
     expect(hitSnap.solvedGroups).toHaveLength(1);
-    expect(buildClusterShareGrid(hitSnap)).toContain("🟨🟨🟨🟨");
+    expect(buildClusterShareGrid(hitSnap)).toContain("[1] [1] [1] [1]");
   });
 
   it("Solitaire Klondike deals 28 tableau + 24 stock cards and validates Ace/Tableau moves", () => {

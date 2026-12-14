@@ -5,6 +5,7 @@ import type { GameComponentProps } from "@/lib/ai/types";
 import { emitAsciiFx } from "@/lib/ascii/fx";
 import { getMatchRng } from "@/lib/games/rng";
 import { sfx } from "@/lib/sound/sfx";
+import { UiIcon } from "@/components/InkwellIcons";
 
 interface MineCell {
   mine: boolean;
@@ -351,7 +352,10 @@ export function MinesweeperGame({
               backgroundColor: flagMode ? "rgba(251,113,133,0.12)" : "#0d0d0d",
             }}
           >
-            {flagMode ? "[ ⚑ FLAG MODE: ON ]" : "[ ⚑ FLAG MODE: OFF ]"}
+            <span className="inline-flex items-center gap-1.5">
+              <UiIcon kind="flag" className="w-3 h-3" />
+              <span>{flagMode ? "FLAG MODE: ON" : "FLAG MODE: OFF"}</span>
+            </span>
           </button>
       </div>
 
@@ -422,7 +426,7 @@ export function MinesweeperGame({
                   {cell.revealed ? (
                     cell.mine ? "*" : cell.adj > 0 ? cell.adj : ""
                   ) : cell.flagged ? (
-                    "⚑"
+                    <UiIcon kind="flag" className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                   ) : (
                     "·"
                   )}
@@ -434,7 +438,7 @@ export function MinesweeperGame({
       </div>
 
       <p className="text-[11px] text-[#858585] text-center max-w-md">
-        Tap/Click opens tiles · Right-click or Hold (mobile) plants ⚑ · Click open numbers to chord-clear.
+        Tap/Click opens tiles · Right-click or Hold (mobile) plants a Flag · Click open numbers to chord-clear.
       </p>
     </div>
   );

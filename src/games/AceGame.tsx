@@ -374,11 +374,11 @@ export function AceGame({
         const takerName = getSeatName(taker);
         const cutCallout = {
           id: nextCalloutId(),
-          text: `✂ ${actor} CUT! ${takerName} PICKS UP ${nextTrick.length} CARDS`,
+          text: `✕ ${actor} CUT! ${takerName} PICKS UP ${nextTrick.length} CARDS`,
           color: "#f43f5e",
         };
         const cutBanner = `CUT! ${card.rank}${card.suit} FORCES ${takerName} TO PICK UP ${nextTrick.length} CARDS!`;
-        const cutLog = [`✂ ${actor} CUT! ${takerName} TOOK ${nextTrick.length}`, ...nextLog].slice(0, 4);
+        const cutLog = [`✕ ${actor} CUT! ${takerName} TOOK ${nextTrick.length}`, ...nextLog].slice(0, 4);
         setResolving(true);
         setCallout(cutCallout);
         setBanner(cutBanner);

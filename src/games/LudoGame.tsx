@@ -8,6 +8,7 @@ import { AsciiDie, useAnimatedDieRoll } from "@/components/AsciiDie";
 import { getMatchRng } from "@/lib/games/rng";
 import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
+import { UiIcon } from "@/components/InkwellIcons";
 
 // 52-cell outer track coordinates [row, col] on 15x15 Ludo grid (clockwise from Red start [6,1])
 const TRACK: Array<[number, number]> = [
@@ -615,13 +616,13 @@ export function LudoGame({
     const rng = rngRef.current;
 
     if (die === null && !rolling) {
-      const rollMs = effectiveCount > 2 ? 320 + rng() * 180 : 420 + rng() * 240;
+      const rollMs = effectiveCount > 2 ? 680 + rng() * 340 : 820 + rng() * 400;
       const t = setTimeout(() => rollHostDie(), rollMs);
       return () => clearTimeout(t);
     }
 
     if (die !== null && movableIndices.length > 0) {
-      const pickMs = movableIndices.length === 1 ? 220 : effectiveCount > 2 ? 380 : 460;
+      const pickMs = movableIndices.length === 1 ? 450 : effectiveCount > 2 ? 650 : 800;
       const botTokens = tokensByCorner[turnCorner] ?? [];
       const oppTrackSet = new Set<number>();
       activeCorners.forEach((c) => {
@@ -868,9 +869,9 @@ export function LudoGame({
                       ) : null}
                     </span>
                   ) : r === 7 && c === 7 ? (
-                    <span className="text-sm sm:text-xl md:text-2xl text-[#fbbf24]">♔</span>
+                    <UiIcon kind="crown" className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-[#fbbf24]" />
                   ) : isSafe ? (
-                    <span className="text-[9px] sm:text-xs text-[#858585]">★</span>
+                    <UiIcon kind="star-filled" className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-[#858585]" />
                   ) : null}
                 </button>
               );

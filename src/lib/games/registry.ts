@@ -18,7 +18,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [245, 196, 81],
       rgbSecondary: [125, 211, 252],
     },
-    glyph: "♔",
+    glyph: "K",
   },
   {
     id: "checkers",
@@ -37,7 +37,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [239, 68, 68],
       rgbSecondary: [253, 230, 138],
     },
-    glyph: "⛃",
+    glyph: "O",
   },
   {
     id: "reversi",
@@ -132,7 +132,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [74, 222, 128],
       rgbSecondary: [251, 113, 133],
     },
-    glyph: "⚅",
+    glyph: "6",
   },
   {
     id: "liars-dice",
@@ -152,7 +152,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [244, 63, 94],
       rgbSecondary: [251, 191, 36],
     },
-    glyph: "⚄",
+    glyph: "5",
   },
   {
     id: "uno",
@@ -191,7 +191,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [234, 179, 8],
       rgbSecondary: [74, 222, 128],
     },
-    glyph: "🂡",
+    glyph: "H",
   },
   {
     id: "rummy",
@@ -211,7 +211,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [52, 211, 153],
       rgbSecondary: [248, 250, 252],
     },
-    glyph: "♣",
+    glyph: "C",
   },
   {
     id: "ace",
@@ -222,7 +222,7 @@ export const GAMES: GameMeta[] = [
     players: "1P–4P",
     hasPrivacyCurtain: true,
     capabilities: { mode: "duel", usesDifficulty: true, usesOllama: true },
-    controlsHint: "A♠ opens · Follow led suit or throw off-suit to CUT!",
+    controlsHint: "A/S opens · Follow led suit or throw off-suit to CUT!",
     palette: {
       primary: "#fb923c",
       secondary: "#e5e5e5",
@@ -231,7 +231,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [251, 146, 60],
       rgbSecondary: [226, 232, 240],
     },
-    glyph: "♠",
+    glyph: "S",
   },
   {
     id: "bluff",
@@ -251,7 +251,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [167, 139, 250],
       rgbSecondary: [251, 191, 36],
     },
-    glyph: "♦",
+    glyph: "D",
   },
   {
     id: "tictactoe",
@@ -338,7 +338,7 @@ export const GAMES: GameMeta[] = [
     category: "STRATEGY",
     players: "1P / 2P",
     capabilities: { mode: "solo-or-p2", usesDifficulty: false, usesOllama: false },
-    controlsHint: "Click uncovers · Right-click or [ ⚑ FLAG MODE ] marks mines · Click open numbers to chord.",
+    controlsHint: "Click uncovers · Right-click or [ FLAG MODE ] marks mines · Click open numbers to chord.",
     palette: {
       primary: "#38bdf8",
       secondary: "#fb7185",
@@ -347,7 +347,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [56, 189, 248],
       rgbSecondary: [251, 113, 133],
     },
-    glyph: "⚑",
+    glyph: "F",
   },
   {
     id: "starfighter",
@@ -385,7 +385,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [249, 115, 22],
       rgbSecondary: [250, 204, 21],
     },
-    glyph: "⚑",
+    glyph: "F",
   },
   {
     id: "snake",
@@ -461,7 +461,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [249, 115, 22],
       rgbSecondary: [34, 211, 238],
     },
-    glyph: "⚔",
+    glyph: "X",
   },
   {
     id: "bingo",
@@ -638,7 +638,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [245, 196, 81],
       rgbSecondary: [52, 211, 153],
     },
-    glyph: "🏛",
+    glyph: "T",
   },
   {
     id: "snooker",
@@ -658,7 +658,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [52, 211, 153],
       rgbSecondary: [245, 196, 81],
     },
-    glyph: "🎱",
+    glyph: "◉",
   },
   {
     id: "eight-ball",
@@ -718,7 +718,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [245, 196, 81],
       rgbSecondary: [56, 189, 248],
     },
-    glyph: "⚅",
+    glyph: "6",
   },
   {
     id: "darts501",
@@ -738,7 +738,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [220, 38, 38],
       rgbSecondary: [22, 163, 74],
     },
-    glyph: "🎯",
+    glyph: "◎",
   },
   {
     id: "callbreak",
@@ -759,7 +759,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [52, 211, 153],
       rgbSecondary: [245, 196, 81],
     },
-    glyph: "♠",
+    glyph: "S",
   },
   {
     id: "texas-holdem",
@@ -780,7 +780,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [34, 197, 94],
       rgbSecondary: [245, 196, 81],
     },
-    glyph: "♣",
+    glyph: "C",
   },
   {
     id: "striker-hockey",
@@ -840,7 +840,7 @@ export const GAMES: GameMeta[] = [
       rgbPrimary: [52, 211, 153],
       rgbSecondary: [245, 196, 81],
     },
-    glyph: "♠",
+    glyph: "S",
   },
 ];
 

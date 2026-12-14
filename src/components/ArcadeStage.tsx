@@ -102,7 +102,7 @@ export function ArcadeStage({
           }}
           className="px-2.5 py-1 text-[11px] border border-[#2e2e2e] bg-[#070707] text-[#a3a3a3] hover:text-[#f2f2f2] cursor-pointer"
         >
-          {paused ? "[ ▶ RESUME (P) ]" : "[ ❚❚ PAUSE (P) ]"}
+          {paused ? "[ > RESUME (P) ]" : "[ || PAUSE (P) ]"}
         </button>
       </div>
 
@@ -122,7 +122,7 @@ export function ArcadeStage({
               className="px-5 py-2 text-xs font-bold border cursor-pointer hover:bg-white/10"
               style={{ borderColor: accentColor, color: accentColor }}
             >
-              [ ▶ RESUME (P) ]
+              {"[ > RESUME (P) ]"}
             </button>
           </div>
         )}

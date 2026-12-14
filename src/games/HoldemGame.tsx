@@ -19,6 +19,7 @@ import { getMatchRng } from "@/lib/games/rng";
 import { generateSaltHex, sha256Hex } from "@/lib/net/commitReveal";
 import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
+import { humanThinkMs } from "@/lib/ai/timing";
 
 type HoldemIntent =
   | { type: "SET_PLAYERS"; count: number }
@@ -308,7 +309,7 @@ export function HoldemGame({ config, remote, onMatchEnd, onStatusChange, onScore
       const rng = getMatchRng(`holdem:ai:${cur.handNum}:${cur.pot}`);
       const aiAct = chooseHoldemAiAction(cur, cur.turnIdx, config.difficulty, rng);
       handleHostIntent({ type: "ACTION", action: aiAct }, ((cur.turnIdx + 1) as SeatNumber));
-    }, 700);
+    }, humanThinkMs(config.difficulty, "quick"));
     return () => clearTimeout(t);
   }, [botTurnActive, hostCore.turnIdx, hostCore.street, hostCore.pot, hostCore.currentBet, config.difficulty, isSeatBot, handleHostIntent]);
 

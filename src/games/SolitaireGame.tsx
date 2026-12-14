@@ -19,6 +19,7 @@ import {
 } from "@/lib/games/solitaireEngine";
 import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
+import { UiIcon } from "@/components/InkwellIcons";
 
 interface SprintSnapshot {
   v: 1;
@@ -335,7 +336,10 @@ export function SolitaireGame({ remote, onMatchEnd, onStatusChange, onScoreChang
               }}
               className="px-2.5 py-0.5 text-[10px] font-bold border border-[#f5c451] bg-[#f5c451]/18 text-[#f5c451] animate-pulse cursor-pointer"
             >
-              [ ★ AUTO-COMPLETE ]
+              <span className="inline-flex items-center gap-1">
+                <UiIcon kind="star-filled" className="w-3 h-3" />
+                <span>AUTO-COMPLETE</span>
+              </span>
             </button>
           )}
         </div>

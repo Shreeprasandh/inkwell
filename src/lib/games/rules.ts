@@ -205,7 +205,7 @@ export const GAME_RULES: Record<GameId, GameRuleBook> = {
       "First click is always guaranteed safe with an empty 3×3 flood reveal. Click open numbers to chord-reveal when flags match.",
       "Choose 9×9 or 12×12 pre-match. In 2P Pass & Play, fastest clear or highest safe count wins.",
     ],
-    controls: ["Tap uncovers · Right-click, Long-press (mobile), or [ ⚑ FLAG MODE ] marks mines."],
+    controls: ["Tap uncovers · Right-click, Long-press (mobile), or [ FLAG MODE ] marks mines."],
   },
   blackjack: {
     objective: "Reach closer to 21 than Dealer Luna (or P2) without busting, and grow your chip stack.",

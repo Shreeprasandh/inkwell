@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   applyAuctionAction,
+  applyAutoLiquidate,
+  applyBuildHouse,
+  applySellHouse,
   applyTradeResponse,
   BANK_HOUSE_CAP,
   calculateTileRent,
@@ -15,6 +18,7 @@ import {
   METRO_BOARD_META,
   METRO_TILES,
   ownsFullDistrict,
+  pickNextEvenBuildTile,
   playerNetWorth,
   resolveArrivalOnTile,
   settleOrBankrupt,
@@ -194,5 +198,44 @@ describe("Metro Business 24-tile board & economy", () => {
     const shufState = createInitialMetroState(3, "classic", rng, "shuffled", "ROOM-999").snapshot;
     expect(shufState.boardId).toBe("shuffled");
     expect(shufState.boardSeed).toBe("ROOM-999");
+  });
+
+  it("builds evenly across monopolies and auto-liquidates payable debts cleanly", () => {
+    const rng = mulberry32(hashSeed("EVEN-LIQ"));
+    let s = createInitialMetroState(2, "classic", rng).snapshot;
+    s.players[0].cash = 500;
+    s.owners[1] = 0;
+    s.owners[2] = 0;
+
+    // Even build alternates tiles 1 and 2 automatically
+    const t1 = pickNextEvenBuildTile(s, 0, "copper");
+    expect(t1).toBe(1);
+    s = applyBuildHouse(s, 0, t1!, labelSeat)!.snapshot;
+    const t2 = pickNextEvenBuildTile(s, 0, "copper");
+    expect(t2).toBe(2);
+    s = applyBuildHouse(s, 0, t2!, labelSeat)!.snapshot;
+    expect(s.houses[1]).toBe(1);
+    expect(s.houses[2]).toBe(1);
+
+    // Trigger payable $65 debt when cash is low ($10) -> Auto-liquidate raises cash via houses/deeds and settles
+    s.owners[3] = 0; // CENTRAL RAIL (mortgage $80)
+    s.players[0].cash = 10;
+    s.phase = "DEBT_SETTLE";
+    s.debt = {
+      debtorIdx: 0,
+      creditorIdx: 1,
+      amount: 65,
+      reason: "RENT",
+      afterDebtMode: "end-or-doubles",
+    };
+    const { snapshot: settled } = applyAutoLiquidate(s, 0, labelSeat);
+    expect(settled.phase).toBe("MANAGE");
+    expect(settled.debt).toBeNull();
+    expect(settled.players[1].cash).toBe(1200 + 65);
+
+    // Safe house downgrade
+    const sold = applySellHouse(settled, 0, 1, labelSeat);
+    expect(sold).not.toBeNull();
+    expect(sold!.houses[1]).toBe(0);
   });
 });

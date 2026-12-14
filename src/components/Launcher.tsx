@@ -23,6 +23,7 @@ import {
 } from "@/lib/games/stats";
 import { useCanUseLocalOllama } from "@/lib/platform/device";
 import { AsciiControllerLogo } from "@/components/AsciiControllerLogo";
+import { GameGlyph, UiIcon } from "@/components/InkwellIcons";
 import { CartridgePreview } from "@/components/CartridgePreview";
 import { LauncherBackground } from "@/components/LauncherBackground";
 import { OnlineLobbyBar } from "@/components/OnlineLobbyModal";
@@ -259,9 +260,10 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                 if (!nextMuted) sfx.click();
               }}
               title="Quick mute/unmute audio"
-              className="whitespace-nowrap shrink-0 px-2.5 py-1.5 text-xs border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed] cursor-pointer"
+              className="whitespace-nowrap shrink-0 px-2.5 py-1.5 text-xs border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed] cursor-pointer inline-flex items-center gap-1.5"
             >
-              {prefs.sfxMuted && prefs.musicMuted ? "[ ♪ OFF ]" : "[ ♪ ON ]"}
+              <UiIcon kind={prefs.sfxMuted && prefs.musicMuted ? "sound-off" : "sound-on"} className="w-3 h-3" />
+              <span>{prefs.sfxMuted && prefs.musicMuted ? "OFF" : "ON"}</span>
             </button>
             <button
               type="button"
@@ -269,9 +271,10 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                 sfx.click();
                 setShowSettings(true);
               }}
-              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed] cursor-pointer"
+              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed] cursor-pointer inline-flex items-center gap-1.5"
             >
-              [ ⚙ SETTINGS ]
+              <UiIcon kind="settings" className="w-3 h-3" />
+              <span>SETTINGS</span>
             </button>
             <button
               type="button"
@@ -405,12 +408,14 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
         {onLaunchDaily && (
           <div className="mb-4 border border-[#2e2e2e] bg-[#0a0a0a]/95 px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
-              <span className="text-[10px] font-bold tracking-widest px-1.5 py-0.5 border border-[#f5c451]/60 bg-[#f5c451]/10 text-[#f5c451] shrink-0">
-                ★ DAILY CHALLENGE
+              <span className="text-[10px] font-bold tracking-widest px-1.5 py-0.5 border border-[#f5c451]/60 bg-[#f5c451]/10 text-[#f5c451] shrink-0 inline-flex items-center gap-1">
+                <UiIcon kind="star-filled" className="w-2.5 h-2.5" />
+                <span>DAILY CHALLENGE</span>
               </span>
               <span className="text-[#858585] text-[11px] tabular-nums">{dailyDateKey || "UTC"}</span>
-              <span className="font-bold" style={{ color: dailyMeta.palette.primary }}>
-                {dailyMeta.glyph} {dailyMeta.title}
+              <span className="font-bold inline-flex items-center gap-1.5" style={{ color: dailyMeta.palette.primary }}>
+                <GameGlyph id={dailyMeta.id} className="w-3.5 h-3.5" />
+                <span>{dailyMeta.title}</span>
               </span>
               <span className="text-[10px] text-[#858585] border border-[#1f1f1f] px-1.5 py-0.5 tabular-nums">
                 SEED: {dailySeed}
@@ -449,9 +454,10 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                   sfx.click();
                   onLaunchDaily(dailyGameId);
                 }}
-                className="px-3 py-1 text-[11px] font-bold border border-[#f5c451] bg-[#f5c451]/10 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] transition-colors cursor-pointer focus-visible:outline-1 focus-visible:outline-[#f5c451]"
+                className="px-3 py-1 text-[11px] font-bold border border-[#f5c451] bg-[#f5c451]/10 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] transition-colors cursor-pointer focus-visible:outline-1 focus-visible:outline-[#f5c451] inline-flex items-center gap-1.5"
               >
-                [ ▶ PLAY TODAY&apos;S DAILY ]
+                <UiIcon kind="play" className="w-2.5 h-2.5" />
+                <span>PLAY TODAY&apos;S DAILY</span>
               </button>
             </div>
           </div>
@@ -471,10 +477,11 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                     sfx.click();
                     triggerLaunch(id);
                   }}
-                  className="px-2 py-1 text-[11px] border border-[#242424] bg-[#0d0d0d] hover:border-[#ededed] cursor-pointer transition-colors"
+                  className="px-2 py-1 text-[11px] border border-[#242424] bg-[#0d0d0d] hover:border-[#ededed] cursor-pointer transition-colors inline-flex items-center gap-1.5"
                   style={{ color: g.palette.primary }}
                 >
-                  {g.glyph} {g.title}
+                  <GameGlyph id={g.id} className="w-3 h-3" />
+                  <span>{g.title}</span>
                 </button>
               );
             })}
@@ -502,7 +509,12 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                       : "border-[#242424] text-[#858585] hover:text-[#ededed]"
                   }`}
                 >
-                  {cat === "FAVORITES" ? `★ SAVED (${count})` : `${cat} (${count})`}
+                  {cat === "FAVORITES" ? (
+                    <span className="inline-flex items-center gap-1">
+                      <UiIcon kind="star-filled" className="w-2.5 h-2.5" />
+                      <span>SAVED ({count})</span>
+                    </span>
+                  ) : `${cat} (${count})`}
                 </button>
               );
             })}
@@ -585,7 +597,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                       color: isFav ? "#facc15" : "#858585",
                     }}
                   >
-                    {isFav ? "★" : "☆"}
+                    <UiIcon kind={isFav ? "star-filled" : "star"} className="w-3.5 h-3.5" />
                   </button>
 
                   <button
@@ -610,10 +622,11 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                       <div>
                         <div className="flex items-center justify-between gap-2">
                           <span
-                            className="text-sm font-bold tracking-wider"
+                            className="inline-flex items-center gap-1.5 text-sm font-bold tracking-wider"
                             style={{ color: game.palette.primary }}
                           >
-                            {game.glyph} {game.title}
+                            <GameGlyph id={game.id} className="w-3.5 h-3.5" />
+                            <span>{game.title}</span>
                           </span>
                           <span className="text-[10px] text-[#858585] border border-[#242424] px-1.5 py-0.5 tabular-nums">
                             {isRemoteDuelSupported(game.id) && config.opponent === "remote"
@@ -682,8 +695,8 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
               className="group inline-flex items-center gap-1 border border-[#f5c451]/60 bg-[#f5c451]/10 hover:bg-[#f5c451] hover:border-[#f5c451] px-2.5 py-1 text-[11px] font-bold tracking-wider text-[#f5c451] hover:text-[#070707] transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.98]"
             >
               <span>[ VANGUARDZ.IN · PLAY NOW</span>
-              <span className="inline-block transition-transform duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5">
-                ↗
+              <span className="inline-flex items-center transition-transform duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5">
+                <UiIcon kind="arrow-ur" className="w-3 h-3" />
               </span>
               <span>]</span>
             </a>

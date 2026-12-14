@@ -20,6 +20,7 @@ import {
 import { getActiveMatchSeed, getMatchRng } from "@/lib/games/rng";
 import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
 import { sfx } from "@/lib/sound/sfx";
+import { humanThinkMs } from "@/lib/ai/timing";
 
 type DartsIntent =
   | { type: "SET_CONFIG"; startScore?: DartModePoints; doubleOut?: boolean; playerCount?: number }
@@ -236,7 +237,7 @@ export function Darts501Game({ config, remote, onMatchEnd, onStatusChange, onSco
       const { nx, ny } = computeDartsAiThrow(cur, config.difficulty, rng);
       aimPosRef.current = { nx, ny };
       handleHostIntent({ type: "THROW", nx, ny }, ((cur.turnIdx + 1) as SeatNumber));
-    }, 660);
+    }, humanThinkMs(config.difficulty, "quick"));
     return () => clearTimeout(t);
   }, [botTurnActive, snap.throwSeq, snap.turnIdx, config.difficulty, isSeatBot, handleHostIntent]);
 

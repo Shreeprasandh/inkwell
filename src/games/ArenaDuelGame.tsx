@@ -174,7 +174,7 @@ export function ArenaDuelGame({
         msg = `${actorLabel} OVERDRIVE BURST for ${dmg} DMG${target.guarding ? " (GUARDED)" : ""}!`;
         sfx.explosion();
         emitAsciiFx("damage", { label: `OVERDRIVE -${dmg}!`, shake: true });
-        setFloatingTag({ id: logIdRef.current, text: `⚡ OVERDRIVE -${dmg}`, color: "#f43f5e" });
+        setFloatingTag({ id: logIdRef.current, text: `✦ OVERDRIVE -${dmg}`, color: "#f43f5e" });
         animState = { actor: by, kind: "slash", hitTarget: true };
       } else {
         return false;

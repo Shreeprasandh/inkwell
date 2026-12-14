@@ -5,6 +5,7 @@ import type { GameId } from "@/lib/ai/types";
 import { GAMES, getGameMeta } from "@/lib/games/registry";
 import { GAME_RULES } from "@/lib/games/rules";
 import { sfx } from "@/lib/sound/sfx";
+import { GameGlyph, UiIcon } from "@/components/InkwellIcons";
 
 interface RulesModalProps {
   initialGameId?: GameId;
@@ -69,7 +70,7 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
                     sfx.click();
                     setSelectedId(g.id);
                   }}
-                  className={`snap-start text-left px-2.5 py-1.5 text-xs border whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`snap-start text-left px-2.5 py-1.5 text-xs border whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1.5 shrink-0 ${
                     active
                       ? "bg-white/5 font-bold"
                       : "border-transparent text-[#858585] hover:text-[#ededed]"
@@ -79,7 +80,8 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
                     color: active ? g.palette.primary : undefined,
                   }}
                 >
-                  {g.glyph} {g.title}
+                  <GameGlyph id={g.id} className="w-3 h-3 shrink-0" />
+                  <span>{g.title}</span>
                 </button>
               );
             })}
@@ -87,8 +89,9 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
 
           <div className="flex-1 p-5 overflow-y-auto space-y-5 text-xs leading-relaxed">
             <div>
-              <div className="text-base font-bold" style={{ color: meta.palette.primary }}>
-                {meta.glyph} {meta.title} — #{meta.code}
+              <div className="text-base font-bold flex items-center gap-2" style={{ color: meta.palette.primary }}>
+                <GameGlyph id={meta.id} className="w-4 h-4" />
+                <span>{meta.title} — #{meta.code}</span>
               </div>
               <div className="text-[#858585] mt-1">{meta.subtitle}</div>
             </div>
@@ -146,8 +149,8 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
                   className="group shrink-0 inline-flex items-center justify-center gap-1.5 border border-[#f5c451] bg-[#f5c451]/10 hover:bg-[#f5c451] px-3.5 py-2 text-xs font-bold tracking-wider text-[#f5c451] hover:text-[#070707] transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.98]"
                 >
                   <span>[ VANGUARDZ.IN · PLAY NOW</span>
-                  <span className="inline-block transition-transform duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5">
-                    ↗
+                  <span className="inline-flex items-center transition-transform duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0.5">
+                    <UiIcon kind="arrow-ur" className="w-3 h-3" />
                   </span>
                   <span>]</span>
                 </a>

@@ -1,26 +1,29 @@
 import type { Difficulty } from "@/lib/ai/types";
 
 /**
- * Natural human-like thinking delay (in ms) with jitter so the opponent
- * doesn't snap back at a robotic constant interval.
+ * Natural human-like thinking delay (in ms) with jitter so AI opponents
+ * read clearly and never snap back at a jarring robotic cadence.
  */
-export function humanThinkMs(difficulty: Difficulty, complexity: "quick" | "normal" | "deep" = "normal"): number {
+export function humanThinkMs(
+  difficulty: Difficulty,
+  complexity: "quick" | "normal" | "deep" = "normal",
+): number {
   const base =
     complexity === "quick"
-      ? 520
+      ? 820
       : complexity === "deep"
-        ? 1150
-        : 780;
+        ? 1380
+        : 1080;
 
   const spread =
     complexity === "quick"
-      ? 420
+      ? 550
       : complexity === "deep"
         ? 1100
-        : 720;
+        : 780;
 
   const diffOffset =
-    difficulty === "casual" ? 120 : difficulty === "ruthless" ? 180 : 0;
+    difficulty === "casual" ? 140 : difficulty === "ruthless" ? 180 : 40;
 
   return Math.round(base + diffOffset + Math.random() * spread);
 }
