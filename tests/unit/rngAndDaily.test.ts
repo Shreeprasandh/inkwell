@@ -82,12 +82,16 @@ describe("Daily Challenge & Score-Duel links", () => {
   });
 
   it("picks deterministic daily game among the solo challenge games", () => {
-    expect(SOLO_CHALLENGE_GAMES.length).toBeGreaterThanOrEqual(13);
+    expect(SOLO_CHALLENGE_GAMES.length).toBeGreaterThanOrEqual(17);
     expect(isSoloChallengeGame("tetris")).toBe(true);
     expect(isSoloChallengeGame("five-dice")).toBe(true);
     expect(isSoloChallengeGame("darts501")).toBe(true);
     expect(isSoloChallengeGame("word-clusters")).toBe(true);
     expect(isSoloChallengeGame("solitaire")).toBe(true);
+    expect(isSoloChallengeGame("slice-arc")).toBe(true);
+    expect(isSoloChallengeGame("prism-cascade")).toBe(true);
+    expect(isSoloChallengeGame("switchline")).toBe(true);
+    expect(isSoloChallengeGame("curb-control")).toBe(true);
     expect(isSoloChallengeGame("chess")).toBe(false);
 
     const key = getUtcDateKey(new Date("2026-12-14T18:30:00Z"));
@@ -98,6 +102,12 @@ describe("Daily Challenge & Score-Duel links", () => {
     const pickB = getDailyGameId(key);
     expect(pickA).toBe(pickB);
     expect(isSoloChallengeGame(pickA)).toBe(true);
+
+    // Epoch-pinned rotation: dates >= 2026-12-16 include the expanded 17-game pool deterministically
+    const postEpochA = getDailyGameId("2026-12-16");
+    const postEpochB = getDailyGameId("2026-12-16");
+    expect(postEpochA).toBe(postEpochB);
+    expect(isSoloChallengeGame(postEpochA)).toBe(true);
   });
 
   it("builds and parses valid Score-Duel URLs while rejecting invalid inputs", () => {

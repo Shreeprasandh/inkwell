@@ -110,6 +110,14 @@ function getPerGameGlyphs(gameId: GameId, category: GameMeta["category"]): strin
       return ["A", "Z", "▤", "◈", "+", "·"];
     case "solitaire":
       return ["A", "K", "S", "H", "D", "C"];
+    case "slice-arc":
+      return ["/", "\\", "◎", "●", "+", "·"];
+    case "prism-cascade":
+      return ["◆", "▲", "■", "●", "◈", "★"];
+    case "switchline":
+      return ["▲", "|", "/", "\\", "◉", "·"];
+    case "curb-control":
+      return ["║", "▲", ":", "P", "◎", "·"];
     default:
       break;
   }

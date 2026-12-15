@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { GameId, GameMeta } from "@/lib/ai/types";
 import {
   AsciiCanvasField,
@@ -928,13 +928,84 @@ const PREVIEW_RENDERERS: Record<GameId, PreviewRenderer> = {
     put(ox + 6 + s * 4, 1, ["S", "H", "D", "C"][s], s === 1 || s === 2 ? [251, 113, 133] : rgb2, INK_LIT, 1);
     field.depositTrail(ox + 6 + s * 4, 1, 0.22, rgb1);
   },
+
+  "slice-arc": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    writeStr(put, ox, 1, "    (●)      [○]    ", rgb1, INK_LIT, 0.92);
+    writeStr(put, ox, 2, "  (◎)    /     (●)  ", rgb2, INK_GLOW, 0.88);
+    writeStr(put, ox, 3, "       /   /        ", [245, 196, 81], INK_LIT, 0.95);
+    writeStr(put, ox, 4, "     /   (X)  COMBO ", rgb1, INK_SCALE, 0.82);
+    writeStr(put, ox, 5, " 3x SLASH · BLITZ!! ", [245, 196, 81], INK_LIT, 0.92);
+    const step = Math.floor(t * 9) % 14;
+    const sx = ox + 3 + step;
+    const sy = Math.max(1, Math.min(4, 4 - Math.floor(step / 4)));
+    put(sx, sy, "/", [254, 249, 195], INK_LIT, 1);
+    field.depositTrail(sx, sy, 0.3, rgb1);
+  },
+
+  "prism-cascade": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    writeStr(put, ox, 1, "  ◆ ▲ ■ ● ◆ ★ ▲ ■   ", rgb1, INK_GLOW, 0.86);
+    writeStr(put, ox, 2, "  ● ═══◈═══ ★ ● ◆   ", rgb2, INK_LIT, 0.98);
+    writeStr(put, ox, 3, "  ▲ ■ ◆ ▲ ● ■ ★ ▲   ", rgb1, INK_SCALE, 0.78);
+    writeStr(put, ox, 4, "  ★ ● ▲ ◈ ◆ ▲ ■ ●   ", [56, 189, 248], INK_GLOW, 0.88);
+    writeStr(put, ox, 5, " 4x CASCADE · BONUS ", rgb2, INK_LIT, 0.92);
+    const cx = ox + 4 + (Math.floor(t * 7) % 10);
+    put(cx, 2, "◈", [255, 255, 255], INK_LIT, 1);
+    field.depositTrail(cx, 2, 0.28, rgb2);
+  },
+
+  switchline: (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    writeStr(put, ox, 1, "      / | | \\       ", rgb2, INK_SCALE, 0.68);
+    writeStr(put, ox, 2, "    / [▓]| |[▓] \\   ", rgb2, INK_GLOW, 0.88);
+    writeStr(put, ox, 3, "   /  | ·◉· |    \\  ", rgb1, INK_LIT, 0.94);
+    writeStr(put, ox, 4, "  /   |  ▲  |     \\ ", rgb1, INK_LIT, 0.96);
+    writeStr(put, ox, 5, "  3-LANE RAIL DASH  ", [16, 185, 129], INK_GLOW, 0.88);
+    const lane = Math.floor(t * 2.4) % 3;
+    const rx = ox + 6 + lane * 3;
+    put(rx, 4, "▲", rgb1, INK_LIT, 1);
+    field.depositTrail(rx, 3, 0.24, rgb2);
+  },
+
+  "curb-control": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    writeStr(put, ox, 1, "  ║  | [▓] |   |  ║ ", rgb2, INK_SCALE, 0.72);
+    writeStr(put, ox, 2, "  ║  |  ·  |[▓]|  ║ ", rgb1, INK_GLOW, 0.84);
+    writeStr(put, ox, 3, "  ║  | [▲] | · |  ║ ", rgb1, INK_LIT, 0.96);
+    writeStr(put, ox, 4, "  ║  |  :  |   |  ║ ", rgb2, INK_SCALE, 0.68);
+    writeStr(put, ox, 5, " 168 KM/H · BAY [P] ", rgb2, INK_LIT, 0.92);
+    const lane = Math.floor(t * 2.0) % 3;
+    const cx = ox + 5 + lane * 4;
+    put(cx, 3, "▲", rgb1, INK_LIT, 1);
+    field.depositTrail(cx, 4, 0.26, rgb2);
+  },
 };
 
 export function CartridgePreview({ game, hovered }: Props) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fieldRef = useRef<AsciiCanvasField | null>(null);
   const hoveredRef = useRef(hovered);
-  const inViewRef = useRef(true);
+  const [inView, setInView] = useState(false);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === "undefined") {
+      const raf = requestAnimationFrame(() => setInView(true));
+      return () => cancelAnimationFrame(raf);
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.some((entry) => entry.isIntersecting);
+        setInView(visible);
+      },
+      { rootMargin: "220px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   useEffect(() => {
     hoveredRef.current = hovered;
@@ -951,6 +1022,7 @@ export function CartridgePreview({ game, hovered }: Props) {
   }, [hovered, game.palette.rgbPrimary]);
 
   useEffect(() => {
+    if (!inView) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -1016,60 +1088,42 @@ export function CartridgePreview({ game, hovered }: Props) {
     canvas.addEventListener("pointerleave", onPointerLeave, { passive: true });
     canvas.addEventListener("pointerdown", onPointerDown, { passive: true });
 
-    let unsubscribe: (() => void) | null = null;
-    const ensureSubscribed = () => {
-      if (reducedMotion || !inViewRef.current || unsubscribe) return;
-      unsubscribe = subscribePreviewTicker((dt, t) => {
-        const boost = hoveredRef.current ? 1.55 : 1.0;
-        drawSnapshot(t * boost, dt);
-      });
-    };
-
-    const ensureUnsubscribed = () => {
-      if (unsubscribe) {
-        unsubscribe();
-        unsubscribe = null;
-      }
-    };
-
-    let io: IntersectionObserver | null = null;
-    if (typeof IntersectionObserver !== "undefined") {
-      io = new IntersectionObserver(
-        (entries) => {
-          const visible = entries.some((entry) => entry.isIntersecting);
-          inViewRef.current = visible;
-          if (visible) {
-            ensureSubscribed();
-          } else {
-            ensureUnsubscribed();
-          }
-        },
-        { rootMargin: "140px" },
-      );
-      io.observe(canvas);
-    } else {
-      ensureSubscribed();
-    }
+    const unsubscribe = reducedMotion
+      ? null
+      : subscribePreviewTicker((dt, t) => {
+          const boost = hoveredRef.current ? 1.55 : 1.0;
+          drawSnapshot(t * boost, dt);
+        });
 
     return () => {
       ro.disconnect();
-      io?.disconnect();
-      ensureUnsubscribed();
+      unsubscribe?.();
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerleave", onPointerLeave);
       canvas.removeEventListener("pointerdown", onPointerDown);
     };
-  }, [game]);
+  }, [game, inView]);
 
   return (
     <div
+      ref={wrapRef}
       className="relative w-full h-[84px] overflow-hidden border transition-colors duration-200"
       style={{
         backgroundColor: game.palette.bg,
         borderColor: hovered ? `${game.palette.primary}90` : `${game.palette.primary}34`,
       }}
     >
-      <canvas ref={canvasRef} className="w-full h-full block" />
+      {inView ? (
+        <canvas ref={canvasRef} className="w-full h-full block" />
+      ) : (
+        <div
+          className="w-full h-full flex items-center justify-center text-xs font-bold opacity-20 select-none"
+          style={{ color: game.palette.primary }}
+          aria-hidden="true"
+        >
+          {game.glyph}
+        </div>
+      )}
       <div
         className="pointer-events-none absolute inset-x-0 bottom-0 h-5 opacity-75"
         style={{

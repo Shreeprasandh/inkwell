@@ -7,20 +7,25 @@ interface CanvasStageOptions {
   height: number;
   paused: boolean;
   onFrame: (ctx: CanvasRenderingContext2D, dt: number, simTime: number) => void;
+  /** Optional fixed physics substep callback (e.g. `1/60`s) for 60Hz/120Hz bit-identical Score-Duels */
+  fixedStep?: number;
+  onFixedStep?: (dt: number, simTime: number) => void;
   keysRef?: React.MutableRefObject<Record<string, boolean>>;
 }
 
 /**
  * Shared DPR-scaled 60fps canvas animation loop with accumulated `simTime` (freezes buff/combo
- * timers cleanly while paused), automatic pause on modal/blur/hidden tab, and key buffer reset.
+ * timers cleanly while paused), 1-frame `dt = 0` guard on resume, optional deterministic fixed-step
+ * physics accumulator, automatic pause on modal/hidden tab, and key buffer reset.
  */
 export function useCanvasStage(
   canvasRef: React.RefObject<HTMLCanvasElement | null>,
-  { width, height, paused, onFrame, keysRef }: CanvasStageOptions,
+  { width, height, paused, onFrame, fixedStep, onFixedStep, keysRef }: CanvasStageOptions,
 ) {
   const simTimeRef = useRef(0);
   const pausedRef = useRef(paused);
   const onFrameRef = useRef(onFrame);
+  const onFixedStepRef = useRef(onFixedStep);
 
   useEffect(() => {
     pausedRef.current = paused;
@@ -31,7 +36,8 @@ export function useCanvasStage(
 
   useEffect(() => {
     onFrameRef.current = onFrame;
-  }, [onFrame]);
+    onFixedStepRef.current = onFixedStep;
+  }, [onFrame, onFixedStep]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -46,18 +52,37 @@ export function useCanvasStage(
 
     let raf = 0;
     let last = performance.now();
+    let wasPaused = false;
+    let fixedAcc = 0;
 
     const loop = (now: number) => {
-      const rawDt = Math.min(0.035, (now - last) / 1000);
+      const rawDt = Math.min(0.035, Math.max(0, (now - last) / 1000));
       last = now;
 
       const modalOpen = Boolean(document.querySelector('[role="dialog"]'));
       const effectivePaused = pausedRef.current || document.hidden || modalOpen;
 
       if (!effectivePaused) {
-        simTimeRef.current += rawDt;
-        onFrameRef.current(ctx, rawDt, simTimeRef.current);
+        // Prevent 35ms resume spike on first frame returning from hidden tab / dialog
+        const dt = wasPaused ? 0 : rawDt;
+        wasPaused = false;
+
+        if (fixedStep && fixedStep > 0 && onFixedStepRef.current) {
+          fixedAcc = Math.min(fixedStep * 4, fixedAcc + dt);
+          let steps = 0;
+          while (fixedAcc >= fixedStep && steps < 4) {
+            simTimeRef.current += fixedStep;
+            onFixedStepRef.current(fixedStep, simTimeRef.current);
+            fixedAcc -= fixedStep;
+            steps += 1;
+          }
+          onFrameRef.current(ctx, dt, simTimeRef.current);
+        } else {
+          simTimeRef.current += dt;
+          onFrameRef.current(ctx, dt, simTimeRef.current);
+        }
       } else {
+        wasPaused = true;
         onFrameRef.current(ctx, 0, simTimeRef.current);
       }
 
@@ -66,7 +91,7 @@ export function useCanvasStage(
 
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [canvasRef, width, height]);
+  }, [canvasRef, width, height, fixedStep]);
 
   return simTimeRef;
 }

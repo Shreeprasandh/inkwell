@@ -23,7 +23,7 @@ html {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  overscroll-behavior-y: contain;
+  overscroll-behavior: none;
   scrollbar-width: thin;
   scrollbar-color: #242424 #070707;
 }
@@ -32,6 +32,7 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  overscroll-behavior: none;
   overflow-x: clip;
   -webkit-tap-highlight-color: transparent;
 }
@@ -302,6 +303,12 @@ button,
   --inkwell-hockey-max: 380px;
   --inkwell-darts-dvh: 46dvh;
   --inkwell-darts-max: 450px;
+  --inkwell-arcade-wide-dvh: 58dvh;
+  --inkwell-arcade-wide-max: 720px;
+  --inkwell-arcade-tall-dvh: 64dvh;
+  --inkwell-arcade-tall-max: 470px;
+  --inkwell-arcade-sq-dvh: 56dvh;
+  --inkwell-arcade-sq-max: 520px;
 }
 
 .inkwell-stage[data-board-expanded="true"] {
@@ -314,6 +321,16 @@ button,
   --inkwell-hockey-max: 520px;
   --inkwell-darts-dvh: 66dvh;
   --inkwell-darts-max: 640px;
+  --inkwell-arcade-wide-dvh: 78dvh;
+  --inkwell-arcade-wide-max: 1080px;
+  --inkwell-arcade-tall-dvh: 82dvh;
+  --inkwell-arcade-tall-max: 620px;
+  --inkwell-arcade-sq-dvh: 76dvh;
+  --inkwell-arcade-sq-max: 700px;
+}
+
+.inkwell-stage[data-board-expanded="true"]:has(canvas) {
+  overflow-x: hidden;
 }
 
 @media (min-width: 768px) {

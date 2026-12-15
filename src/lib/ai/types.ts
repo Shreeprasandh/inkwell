@@ -45,7 +45,11 @@ export type GameId =
   | "texas-holdem"
   | "striker-hockey"
   | "word-clusters"
-  | "solitaire";
+  | "solitaire"
+  | "slice-arc"
+  | "prism-cascade"
+  | "switchline"
+  | "curb-control";
 
 export const REMOTE_DUEL_GAMES: readonly GameId[] = [
   "chess",
@@ -82,6 +86,7 @@ export const REMOTE_DUEL_GAMES: readonly GameId[] = [
   "striker-hockey",
   "word-clusters",
   "solitaire",
+  "prism-cascade",
 ] as const;
 
 export const PARTY_4P_GAMES: readonly GameId[] = [
@@ -155,6 +160,7 @@ export type RemotePacket =
   | {
       kind: "LAUNCH";
       gameId: GameId;
+      seed?: string;
       matchEpoch?: string;
       roundIndex?: number;
       seatCount?: 2 | 3 | 4;
@@ -269,6 +275,7 @@ export interface GameMeta {
   hasPrivacyCurtain?: boolean;
   capabilities: GameCapabilities;
   controlsHint?: string;
+  keywords?: readonly string[];
   palette: GamePalette;
   glyph: string;
 }

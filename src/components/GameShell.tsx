@@ -144,6 +144,10 @@ const GAME_CABINET_LABEL: Record<GameId, string> = {
   "striker-hockey": "AIR-CUSHION STRIKER RINK",
   "word-clusters": "LEXICAL MATRIX 4×4",
   solitaire: "KLONDIKE SOLITAIRE FELT",
+  "slice-arc": "KINETIC BLADE DOJO",
+  "prism-cascade": "CHROMATIC 8×8 PRISM VAULT",
+  switchline: "METRO 3-LANE RAIL LINE",
+  "curb-control": "NOIR URBAN DRIVING COCKPIT",
 };
 
 function extractScoreFromStatus(statusLine: string): number | null {

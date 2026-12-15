@@ -305,6 +305,64 @@ class RetroSfx {
     this.playNoise({ dur: 0.022, filterFreq: 2150, filterType: "bandpass", q: 2.2, gain: 0.03 + p * 0.035, pan: clampedPan });
   }
 
+  bladeWhoosh(speed01 = 0.6, pan = 0) {
+    const s = Math.max(0.2, Math.min(1, speed01));
+    const p = Math.max(-0.85, Math.min(0.85, pan));
+    this.playNoise({
+      dur: 0.075 + s * 0.045,
+      filterFreq: 1300 + s * 1700,
+      filterType: "bandpass",
+      q: 1.9,
+      gain: 0.024 + s * 0.032,
+      pan: p,
+    });
+  }
+
+  fruitSlice(comboStep = 1, pan = 0) {
+    const pentatonic = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+    const semi = pentatonic[Math.min(pentatonic.length - 1, Math.max(0, comboStep - 1))];
+    const freq = 523.25 * Math.pow(2, semi / 12);
+    const p = Math.max(-0.85, Math.min(0.85, pan));
+    this.playNoise({ dur: 0.06, filterFreq: 3100, filterType: "highpass", gain: 0.038, pan: p });
+    this.playVoice({ freq, dur: 0.095, type: "triangle", gain: 0.056, slideTo: freq * 1.18, pan: p, centsJitter: 14 });
+  }
+
+  cascade(step = 1, pan = 0) {
+    const pentatonic = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+    const idx = Math.min(pentatonic.length - 1, Math.max(0, step - 1));
+    const freq = 523.25 * Math.pow(2, pentatonic[idx] / 12);
+    const p = Math.max(-0.75, Math.min(0.75, pan));
+    const gain = Math.max(0.034, 0.062 - idx * 0.0024);
+    this.playVoice({ freq, dur: 0.11, type: "triangle", gain, slideTo: freq * 1.06, pan: p, centsJitter: 10 });
+    this.playVoice({ freq: freq * 1.5, dur: 0.08, type: "sine", gain: gain * 0.55, offset: 0.025, pan: p, centsJitter: 8 });
+  }
+
+  coinStreak(streakIdx = 0, pan = 0) {
+    const motif = [0, 2, 4, 7, 9, 12];
+    const semi = motif[Math.min(motif.length - 1, Math.max(0, streakIdx))];
+    const freq = 659.25 * Math.pow(2, semi / 12);
+    const p = Math.max(-0.75, Math.min(0.75, pan));
+    this.playVoice({ freq, dur: 0.065, type: "sine", gain: 0.046, slideTo: freq * 1.12, pan: p, centsJitter: 8 });
+  }
+
+  laneWhoosh(pan = 0) {
+    const p = Math.max(-0.75, Math.min(0.75, pan));
+    this.playNoise({ dur: 0.065, filterFreq: 1650, filterType: "bandpass", q: 1.4, gain: 0.036, pan: p });
+    this.playVoice({ freq: 240, dur: 0.055, type: "sine", gain: 0.028, slideTo: 420, pan: p, centsJitter: 12 });
+  }
+
+  nearMiss(pan = 0) {
+    const p = Math.max(-0.85, Math.min(0.85, pan));
+    this.playNoise({ dur: 0.11, filterFreq: 1900, filterType: "bandpass", q: 2.4, gain: 0.044, pan: p });
+    this.playVoice({ freq: 784, dur: 0.085, type: "triangle", gain: 0.048, slideTo: 1174.66, pan: p, centsJitter: 10 });
+  }
+
+  tireScreech(intensity = 0.5, pan = 0) {
+    const v = Math.max(0.15, Math.min(1, intensity));
+    const p = Math.max(-0.7, Math.min(0.7, pan));
+    this.playNoise({ dur: 0.085, filterFreq: 1850 + v * 550, filterType: "bandpass", q: 5.2, gain: 0.018 + v * 0.028, pan: p });
+  }
+
   ballClack(impactSpeed: number, pan = 0) {
     const norm = Math.max(0.08, Math.min(1, impactSpeed / 1100));
     const clampedPan = Math.max(-0.9, Math.min(0.9, pan));

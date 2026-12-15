@@ -566,6 +566,37 @@ export function GameGlyph({
           <circle cx="8" cy="8" r="2.2" />
         </svg>
       );
+    case "slice-arc":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className={className} aria-hidden="true">
+          <path d="M2.5 13.5C5 8.5 8.5 5 13.5 2.5" />
+          <path d="M5.2 6.8a3.2 3.2 0 0 1 4.4-2.2" />
+          <path d="M10.8 9.2a3.2 3.2 0 0 1-4.4 2.2" />
+        </svg>
+      );
+    case "prism-cascade":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden="true">
+          <polygon points="8,1.8 14,8 8,14.2 2,8" />
+          <polygon points="8,4.8 11,8 8,11.2 5,8" fill="currentColor" stroke="none" />
+          <path d="M8 1.8v3M8 11.2v3M2 8h3M11 8h3" />
+        </svg>
+      );
+    case "switchline":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden="true">
+          <path d="M6.2 2.5L2.5 13.5M9.8 2.5L13.5 13.5M8 2.5v11" />
+          <path d="M4.2 9.5h7.6M5.2 6.2h5.6" />
+        </svg>
+      );
+    case "curb-control":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className={className} aria-hidden="true">
+          <circle cx="8" cy="8" r="5.8" />
+          <circle cx="8" cy="8" r="1.5" fill="currentColor" />
+          <path d="M2.6 8h3.9M9.5 8h3.9M8 9.5v4.2" />
+        </svg>
+      );
     case "arena":
       return <UiIcon kind="duel" className={className} />;
     case "tetris":

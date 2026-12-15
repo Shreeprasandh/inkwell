@@ -345,4 +345,40 @@ export const GAME_RULES: Record<GameId, GameRuleBook> = {
     ],
     controls: ["Tap card to select then tap destination, or double-click / double-tap a card for instant Auto-Move."],
   },
+  "slice-arc": {
+    objective: "Slash rising fruit arcs with fluid blade sweeps to chain multi-slice combos while avoiding iron mines.",
+    rules: [
+      "Classic mode gives 3 lives (dropping unsliced fruit costs a life; slicing a mine ends the run immediately).",
+      "60s Blitz mode swaps instant-death mines for -10s penalties and awards Ice Freeze, Frenzy 2x, and multi-slice Dragon bursts.",
+      "Slicing 3 or more fruit inside a single sweeping arc awards escalating combo multipliers and bonus points.",
+    ],
+    controls: ["Drag/swipe across the canvas (supports 2-finger dual blades on touch) · Keys 1–4 or Space quick-slash · P pauses."],
+  },
+  "prism-cascade": {
+    objective: "Swap adjacent geometric prisms to match 3 or more, forge special power tiles, and outscore rivals in cascades.",
+    rules: [
+      "Match 4 in a line to forge a Line Laser, L/T intersections for a 3x3 Radial Bomb, and 5 in a row for a chromatic Prism Crystal.",
+      "Swap any two specials directly together for 6 super-combos including Cross Laser, Supernova 5x5, Prism Storm, and Full Wipe.",
+      "Play 30-Move Classic, 90s Blitz (+1s on 3x+ cascades), or 2P Shared-Board Duel (vs Luna, Pass & Play, or Live Online) where Match-4+/Cascades grant a Bonus Turn.",
+    ],
+    controls: ["Swipe directly on a gem, tap two adjacent gems, or navigate with WASD/Arrows + Space."],
+  },
+  switchline: {
+    objective: "Sprint endlessly across 3 elevated metro rail lines, vaulting hurdles, sliding under gantries, and climbing train roofs.",
+    rules: [
+      "Every track chunk guarantees a solvable corridor — jump low barriers, slide beneath green overhead gates, and ride golden ramps onto train roofs.",
+      "Pressing Down while airborne triggers a Fast-Fall Slam straight into a ground slide.",
+      "Grab Shields (absorb 1 crash), Coin Magnets, and Overdrive Boosts (2x score + invulnerability); grazing a train flank causes a recoverable stumble.",
+    ],
+    controls: ["Swipe Up/Down/Left/Right anywhere on the viewport or use WASD/Arrow keys + Space · P pauses."],
+  },
+  "curb-control": {
+    objective: "Master 5 urban driving disciplines: Highway Near-Misses, Fuel Eco, Midnight Speed Run, Drift Alley, and Precision Bay Parking.",
+    rules: [
+      "Watch AI traffic for blinking amber turn signals — vehicles telegraph lane merges 1.1 seconds ahead.",
+      "Weaving closely past cars at speed awards Near-Miss Graze streaks; Fuel Eco burns gas quadratically with speed, rewarding steady cruising.",
+      "Precision Bay Park uses true D/R Ackermann steering — shift between Drive and Reverse to align and hold inside all 3 glowing bays.",
+    ],
+    controls: ["A/D or hold Left/Right halves to steer · W/S or cockpit GAS/BRAKE pedals · Space to Drift · G toggles D/R Gear in Park mode."],
+  },
 };

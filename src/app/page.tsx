@@ -84,6 +84,10 @@ const GAME_COMPONENTS: Record<GameId, ComponentType<GameComponentProps>> = {
   "striker-hockey": dynamic(() => import("@/games/StrikerHockeyGame").then((m) => m.StrikerHockeyGame), { ssr: false, loading: StageLoading }),
   "word-clusters": dynamic(() => import("@/games/WordClustersGame").then((m) => m.WordClustersGame), { ssr: false, loading: StageLoading }),
   solitaire: dynamic(() => import("@/games/SolitaireGame").then((m) => m.SolitaireGame), { ssr: false, loading: StageLoading }),
+  "slice-arc": dynamic(() => import("@/games/SliceArcGame").then((m) => m.SliceArcGame), { ssr: false, loading: StageLoading }),
+  "prism-cascade": dynamic(() => import("@/games/PrismCascadeGame").then((m) => m.PrismCascadeGame), { ssr: false, loading: StageLoading }),
+  switchline: dynamic(() => import("@/games/SwitchlineGame").then((m) => m.SwitchlineGame), { ssr: false, loading: StageLoading }),
+  "curb-control": dynamic(() => import("@/games/CurbControlGame").then((m) => m.CurbControlGame), { ssr: false, loading: StageLoading }),
 };
 
 export default function Home() {

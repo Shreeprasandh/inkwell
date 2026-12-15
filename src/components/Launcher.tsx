@@ -57,6 +57,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
   const [ollama, setOllama] = useState<OllamaStatus>({ online: false, models: [] });
   const [refreshingOllama, setRefreshingOllama] = useState(false);
   const [category, setCategory] = useState<CategoryFilter>("ALL");
+  const [scopeFilter, setScopeFilter] = useState<"ALL" | "DAILY" | "ONLINE">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [activeId, setActiveId] = useState<GameId | null>(null);
   const [showRules, setShowRules] = useState(false);
@@ -148,14 +149,17 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
     return GAMES.filter((g) => {
       if (category === "FAVORITES" && !prefs.favorites.includes(g.id)) return false;
       if (category !== "ALL" && category !== "FAVORITES" && g.category !== category) return false;
+      if (scopeFilter === "DAILY" && !isSoloChallengeGame(g.id)) return false;
+      if (scopeFilter === "ONLINE" && !isRemoteDuelSupported(g.id)) return false;
       if (!q) return true;
       return (
         g.title.toLowerCase().includes(q) ||
         g.subtitle.toLowerCase().includes(q) ||
-        g.category.toLowerCase().includes(q)
+        g.category.toLowerCase().includes(q) ||
+        Boolean(g.keywords?.some((kw) => kw.toLowerCase().includes(q)))
       );
     });
-  }, [category, searchQuery, prefs.favorites]);
+  }, [category, scopeFilter, searchQuery, prefs.favorites]);
 
   const aggregateStats = useMemo(() => {
     let wins = 0;
@@ -527,8 +531,33 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
             })}
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <div className="relative flex-1 sm:w-56">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex border border-[#242424] bg-[#0a0a0a] text-[10px]">
+              {(
+                [
+                  ["ALL", "ALL"],
+                  ["DAILY", "DAILY"],
+                  ["ONLINE", "2P+"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    setScopeFilter(key);
+                  }}
+                  className={`px-2 py-1 transition-colors cursor-pointer ${
+                    scopeFilter === key
+                      ? "bg-[#f5c451]/15 text-[#f5c451] font-bold"
+                      : "text-[#858585] hover:text-[#ededed]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="relative flex-1 sm:w-52">
               <input
                 ref={searchInputRef}
                 type="search"

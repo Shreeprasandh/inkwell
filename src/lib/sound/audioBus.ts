@@ -36,11 +36,9 @@ class SharedAudioBus {
     this.gestureBound = true;
     const handleGesture = () => {
       const n = this.ensureNodes();
-      if (n) {
-        if ((n.ctx.state as string) !== "running") {
-          n.ctx.resume().catch(() => {});
-        }
-        // Silent 1-sample prime required to unlock Web Audio output reliably on iOS Safari
+      if (n && (n.ctx.state as string) !== "running") {
+        n.ctx.resume().catch(() => {});
+        // Silent 1-sample prime only while context is suspended/interrupted (avoids per-tap node churn)
         try {
           const buf = n.ctx.createBuffer(1, 1, n.ctx.sampleRate || 44100);
           const src = n.ctx.createBufferSource();
@@ -173,6 +171,106 @@ class SharedAudioBus {
       n.ctx.resume().catch(() => {});
     }
     this.syncGains();
+  }
+
+  /**
+   * Lifecycle-safe continuous engine voice routed through `sfxGain` (automatically obeys
+   * mute/masterVolume and silences immediately on pause/hidden/dispose).
+   */
+  createContinuousEngineVoice(): {
+    update: (rpm01: number, active: boolean) => void;
+    dispose: () => void;
+  } {
+    let oscA: OscillatorNode | null = null;
+    let oscB: OscillatorNode | null = null;
+    let filter: BiquadFilterNode | null = null;
+    let gain: GainNode | null = null;
+    let disposed = false;
+
+    const ensureStarted = () => {
+      if (disposed || oscA) return;
+      const n = this.ensureNodes();
+      if (!n || (n.ctx.state as string) !== "running") return;
+      try {
+        const { ctx, sfxGain } = n;
+        oscA = ctx.createOscillator();
+        oscB = ctx.createOscillator();
+        filter = ctx.createBiquadFilter();
+        gain = ctx.createGain();
+        oscA.type = "triangle";
+        oscB.type = "sawtooth";
+        oscA.frequency.value = 52;
+        oscB.frequency.value = 104;
+        filter.type = "lowpass";
+        filter.frequency.value = 260;
+        filter.Q.value = 1.4;
+        gain.gain.value = 0.0001;
+        oscA.connect(filter);
+        oscB.connect(filter);
+        filter.connect(gain);
+        gain.connect(sfxGain);
+        oscA.start();
+        oscB.start();
+      } catch {
+        // Ignore audio init errors
+      }
+    };
+
+    const silence = () => {
+      if (!gain || !this.nodes) return;
+      try {
+        gain.gain.setTargetAtTime(0.0001, this.nodes.ctx.currentTime, 0.04);
+      } catch {
+        // Ignore
+      }
+    };
+
+    const onVisibility = () => {
+      if (typeof document !== "undefined" && document.hidden) silence();
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+
+    return {
+      update: (rpm01: number, active: boolean) => {
+        if (disposed) return;
+        const hidden = typeof document !== "undefined" && document.hidden;
+        if (!active || hidden) {
+          silence();
+          return;
+        }
+        ensureStarted();
+        if (!oscA || !oscB || !filter || !gain || !this.nodes) return;
+        const r = Math.max(0, Math.min(1, rpm01));
+        const now = this.nodes.ctx.currentTime;
+        const baseFreq = 46 + r * 138;
+        oscA.frequency.setTargetAtTime(baseFreq, now, 0.05);
+        oscB.frequency.setTargetAtTime(baseFreq * 2.01, now, 0.05);
+        filter.frequency.setTargetAtTime(210 + r * 620, now, 0.05);
+        gain.gain.setTargetAtTime(0.018 + r * 0.022, now, 0.05);
+      },
+      dispose: () => {
+        disposed = true;
+        if (typeof document !== "undefined") {
+          document.removeEventListener("visibilitychange", onVisibility);
+        }
+        try {
+          oscA?.stop();
+          oscB?.stop();
+          oscA?.disconnect();
+          oscB?.disconnect();
+          filter?.disconnect();
+          gain?.disconnect();
+        } catch {
+          // Ignore teardown errors
+        }
+        oscA = null;
+        oscB = null;
+        filter = null;
+        gain = null;
+      },
+    };
   }
 }
 

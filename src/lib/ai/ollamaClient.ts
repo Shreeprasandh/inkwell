@@ -326,6 +326,22 @@ const GAME_FLAVOR: Record<string, Partial<Record<DialogueMood, string[]>>> = {
       "hit you with a draw stack, sorry lol",
     ],
   },
+  "Prism Cascade": {
+    move: [
+      "setting up a vertical cascade on the right",
+      "clearing that amber pocket before you grab the bonus turn",
+      "eyeballing a 4-match line laser here",
+    ],
+    big_play: [
+      "chain cascade AND a bonus turn?! let's go!",
+      "detonated that prism crystal right across the board",
+      "supernova combo cleared half the vault!",
+    ],
+    setback: [
+      "oof left a clean 5-match sitting right there for you",
+      "okay that bonus-turn chain just stole the lead",
+    ],
+  },
 };
 
 export async function fetchOllamaStatus(): Promise<OllamaStatus> {

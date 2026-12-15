@@ -3,7 +3,7 @@ import { hashSeed } from "@/lib/games/rng";
 import { sanitizePlayerName } from "@/lib/games/stats";
 import { isDesktopApp } from "@/lib/platform/device";
 
-export const SOLO_CHALLENGE_GAMES: readonly GameId[] = [
+const LEGACY_SOLO_CHALLENGE_GAMES: readonly GameId[] = [
   "tetris",
   "game2048",
   "sudoku",
@@ -19,6 +19,17 @@ export const SOLO_CHALLENGE_GAMES: readonly GameId[] = [
   "solitaire",
 ] as const;
 
+export const SOLO_CHALLENGE_GAMES: readonly GameId[] = [
+  ...LEGACY_SOLO_CHALLENGE_GAMES,
+  "slice-arc",
+  "prism-cascade",
+  "switchline",
+  "curb-control",
+] as const;
+
+/** Versioned date epoch so appending new waves never mutates historic/in-progress UTC Daily Challenges */
+const WAVE1_DAILY_EPOCH = "2026-12-16";
+
 const SOLO_CHALLENGE_SET = new Set<GameId>(SOLO_CHALLENGE_GAMES);
 
 export function isSoloChallengeGame(id: GameId): boolean {
@@ -30,8 +41,9 @@ export function getUtcDateKey(date: Date = new Date()): string {
 }
 
 export function getDailyGameId(dateKey: string = getUtcDateKey()): GameId {
-  const idx = hashSeed(`INKWELL-DAILY-GAME:${dateKey}`) % SOLO_CHALLENGE_GAMES.length;
-  return SOLO_CHALLENGE_GAMES[idx];
+  const pool = dateKey < WAVE1_DAILY_EPOCH ? LEGACY_SOLO_CHALLENGE_GAMES : SOLO_CHALLENGE_GAMES;
+  const idx = hashSeed(`INKWELL-DAILY-GAME:${dateKey}`) % pool.length;
+  return pool[idx];
 }
 
 export function getDailySeed(dateKey: string = getUtcDateKey()): string {
