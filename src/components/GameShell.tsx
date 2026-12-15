@@ -146,8 +146,14 @@ const GAME_CABINET_LABEL: Record<GameId, string> = {
   solitaire: "KLONDIKE SOLITAIRE FELT",
   "slice-arc": "KINETIC BLADE DOJO",
   "prism-cascade": "CHROMATIC 8×8 PRISM VAULT",
-  switchline: "METRO 3-LANE RAIL LINE",
+  switchline: "ANCIENT TEMPLE CAUSEWAY",
   "curb-control": "NOIR URBAN DRIVING COCKPIT",
+  wingbeat: "OBSIDIAN MONOLITH CORRIDOR",
+  "sentinel-maze": "FOUR-SECTOR SENTINEL GRID",
+  "orb-cannon": "HEXAGONAL GLASS ORB VAULT",
+  "ridge-torque": "SPRING-DAMPER RIDGE CLIMBER",
+  "spring-vault": "VERTICAL RECOIL ASCENT",
+  "signal-cross": "URBAN EXPRESS & CANAL CROSSING",
 };
 
 function extractScoreFromStatus(statusLine: string): number | null {

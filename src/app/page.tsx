@@ -88,6 +88,12 @@ const GAME_COMPONENTS: Record<GameId, ComponentType<GameComponentProps>> = {
   "prism-cascade": dynamic(() => import("@/games/PrismCascadeGame").then((m) => m.PrismCascadeGame), { ssr: false, loading: StageLoading }),
   switchline: dynamic(() => import("@/games/SwitchlineGame").then((m) => m.SwitchlineGame), { ssr: false, loading: StageLoading }),
   "curb-control": dynamic(() => import("@/games/CurbControlGame").then((m) => m.CurbControlGame), { ssr: false, loading: StageLoading }),
+  wingbeat: dynamic(() => import("@/games/WingbeatGame").then((m) => m.WingbeatGame), { ssr: false, loading: StageLoading }),
+  "sentinel-maze": dynamic(() => import("@/games/SentinelMazeGame").then((m) => m.SentinelMazeGame), { ssr: false, loading: StageLoading }),
+  "orb-cannon": dynamic(() => import("@/games/OrbCannonGame").then((m) => m.OrbCannonGame), { ssr: false, loading: StageLoading }),
+  "ridge-torque": dynamic(() => import("@/games/RidgeTorqueGame").then((m) => m.RidgeTorqueGame), { ssr: false, loading: StageLoading }),
+  "spring-vault": dynamic(() => import("@/games/SpringVaultGame").then((m) => m.SpringVaultGame), { ssr: false, loading: StageLoading }),
+  "signal-cross": dynamic(() => import("@/games/SignalCrossGame").then((m) => m.SignalCrossGame), { ssr: false, loading: StageLoading }),
 };
 
 export default function Home() {

@@ -597,6 +597,52 @@ export function GameGlyph({
           <path d="M2.6 8h3.9M9.5 8h3.9M8 9.5v4.2" />
         </svg>
       );
+    case "wingbeat":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className={className} aria-hidden="true">
+          <polygon points="14,8 2.5,3 6,8 2.5,13" />
+          <path d="M6 8h8" />
+        </svg>
+      );
+    case "sentinel-maze":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden="true">
+          <rect x="2" y="2" width="12" height="12" />
+          <path d="M2 8h4v-3h4v6H6" />
+          <circle cx="11.2" cy="5.2" r="1" fill="currentColor" />
+        </svg>
+      );
+    case "orb-cannon":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden="true">
+          <circle cx="5.2" cy="5" r="2.2" />
+          <circle cx="10.8" cy="5" r="2.2" />
+          <circle cx="8" cy="9.6" r="2.2" />
+          <path d="M8 11.8v2.5" />
+        </svg>
+      );
+    case "ridge-torque":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden="true">
+          <path d="M2 11.5L5.5 7.5l3.2 2 3.5-4.5L14 7.5" />
+          <circle cx="5.2" cy="12" r="1.8" />
+          <circle cx="11.2" cy="12" r="1.8" />
+        </svg>
+      );
+    case "spring-vault":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className={className} aria-hidden="true">
+          <path d="M8 2.2v5.8M5.2 4.8L8 2.2l2.8 2.6" />
+          <path d="M4.5 9.2h7l-6 2.2h6l-6 2.2h7" />
+        </svg>
+      );
+    case "signal-cross":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden="true">
+          <path d="M2 4.5h12M2 8h12M2 11.5h12" />
+          <rect x="6.2" y="6.2" width="3.6" height="3.6" fill="currentColor" />
+        </svg>
+      );
     case "arena":
       return <UiIcon kind="duel" className={className} />;
     case "tetris":

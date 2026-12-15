@@ -355,20 +355,20 @@ export const GAME_RULES: Record<GameId, GameRuleBook> = {
     controls: ["Drag/swipe across the canvas (supports 2-finger dual blades on touch) · Keys 1–4 or Space quick-slash · P pauses."],
   },
   "prism-cascade": {
-    objective: "Swap adjacent geometric prisms to match 3 or more, forge special power tiles, and outscore rivals in cascades.",
+    objective: "Progress through evolving architectural stages — shattering Frost, harvesting target colors, dropping Golden Relics, or outscoring rivals in 2P Duel.",
     rules: [
-      "Match 4 in a line to forge a Line Laser, L/T intersections for a 3x3 Radial Bomb, and 5 in a row for a chromatic Prism Crystal.",
-      "Swap any two specials directly together for 6 super-combos including Cross Laser, Supernova 5x5, Prism Storm, and Full Wipe.",
-      "Play 30-Move Classic, 90s Blitz (+1s on 3x+ cascades), or 2P Shared-Board Duel (vs Luna, Pass & Play, or Live Online) where Match-4+/Cascades grant a Bonus Turn.",
+      "Stages mode cycles 6 architectural board cutouts (Twin Pillars, Diamond Chamber, Hourglass Bridge, Cross Sanctum) with 2-layer Frost and Golden Relic drops.",
+      "Match 4 in a line for Line Lasers, L/T for 3x3 Radial Bombs, and 5-in-a-row for Chromatic Prism Crystals — swap any two specials for 6 super-combos.",
+      "Also play 30-Move Classic, 90s Blitz (+1s on 3x+ cascades), or 2P Shared-Board Duel (vs Luna, Pass & Play, or Live Online) with Match-4+ Bonus Turns.",
     ],
     controls: ["Swipe directly on a gem, tap two adjacent gems, or navigate with WASD/Arrows + Space."],
   },
   switchline: {
-    objective: "Sprint endlessly across 3 elevated metro rail lines, vaulting hurdles, sliding under gantries, and climbing train roofs.",
+    objective: "Sprint endlessly along a crumbling ancient stone causeway above a misty gorge — vaulting chasms & flame logs, sliding under ruin arches, and turning 90° temple corners.",
     rules: [
-      "Every track chunk guarantees a solvable corridor — jump low barriers, slide beneath green overhead gates, and ride golden ramps onto train roofs.",
-      "Pressing Down while airborne triggers a Fast-Fall Slam straight into a ground slide.",
-      "Grab Shields (absorb 1 crash), Coin Magnets, and Overdrive Boosts (2x score + invulnerability); grazing a train flank causes a recoverable stumble.",
+      "Jump over blazing timber logs and broken bridge chasms; slide beneath moss-draped stone archways; dodge fallen basalt pillars.",
+      "Watch for glowing carved stone turn arrows ahead — swipe or press Left/Right in the corner zone to whip into the next Temple Biome (+150 bonus).",
+      "Grab Aegis Shields, Relic Magnets, and Sprint Surges (2x score + auto-turn invulnerability); pressing Down mid-air slams straight into a slide.",
     ],
     controls: ["Swipe Up/Down/Left/Right anywhere on the viewport or use WASD/Arrow keys + Space · P pauses."],
   },
@@ -380,5 +380,59 @@ export const GAME_RULES: Record<GameId, GameRuleBook> = {
       "Precision Bay Park uses true D/R Ackermann steering — shift between Drive and Reverse to align and hold inside all 3 glowing bays.",
     ],
     controls: ["A/D or hold Left/Right halves to steer · W/S or cockpit GAS/BRAKE pedals · Space to Drift · G toggles D/R Gear in Park mode."],
+  },
+  wingbeat: {
+    objective: "Glide an origami ink-swift through endless chamfered obsidian monolith calipers across 4 shifting atmospheric biomes.",
+    rules: [
+      "Every 10 gates shifts the sky biome (Twilight -> Monsoon Storm -> Aurora -> Solar Eclipse) and introduces gentle oscillating calipers.",
+      "Thread golden Slipstream Rings suspended inside gaps for +3 bonus points.",
+      "Earn Bronze (10), Silver (25), Gold (45), and Obsidian (75+) flight medals.",
+    ],
+    controls: ["Tap, click, or press Space / Up / W to beat wings · P pauses."],
+  },
+  "sentinel-maze": {
+    objective: "Harvest every luminous energy node across 4 distinct architectural maze sectors while evading 4 specialized Sentinel Drones.",
+    rules: [
+      "Each Sentinel Drone uses a distinct hunting role: Pursuer (direct), Interceptor (ahead), Flanker (pincer), and Patrol.",
+      "Collecting a pulsing Polarity Node flips all active drones vulnerable for escalating 200 -> 400 -> 800 -> 1600 takedown combos.",
+      "Use side warp tunnels to escape tight corners and grab the Bonus Core Relic after clearing 40% of a sector.",
+    ],
+    controls: ["Swipe or use WASD/Arrow keys — turns buffer automatically ahead of intersections · P pauses."],
+  },
+  "orb-cannon": {
+    objective: "Aim bank-shot glass orbs into the offset hex vault to pop 3+ clusters and drop massive floating avalanches.",
+    rules: [
+      "Detaching orbs from the top ceiling drops every unsupported orb below for +65 avalanche bonus points each.",
+      "Watch for Rainbow Wild Orbs (match any adjacent cluster), Nova Bombs (2-ring radial blast), and Iron Blockers (must be dropped or blasted).",
+      "Play Solo Endless Waves (ceiling drops after 5 non-matching shots) or 2P Vault Duel (vs Luna, Pass & Play, or Live Online).",
+    ],
+    controls: ["Aim & click/tap to fire · Tap the Next-Orb tray, right-click, or press C to swap loaded orbs."],
+  },
+  "ridge-torque": {
+    objective: "Pilot a spring-damper suspension rover across procedural ridges across 4 gravity biomes without rolling over or draining the battery.",
+    rules: [
+      "Choose from 4 physics biomes: Rust Canyon, Lunar Ridge (low gravity!), Arctic Pass (slick ice), and Solar Dunes.",
+      "Hold Gas in mid-air to pitch nose-up for Backflips (+350) or Brake to pitch nose-down for Frontflips (+350).",
+      "Collect glowing emerald Battery Cells along the ridge to keep your motors charged.",
+    ],
+    controls: ["D / Right / Right Pedal: Gas & Pitch Up · A / Left / Left Pedal: Brake/Reverse & Pitch Down · P pauses."],
+  },
+  "spring-vault": {
+    objective: "Vault continuously skyward across 4 altitude zones using obsidian ledges, sliding rails, recoil springs, and plasma thrusters.",
+    rules: [
+      "Wrap cleanly around left and right screen edges to reach distant platforms.",
+      "Cracked amber glass slabs launch you once before shattering; emerald coil springs rocket you 1.85x higher.",
+      "Grab Plasma Thrusters for invulnerable high-speed vertical climbs through Troposphere, Stratosphere, Orbital, and Deep Void.",
+    ],
+    controls: ["A / D, Left / Right arrows, or touch-drag horizontally to steer · P pauses."],
+  },
+  "signal-cross": {
+    objective: "Hop as far forward as possible across city expressways, telegraphed bullet-train rails, and drifting river pontoons.",
+    rules: [
+      "Rail crossings flash twin red beacons 1.35 seconds before an express train rockets past — pause on safe plazas before crossing.",
+      "On river canals, hop cleanly onto drifting timber rafts and ride them laterally before leaping to the next lane.",
+      "Keep advancing steadily — the chase camera sweeps up behind idle runners.",
+    ],
+    controls: ["Tap / Click / Space hops forward · Swipe or WASD/Arrows hops in all 4 directions · P pauses."],
   },
 };

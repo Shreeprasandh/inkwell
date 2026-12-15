@@ -980,6 +980,78 @@ const PREVIEW_RENDERERS: Record<GameId, PreviewRenderer> = {
     put(cx, 3, "▲", rgb1, INK_LIT, 1);
     field.depositTrail(cx, 4, 0.26, rgb2);
   },
+
+  wingbeat: (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    writeStr(put, ox, 1, "    ║       ║       ", rgb2, INK_SCALE, 0.72);
+    writeStr(put, ox, 2, "  > ║  (O)  ║   ║   ", rgb1, INK_LIT, 0.95);
+    writeStr(put, ox, 3, "    ▀       ▀   ║   ", rgb2, INK_GLOW, 0.88);
+    writeStr(put, ox, 4, "    ▄       ▄   ▀   ", rgb2, INK_GLOW, 0.88);
+    writeStr(put, ox, 5, " ═══╩═══════╩══════ ", rgb1, INK_SCALE, 0.78);
+    const by = 2 + Math.round(Math.sin(t * 5.2) * 0.7);
+    put(ox + 2, by, ">", rgb1, INK_LIT, 1);
+    field.depositTrail(ox + 2, by, 0.28, rgb1);
+  },
+
+  "sentinel-maze": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    writeStr(put, ox, 1, "╔══════════════════╗", rgb1, INK_SCALE, 0.72);
+    writeStr(put, ox, 2, "║ O · · ╔══╗ · · ◆ ║", rgb2, INK_LIT, 0.92);
+    writeStr(put, ox, 3, "║ · > · ╚══╝ · ▲ · ║", rgb2, INK_GLOW, 0.9);
+    writeStr(put, ox, 4, "║ · · · · · · · ·  ║", rgb1, INK_SCALE, 0.75);
+    writeStr(put, ox, 5, "╚════ POLARITY ════╝", rgb1, INK_LIT, 0.88);
+    const px = ox + 3 + (Math.floor(t * 5) % 12);
+    put(px, 3, ">", rgb2, INK_LIT, 1);
+    field.depositTrail(px, 3, 0.24, rgb2);
+  },
+
+  "orb-cannon": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    writeStr(put, ox, 1, "  ● ● ◎ ◎ ● ● ◎ ◎   ", rgb1, INK_LIT, 0.92);
+    writeStr(put, ox, 2, "   ◎ ● ● ◎ ◎ ● ●    ", rgb2, INK_GLOW, 0.88);
+    writeStr(put, ox, 3, "         /          ", [245, 196, 81], INK_SCALE, 0.72);
+    writeStr(put, ox, 4, "        /  AVALANCHE", rgb2, INK_LIT, 0.92);
+    writeStr(put, ox, 5, "       [◉]          ", [245, 196, 81], INK_LIT, 0.98);
+    const step = Math.floor(t * 6) % 3;
+    put(ox + 8 + step, 4 - step, "●", rgb1, INK_LIT, 1);
+    field.depositTrail(ox + 8 + step, 4 - step, 0.24, rgb1);
+  },
+
+  "ridge-torque": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    writeStr(put, ox, 1, "        [BAT]   *   ", rgb2, INK_LIT, 0.9);
+    writeStr(put, ox, 2, "    _/[O=O]\\_       ", rgb1, INK_LIT, 0.96);
+    writeStr(put, ox, 3, "  _/         \\__    ", rgb1, INK_GLOW, 0.86);
+    writeStr(put, ox, 4, " /▓▓▓▓▓▓▓▓▓▓▓▓▓▓\\__ ", rgb1, INK_SCALE, 0.65);
+    writeStr(put, ox, 5, " FLIP +350 · 4-BIOME", rgb2, INK_LIT, 0.9);
+    const cx = ox + 5 + Math.round(Math.sin(t * 3) * 3);
+    put(cx, 2, "O", rgb1, INK_LIT, 1);
+    field.depositTrail(cx, 3, 0.25, rgb1);
+  },
+
+  "spring-vault": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    writeStr(put, ox, 1, "          [═══]     ", rgb2, INK_GLOW, 0.88);
+    writeStr(put, ox, 2, "    [▲]             ", rgb1, INK_LIT, 0.96);
+    writeStr(put, ox, 3, "   [═══]      [───] ", rgb1, INK_GLOW, 0.86);
+    writeStr(put, ox, 4, "        /\\/\\        ", rgb1, INK_LIT, 0.92);
+    writeStr(put, ox, 5, "      [══════] 820M ", rgb2, INK_LIT, 0.9);
+    const py = 1 + (Math.floor(t * 5) % 3);
+    put(ox + 5, py, "▲", rgb1, INK_LIT, 1);
+    field.depositTrail(ox + 5, py, 0.24, rgb1);
+  },
+
+  "signal-cross": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    writeStr(put, ox, 1, " ≈≈ [════] ≈≈ [═══] ", [56, 189, 248], INK_GLOW, 0.88);
+    writeStr(put, ox, 2, " == [TRAIN>>>>>] == ", rgb2, INK_LIT, 0.96);
+    writeStr(put, ox, 3, " -- [CAR] -- [VAN]  ", rgb1, INK_SCALE, 0.78);
+    writeStr(put, ox, 4, " · · ·  [■]  · · ·  ", [245, 196, 81], INK_LIT, 0.98);
+    writeStr(put, ox, 5, "  SIGNAL CROSSING   ", rgb1, INK_LIT, 0.9);
+    const cx = ox + 3 + (Math.floor(t * 7) % 13);
+    put(cx, 2, ">", rgb2, INK_LIT, 1);
+    field.depositTrail(cx, 2, 0.26, rgb2);
+  },
 };
 
 export function CartridgePreview({ game, hovered }: Props) {

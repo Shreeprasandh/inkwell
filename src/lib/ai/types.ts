@@ -49,7 +49,13 @@ export type GameId =
   | "slice-arc"
   | "prism-cascade"
   | "switchline"
-  | "curb-control";
+  | "curb-control"
+  | "wingbeat"
+  | "sentinel-maze"
+  | "orb-cannon"
+  | "ridge-torque"
+  | "spring-vault"
+  | "signal-cross";
 
 export const REMOTE_DUEL_GAMES: readonly GameId[] = [
   "chess",
@@ -87,6 +93,7 @@ export const REMOTE_DUEL_GAMES: readonly GameId[] = [
   "word-clusters",
   "solitaire",
   "prism-cascade",
+  "orb-cannon",
 ] as const;
 
 export const PARTY_4P_GAMES: readonly GameId[] = [

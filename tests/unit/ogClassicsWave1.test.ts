@@ -81,13 +81,13 @@ describe("Wave 1 Engine #44: SLICE ARC", () => {
     world.targets.push(melon);
 
     // Stationary / micro-jitter pointer must NOT slice
-    const noopEvents = applyBladeSegment(world, 300, 200, 301, 200, 50, seeded("s1"));
+    const noopEvents = applyBladeSegment(world, 300, 200, 300.4, 200, 40, seeded("s1"));
     expect(noopEvents).toHaveLength(0);
     expect(melon.sliced).toBe(false);
 
-    // Fast swept cut across the melon cleanly slices it even when endpoints are far outside
-    const hitEvents = applyBladeSegment(world, 120, 200, 480, 200, 1100, seeded("s1"));
-    expect(hitEvents.some((e) => e.type === "slice" || e.type === "crit")).toBe(true);
+    // 120Hz coalesced short swipe (2.5px at 300px/s) cleanly slices!
+    const shortSwipe = applyBladeSegment(world, 298, 200, 300.5, 200, 300, seeded("s1"));
+    expect(shortSwipe.some((e) => e.type === "slice" || e.type === "crit")).toBe(true);
     expect(melon.sliced).toBe(true);
     expect(world.halves.length).toBe(2);
   });
@@ -351,8 +351,8 @@ describe("Wave 1 Engine #47: CURB CONTROL", () => {
 });
 
 describe("Wave 1 Catalog, Online Duel & Zero-Emoji Compliance", () => {
-  it("registers all 47 games with realtime flags, keywords, rules, and zero emojis", () => {
-    expect(GAMES.length).toBe(47);
+  it("registers all 53 games with realtime flags, keywords, rules, and zero emojis", () => {
+    expect(GAMES.length).toBe(53);
     const wave1Ids = ["slice-arc", "prism-cascade", "switchline", "curb-control"] as const;
     const emojiRe = /[\u{1F300}-\u{1FAFF}\uFE0F]/u;
 

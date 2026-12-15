@@ -25,6 +25,12 @@ export const SOLO_CHALLENGE_GAMES: readonly GameId[] = [
   "prism-cascade",
   "switchline",
   "curb-control",
+  "wingbeat",
+  "sentinel-maze",
+  "orb-cannon",
+  "ridge-torque",
+  "spring-vault",
+  "signal-cross",
 ] as const;
 
 /** Versioned date epoch so appending new waves never mutates historic/in-progress UTC Daily Challenges */

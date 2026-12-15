@@ -530,7 +530,13 @@ function renderSliceWorld(
         ctx.globalAlpha = 1;
       }
 
-      // Outer rind
+      // Soft drop shadow behind fruit for depth
+      ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.beginPath();
+      ctx.arc(3, 5, t.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Outer rind with directional depth
       ctx.fillStyle = t.rindColor;
       ctx.beginPath();
       ctx.arc(0, 0, t.r, 0, Math.PI * 2);
@@ -539,32 +545,42 @@ function renderSliceWorld(
       // Inner pith ring
       ctx.fillStyle = "#fafaf9";
       ctx.beginPath();
-      ctx.arc(0, 0, t.r * 0.85, 0, Math.PI * 2);
+      ctx.arc(0, 0, t.r * 0.86, 0, Math.PI * 2);
       ctx.fill();
 
-      // Faceted pulp core
-      ctx.fillStyle = t.pulpColor;
+      // Juicy radially-lit pulp core
+      const pulpGrad = ctx.createRadialGradient(-t.r * 0.25, -t.r * 0.25, t.r * 0.1, 0, 0, t.r * 0.8);
+      pulpGrad.addColorStop(0, "#ffffff");
+      pulpGrad.addColorStop(0.22, t.pulpColor);
+      pulpGrad.addColorStop(1, t.rindColor);
+      ctx.fillStyle = pulpGrad;
       ctx.beginPath();
-      ctx.arc(0, 0, t.r * 0.76, 0, Math.PI * 2);
+      ctx.arc(0, 0, t.r * 0.77, 0, Math.PI * 2);
       ctx.fill();
 
       // Radial botanical segments / seeds
-      ctx.strokeStyle = "rgba(255,255,255,0.28)";
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = "rgba(255,255,255,0.34)";
+      ctx.lineWidth = 1.2;
       for (let s = 0; s < 6; s++) {
         const a = (s * Math.PI) / 3;
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.lineTo(Math.cos(a) * t.r * 0.72, Math.sin(a) * t.r * 0.72);
+        ctx.lineTo(Math.cos(a) * t.r * 0.73, Math.sin(a) * t.r * 0.73);
         ctx.stroke();
       }
       ctx.fillStyle = t.seedColor;
       for (let s = 0; s < 6; s++) {
         const a = (s * Math.PI) / 3 + Math.PI / 6;
         ctx.beginPath();
-        ctx.arc(Math.cos(a) * t.r * 0.42, Math.sin(a) * t.r * 0.42, 2.2, 0, Math.PI * 2);
+        ctx.ellipse(Math.cos(a) * t.r * 0.44, Math.sin(a) * t.r * 0.44, 3.1, 1.9, a, 0, Math.PI * 2);
         ctx.fill();
       }
+
+      // Glossy wet specular crescent highlight
+      ctx.fillStyle = "rgba(255, 255, 255, 0.48)";
+      ctx.beginPath();
+      ctx.ellipse(-t.r * 0.3, -t.r * 0.32, t.r * 0.28, t.r * 0.14, -0.6, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }

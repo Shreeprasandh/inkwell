@@ -1,8 +1,8 @@
 export const SLICE_W = 640;
 export const SLICE_H = 440;
-export const SLICE_GRAVITY = 760;
-export const SLICE_MIN_SPEED = 240;
-export const SLICE_MIN_SEG_DIST = 4;
+export const SLICE_GRAVITY = 420;
+export const SLICE_MIN_SPEED = 65;
+export const SLICE_MIN_SEG_DIST = 1.0;
 
 export type SliceMode = "classic" | "blitz";
 
@@ -132,13 +132,13 @@ interface TargetVisual {
 }
 
 const TARGET_VISUALS: Record<SliceTargetKind, TargetVisual> = {
-  melon: { r: 28, rind: "#10b981", pulp: "#f43f5e", seed: "#171717", points: 10 },
-  citrus: { r: 24, rind: "#f59e0b", pulp: "#facc15", seed: "#fef9c3", points: 10 },
-  berry: { r: 21, rind: "#fb7185", pulp: "#e11d48", seed: "#fda4af", points: 12 },
-  kiwi: { r: 23, rind: "#a16207", pulp: "#4ade80", seed: "#09090b", points: 12 },
-  ice: { r: 25, rind: "#38bdf8", pulp: "#bae6fd", seed: "#0284c7", points: 15 },
-  frenzy: { r: 25, rind: "#f5c451", pulp: "#fef08a", seed: "#b45309", points: 15 },
-  dragon: { r: 29, rind: "#ec4899", pulp: "#fdf2f8", seed: "#18181b", points: 12 },
+  melon: { r: 34, rind: "#10b981", pulp: "#f43f5e", seed: "#171717", points: 10 },
+  citrus: { r: 29, rind: "#f59e0b", pulp: "#facc15", seed: "#fef9c3", points: 10 },
+  berry: { r: 26, rind: "#fb7185", pulp: "#e11d48", seed: "#fda4af", points: 12 },
+  kiwi: { r: 28, rind: "#a16207", pulp: "#4ade80", seed: "#09090b", points: 12 },
+  ice: { r: 30, rind: "#38bdf8", pulp: "#bae6fd", seed: "#0284c7", points: 15 },
+  frenzy: { r: 30, rind: "#f5c451", pulp: "#fef08a", seed: "#b45309", points: 15 },
+  dragon: { r: 33, rind: "#ec4899", pulp: "#fdf2f8", seed: "#18181b", points: 15 },
   bomb: { r: 23, rind: "#52525b", pulp: "#18181b", seed: "#f43f5e", points: 0 },
 };
 
@@ -253,24 +253,34 @@ function pickFruitKind(world: SliceWorld, rng: () => number): SliceTargetKind {
 
 export function spawnSliceWave(world: SliceWorld, rng: () => number): void {
   world.wave += 1;
-  const diffBias = world.difficulty === "casual" ? 0 : world.difficulty === "tactical" ? 1 : 2;
-  const minCount = Math.min(4, 1 + Math.floor(world.wave / 5));
-  const maxCount = Math.min(7, 2 + diffBias + Math.floor(world.wave / 3));
-  const count = minCount + Math.floor(rng() * (maxCount - minCount + 1));
+  const diffBias = world.difficulty === "casual" ? 0 : world.difficulty === "tactical" ? 0 : 1;
 
+  // Welcoming rhythmic wave curve: Wave 1 = 1 fruit, Wave 2 = 2, scaling cleanly up to 5 max
+  let count: number;
+  if (world.wave === 1) count = 1;
+  else if (world.wave === 2) count = 2;
+  else if (world.wave <= 4) count = 2 + (rng() < 0.5 ? 1 : 0);
+  else {
+    const minCount = Math.min(3, 2 + Math.floor(world.wave / 8));
+    const maxCount = Math.min(5, 3 + diffBias + Math.floor(world.wave / 6));
+    count = minCount + Math.floor(rng() * (maxCount - minCount + 1));
+  }
+
+  // Zero bombs on waves 1-2 so players settle into the slicing rhythm first
   const bombProb =
-    world.mode === "classic" && world.timeSec >= world.frenzyUntil
-      ? Math.min(0.22, 0.06 + world.wave * 0.012 + diffBias * 0.025)
-      : world.mode === "blitz" && world.timeSec >= world.frenzyUntil
-        ? 0.09
-        : 0;
+    world.wave < 3 || world.timeSec < world.frenzyUntil
+      ? 0
+      : world.mode === "classic"
+        ? Math.min(0.2, 0.08 + (world.wave - 2) * 0.014 + diffBias * 0.03)
+        : 0.09;
+  const maxBombs = world.wave >= 8 ? 2 : 1;
 
   const fruitApexes: Array<{ x: number; y: number }> = [];
   const kinds: SliceTargetKind[] = [];
   let bombCount = 0;
 
   for (let i = 0; i < count; i++) {
-    const wantBomb = i > 0 && bombCount < 2 && rng() < bombProb;
+    const wantBomb = i > 0 && bombCount < maxBombs && rng() < bombProb;
     if (wantBomb) {
       kinds.push("bomb");
       bombCount += 1;
@@ -283,22 +293,25 @@ export function spawnSliceWave(world: SliceWorld, rng: () => number): void {
     kinds[0] = "melon";
   }
 
+  // Spread horizontal launch slots cleanly across the arena so fruits never pile into an unreadable clump
+  const slotStep = (SLICE_W * 0.68) / Math.max(1, kinds.length);
   for (let i = 0; i < kinds.length; i++) {
     const kind = kinds[i];
     const vis = TARGET_VISUALS[kind];
-    let x0 = SLICE_W * (0.14 + rng() * 0.72);
-    let apexX = SLICE_W * (0.18 + rng() * 0.64);
-    let apexY = SLICE_H * (0.15 + rng() * 0.24);
+    const slotCenter = SLICE_W * 0.16 + slotStep * (i + 0.5);
+    let x0 = Math.max(SLICE_W * 0.14, Math.min(SLICE_W * 0.86, slotCenter + (rng() - 0.5) * 65));
+    let apexX = Math.max(SLICE_W * 0.18, Math.min(SLICE_W * 0.82, slotCenter + (rng() - 0.5) * 90));
+    let apexY = SLICE_H * (0.16 + rng() * 0.22);
 
     if (kind === "bomb" && fruitApexes.length > 0) {
-      // Enforce >= 90px separation from simultaneous fruit apexes so players aren't forced into impossible hits
-      for (let tries = 0; tries < 10; tries++) {
-        const farEnough = fruitApexes.every((p) => Math.hypot(p.x - apexX, p.y - apexY) >= 92);
+      // Enforce >= 105px separation from simultaneous fruit apexes so players aren't forced into impossible hits
+      for (let tries = 0; tries < 12; tries++) {
+        const farEnough = fruitApexes.every((p) => Math.hypot(p.x - apexX, p.y - apexY) >= 105);
         if (farEnough) break;
         apexX = SLICE_W * (0.14 + rng() * 0.72);
-        apexY = SLICE_H * (0.16 + rng() * 0.24);
+        apexY = SLICE_H * (0.18 + rng() * 0.22);
       }
-      x0 = Math.max(SLICE_W * 0.12, Math.min(SLICE_W * 0.88, apexX + (rng() - 0.5) * 140));
+      x0 = Math.max(SLICE_W * 0.12, Math.min(SLICE_W * 0.88, apexX + (rng() - 0.5) * 110));
     } else if (kind !== "bomb") {
       fruitApexes.push({ x: apexX, y: apexY });
     }
@@ -306,8 +319,7 @@ export function spawnSliceWave(world: SliceWorld, rng: () => number): void {
     world.targets.push(makeTarget(world, kind, x0, SLICE_H + vis.r + 6, apexX, apexY, rng));
   }
 
-  const baseInterval = Math.max(1.08, 2.3 - world.wave * 0.055 - diffBias * 0.12);
-  world.nextWaveAt = world.timeSec + baseInterval;
+  world.nextWaveAt = world.timeSec + 0.7;
 }
 
 function spawnFrenzySideTarget(world: SliceWorld, rng: () => number): void {
@@ -389,8 +401,8 @@ export function applyBladeSegment(
 
   for (const t of world.targets) {
     if (t.sliced) continue;
-    // Forgiving 1.14r hitbox for fruit, strict 0.84r hurtbox for bombs
-    const hitR = t.kind === "bomb" ? t.r * 0.84 : t.r * 1.14;
+    // Forgiving 1.24r hitbox for fruit, strict 0.74r hurtbox for bombs
+    const hitR = t.kind === "bomb" ? t.r * 0.74 : t.r * 1.24;
     const distSq = pointToSegmentDistSq(t.x, t.y, x1, y1, x2, y2);
     if (distSq > hitR * hitR) continue;
 
@@ -553,13 +565,18 @@ export function stepSliceWorld(
     }
   }
 
-  // Spawn waves & frenzy side cannons
-  if (world.timeSec >= world.nextWaveAt) {
+  // Wait until current wave clears + crisp breather so waves NEVER flood over each other!
+  if (world.targets.length === 0 && world.timeSec >= world.nextWaveAt) {
     spawnSliceWave(world, rng);
+  } else if (world.targets.length > 0) {
+    const breather = Math.max(0.45, 0.75 - world.wave * 0.015);
+    world.nextWaveAt = Math.max(world.nextWaveAt, world.timeSec + breather);
   }
   if (world.timeSec < world.frenzyUntil && world.timeSec >= world.nextFrenzySpawnAt) {
-    spawnFrenzySideTarget(world, rng);
-    world.nextFrenzySpawnAt = world.timeSec + 0.34;
+    if (world.targets.length < 5) {
+      spawnFrenzySideTarget(world, rng);
+    }
+    world.nextFrenzySpawnAt = world.timeSec + 0.55;
   }
 
   // Integrate active targets

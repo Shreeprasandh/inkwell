@@ -118,6 +118,18 @@ function getPerGameGlyphs(gameId: GameId, category: GameMeta["category"]): strin
       return ["▲", "|", "/", "\\", "◉", "·"];
     case "curb-control":
       return ["║", "▲", ":", "P", "◎", "·"];
+    case "wingbeat":
+      return [">", "║", "O", "▀", "▄", "·"];
+    case "sentinel-maze":
+      return ["O", "·", ">", "◆", "▲", "═"];
+    case "orb-cannon":
+      return ["●", "◎", "◉", "/", "*", "·"];
+    case "ridge-torque":
+      return ["/", "\\", "O", "_", "▓", "·"];
+    case "spring-vault":
+      return ["▲", "═", "^", "/", "\\", "·"];
+    case "signal-cross":
+      return ["≈", "=", "-", "■", ">", "·"];
     default:
       break;
   }

@@ -342,6 +342,19 @@ const GAME_FLAVOR: Record<string, Partial<Record<DialogueMood, string[]>>> = {
       "okay that bonus-turn chain just stole the lead",
     ],
   },
+  "Orb Cannon": {
+    move: [
+      "banking this off the left rail to clip the top anchor",
+      "holding this color for a bigger drop next turn",
+    ],
+    big_play: [
+      "boom — dropped the whole hanging cluster!",
+      "clean wall ricochet right into the ceiling anchor!",
+    ],
+    setback: [
+      "oh no you cut the anchor right out from under me",
+    ],
+  },
 };
 
 export async function fetchOllamaStatus(): Promise<OllamaStatus> {
