@@ -422,7 +422,9 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
   const upsertHostRosterAndBroadcast = useCallback(
     (seatNum: SeatNumber, playerId: string, name: string, connected: boolean) => {
       const prev = seatsRef.current;
-      const filtered = prev.filter((s) => s.seat !== seatNum);
+      const filtered = prev.filter(
+        (s) => s.seat !== seatNum && !(playerId && s.playerId === playerId && s.seat >= 2),
+      );
       const entry: RemoteSeat = {
         seat: seatNum,
         role: seatNum === 1 ? "host" : "guest",
@@ -583,11 +585,24 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
           maxSeatsRef.current = pkt.maxSeats;
           setMaxSeats(pkt.maxSeats);
           syncSeatsState(pkt.seats);
+          if (!mine) {
+            return;
+          }
           clearTimers();
           if (statusRef.current !== "connected") {
             updateStatus("connected");
           }
           setErrorMsg(null);
+          // Self-heal if our live socket ever sees itself falsely marked offline by a race
+          if (!mine.connected) {
+            const curPrefs = getPrefsSnapshot();
+            sendPacket({
+              kind: "HELLO",
+              name: curPrefs.playerName,
+              playerId: myPid,
+              fromSeat: mine.seat,
+            });
+          }
           if (roomCodeRef.current) {
             writePersistedRoomSession({
               roomCode: roomCodeRef.current,
@@ -777,17 +792,43 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
   useEffect(() => {
     if (status !== "connected") return;
     lastSeenRef.current = Date.now();
+    const onVisibility = () => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        // Mobile/desktop tab resume: immediately probe relay and grant a fresh grace window
+        lastSeenRef.current = Math.max(lastSeenRef.current, Date.now() - 10000);
+        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+          try {
+            wsRef.current.send("__PING");
+          } catch {
+            // Ignore
+          }
+        }
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+
     const id = setInterval(() => {
       const now = Date.now();
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        try {
-          wsRef.current.send("__PING");
-        } catch {
-          // Ignore
-        }
-        if (now - lastSeenRef.current > 14000) {
-          updateStatus("disconnected");
-          setErrorMsg("Connection timed out — relay unreachable.");
+      if (transportMode === "relay" || wsRef.current) {
+        const ws = wsRef.current;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send("__PING");
+          } catch {
+            // Ignore
+          }
+          const isHidden = typeof document !== "undefined" && document.hidden;
+          if (!isHidden && now - lastSeenRef.current > 24000) {
+            // Close the zombie socket so onclose triggers auto-reconnect & alerts Host cleanly
+            try {
+              ws.close(4008, "PING_TIMEOUT");
+            } catch {
+              updateStatus("disconnected");
+              setErrorMsg("Connection timed out — relay unreachable.");
+            }
+          }
         }
         return;
       }
@@ -797,7 +838,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         connectedGuests.forEach((g) => {
           sendPacketToSeat(g.seat, { kind: "PING", ts: now, fromSeat: 1 });
           const seen = lastSeenBySeatRef.current.get(g.seat) ?? now;
-          if (now - seen > 14000) {
+          if (now - seen > 18000) {
             lastSeenBySeatRef.current.delete(g.seat);
             const conn = connsBySeatRef.current.get(g.seat);
             if (conn) {
@@ -816,14 +857,19 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         });
       } else {
         sendPacketToSeat(1, { kind: "PING", ts: now, fromSeat: localSeatRef.current });
-        if (now - lastSeenRef.current > 14000) {
+        if (now - lastSeenRef.current > 18000) {
           updateStatus("disconnected");
           setErrorMsg("Connection timed out — host unreachable.");
         }
       }
     }, 3500);
-    return () => clearInterval(id);
-  }, [status, sendPacketToSeat, updateStatus, upsertHostRosterAndBroadcast]);
+    return () => {
+      clearInterval(id);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+    };
+  }, [status, transportMode, sendPacketToSeat, updateStatus, upsertHostRosterAndBroadcast]);
 
   const disconnect = useCallback(() => {
     clearPersistedRoomSession();
@@ -986,7 +1032,8 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
           return;
         }
         if (payload.fromSeat === 1) {
-          handleIncomingPacket({ ...pkt, fromSeat: 1 });
+          const preservedSeat = "fromSeat" in pkt && pkt.fromSeat !== undefined ? pkt.fromSeat : 1;
+          handleIncomingPacket({ ...pkt, fromSeat: preservedSeat });
         }
       };
 
@@ -1049,7 +1096,9 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
           }, 15000);
         }
 
+        let socketOpened = false;
         ws.onopen = () => {
+          socketOpened = true;
           lastSeenRef.current = Date.now();
           const curPrefs = getPrefsSnapshot();
           ws.send(
@@ -1120,11 +1169,12 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
             updateStatus("error");
             return;
           }
-          if (attempt < 3 && (statusRef.current === "connected" || statusRef.current === "hosting")) {
-            const delayMs = 700 * Math.pow(2, attempt);
+          const nextAttempt = socketOpened ? 0 : attempt + 1;
+          if (nextAttempt < 4 && (statusRef.current === "connected" || statusRef.current === "hosting")) {
+            const delayMs = 700 * Math.pow(2, nextAttempt);
             wsReconnectTimerRef.current = setTimeout(() => {
               if (!manualCloseRef.current && roomCodeRef.current === code) {
-                openSocket(attempt + 1);
+                openSocket(nextAttempt);
               }
             }, delayMs);
             return;
@@ -1336,8 +1386,8 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         });
 
         peer.on("connection", (incoming) => {
-          const activeCount = connsBySeatRef.current.size + pendingConnsRef.current.size;
-          if (activeCount >= maxSeatsRef.current - 1) {
+          // Allow reconnecting seated guests through HELLO so assignOrReclaimGuestSeat matches playerId; only cap pending handshake floods
+          if (pendingConnsRef.current.size >= 4) {
             incoming.on("open", () => {
               try {
                 incoming.send({ kind: "__ROOM_FULL" });

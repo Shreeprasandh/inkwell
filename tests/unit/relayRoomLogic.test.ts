@@ -82,6 +82,8 @@ vi.stubGlobal("WebSocketPair", function MockWebSocketPair(this: { 0: unknown; 1:
 vi.stubGlobal("Response", hoisted.MockResponse);
 
 import { InkwellRoom } from "@inkwell/relay-worker";
+import { getMaxRemoteSeats } from "@/lib/ai/types";
+import { GAMES } from "@/lib/games/registry";
 
 function createMockRoom() {
   const kv = new Map<string, unknown>();
@@ -244,5 +246,39 @@ describe("Cloudflare InkwellRoom relay lifecycle & security", () => {
 
     const afterEnd = await connect({ role: "guest", playerId: "INK-G4", name: "EVE" });
     expect(afterEnd.server.closed).toEqual({ code: 4004, reason: "ROOM_NOT_FOUND" });
+  });
+
+  it("ignores stale guest socket close after the guest already reconnected on a fresh socket", async () => {
+    const { room, connect } = createMockRoom();
+    const host = await connect({
+      role: "host",
+      playerId: "INK-H1",
+      name: "HOST",
+      hostToken: "token-host-003",
+      maxSeats: "4",
+    });
+
+    const gOld = await connect({ role: "guest", playerId: "INK-G1", name: "ALICE" });
+    expect(gOld.server.closed).toBeNull();
+    const hostMsgsBefore = host.server.sent.length;
+
+    // Guest rapidly reconnects on a new WebSocket before old socket close event completes
+    const gNew = await connect({ role: "guest", playerId: "INK-G1", name: "ALICE" });
+    expect(gNew.server.closed).toBeNull();
+
+    // Old socket fires a delayed browser-reload close (1001) -> MUST NOT emit stale LEAVE to Host
+    await room.webSocketClose(gOld.server as never, 1001, "Going Away");
+    const newHostMsgs = host.server.sent.slice(hostMsgsBefore).map((raw) => JSON.parse(raw));
+    expect(newHostMsgs.some((m) => m.kind === "LEAVE")).toBe(false);
+  });
+
+  it("keeps PARTY_4P_GAMES (getMaxRemoteSeats) 100% aligned with registry maxRemoteSeats across all games", () => {
+    for (const g of GAMES) {
+      const expected = g.maxRemoteSeats ?? 2;
+      expect(getMaxRemoteSeats(g.id), `Mismatch for game "${g.id}"`).toBe(expected);
+    }
+    expect(getMaxRemoteSeats("bingo")).toBe(4);
+    expect(getMaxRemoteSeats("ludo")).toBe(4);
+    expect(getMaxRemoteSeats("carrom")).toBe(4);
   });
 });

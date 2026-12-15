@@ -182,7 +182,7 @@ export function buildBingoSnapshotForSeat(
     ? Object.fromEntries(activeCards.map((card, i) => [i + 1, card]))
     : null;
 
-  if (seat === "spectator") {
+  if (seat === "spectator" || seat > playerCount) {
     return {
       myCard: revealAll ? activeCards[0] : ORDERED_BOARD,
       oppCard: revealAll ? (activeCards[1] ?? null) : null,
@@ -199,7 +199,7 @@ export function buildBingoSnapshotForSeat(
     };
   }
 
-  const seatIdx = Math.max(0, Math.min(playerCount - 1, seat - 1));
+  const seatIdx = Math.max(0, seat - 1);
   const legacyOppIdx = seat === 2 ? 0 : 1;
 
   return {
@@ -229,7 +229,7 @@ export function BingoGame({
   config: MatchConfig;
   onStatusChange: (s: string) => void;
   onCommentary: (t: string) => void;
-  onMatchEnd?: (outcome: { kind: "win" | "lose" | "draw"; score?: number }) => void;
+  onMatchEnd?: (outcome: { kind: "win" | "lose" | "draw"; score?: number; winnerSeat?: SeatNumber | "DRAW" }) => void;
   onScoreChange?: (score: number | null) => void;
   remote?: RemoteSession;
 }) {
@@ -251,6 +251,20 @@ export function BingoGame({
   const prevLinesTotalRef = useRef<{ total: number; called: number }>({ total: 0, called: 0 });
   const reportedEndRef = useRef<number | "DRAW" | null>(null);
   const guestHandlerRef = useRef<(action: BingoIntent, fromSeat: SeatNumber) => void>(() => {});
+  const onCommentaryRef = useRef(onCommentary);
+  const hostStateRef = useRef<{
+    cards: number[][];
+    playerCount: BingoPlayerCount;
+    calledList: number[];
+    turn: number;
+    winner: number | "DRAW" | null;
+    winners: number[];
+  }>({ cards, playerCount, calledList, turn, winner, winners });
+
+  useEffect(() => {
+    onCommentaryRef.current = onCommentary;
+    hostStateRef.current = { cards, playerCount, calledList, turn, winner, winners };
+  });
 
   const buildSnapshotForSeat = useCallback(
     (
@@ -302,15 +316,22 @@ export function BingoGame({
         reportedEndRef.current = snap.winner;
         if (!isSpec) {
           if (snap.winner === "DRAW") {
-            sfx.win();
-            onMatchEnd?.({ kind: "draw", score: myLinesScore });
+            const localTied = snap.winners.includes(remoteLocalSeat);
+            if (localTied) {
+              emitAsciiFx("win");
+              sfx.win();
+              onMatchEnd?.({ kind: "draw", score: myLinesScore, winnerSeat: "DRAW" });
+            } else {
+              sfx.lose();
+              onMatchEnd?.({ kind: "lose", score: myLinesScore, winnerSeat: "DRAW" });
+            }
           } else if (snap.winner === remoteLocalSeat || snap.winners.includes(remoteLocalSeat)) {
             emitAsciiFx("win");
             sfx.win();
-            onMatchEnd?.({ kind: "win", score: myLinesScore });
+            onMatchEnd?.({ kind: "win", score: myLinesScore, winnerSeat: toSeat(snap.winner) });
           } else {
             sfx.lose();
-            onMatchEnd?.({ kind: "lose", score: myLinesScore });
+            onMatchEnd?.({ kind: "lose", score: myLinesScore, winnerSeat: toSeat(snap.winner) });
           }
         }
       }
@@ -357,6 +378,14 @@ export function BingoGame({
       setTurn(cp.turn);
       setWinner(cp.winner);
       setWinners(cp.winners ?? []);
+      hostStateRef.current = {
+        cards: restoredCards,
+        playerCount: normalizePlayerCount(cp.playerCount),
+        calledList: cp.calledList,
+        turn: cp.turn,
+        winner: cp.winner,
+        winners: cp.winners ?? [],
+      };
     },
   });
 
@@ -391,6 +420,7 @@ export function BingoGame({
 
   const isSeatBot = useCallback(
     (seatNum: number): boolean => {
+      if (seatNum <= 1) return false;
       if (!isRemote) {
         return config.opponent === "friend" ? false : seatNum > 1;
       }
@@ -476,17 +506,19 @@ export function BingoGame({
         }
         return;
       }
-      if (winner || (!isRemote && awaitingPass) || called.has(num)) return;
+      // Read live Host state ref so batched rapid/concurrent guest intents never clobber prior commits
+      const cur = hostStateRef.current;
+      const curCalled = new Set(cur.calledList);
+      if (cur.winner || (!isRemote && awaitingPass) || curCalled.has(num)) return;
       if (!Number.isInteger(num) || num < 1 || num > 25) return;
-      if (isRemote && actingSeat && actingSeat !== turn) return;
+      if (isRemote && actingSeat && actingSeat !== cur.turn) return;
 
-      const nextCalled = new Set(called);
+      const nextCalled = new Set(curCalled);
       nextCalled.add(num);
-      const nextList = [...calledList, num];
-      setCalledList(nextList);
+      const nextList = [...cur.calledList, num];
 
-      const prevCounts = cards.slice(0, playerCount).map((card) => countCompletedLines(card, called).count);
-      const nextCounts = cards.slice(0, playerCount).map((card) => countCompletedLines(card, nextCalled).count);
+      const prevCounts = cur.cards.slice(0, cur.playerCount).map((card) => countCompletedLines(card, curCalled).count);
+      const nextCounts = cur.cards.slice(0, cur.playerCount).map((card) => countCompletedLines(card, nextCalled).count);
 
       const gainedLine = nextCounts.some((cnt, i) => cnt > (prevCounts[i] ?? 0));
       if (gainedLine) {
@@ -497,7 +529,7 @@ export function BingoGame({
       }
 
       const bingoSeats: number[] = [];
-      for (let i = 0; i < playerCount; i++) {
+      for (let i = 0; i < cur.playerCount; i++) {
         if ((nextCounts[i] ?? 0) >= 5) {
           bingoSeats.push(i + 1);
         }
@@ -505,6 +537,13 @@ export function BingoGame({
 
       if (bingoSeats.length > 0) {
         const resultWinner: number | "DRAW" = bingoSeats.length > 1 ? "DRAW" : bingoSeats[0];
+        hostStateRef.current = {
+          ...cur,
+          calledList: nextList,
+          winner: resultWinner,
+          winners: bingoSeats,
+        };
+        setCalledList(nextList);
         setWinner(resultWinner);
         setWinners(bingoSeats);
 
@@ -513,38 +552,44 @@ export function BingoGame({
           if (localTied) {
             emitAsciiFx("win");
             sfx.win();
+            onMatchEnd?.({ kind: "draw", score: nextCounts[0] ?? 5, winnerSeat: "DRAW" });
           } else {
             sfx.lose();
+            onMatchEnd?.({ kind: "lose", score: nextCounts[0] ?? 0, winnerSeat: "DRAW" });
           }
-          onMatchEnd?.({ kind: "draw", score: nextCounts[0] ?? 5 });
         } else {
           const localWon = isRemote
             ? resultWinner === localSeat
             : config.opponent === "friend" || resultWinner === 1;
+          const winSeatNum = toSeat(resultWinner);
           if (localWon) {
             emitAsciiFx("win");
             sfx.win();
-            onMatchEnd?.({ kind: "win", score: nextCounts[resultWinner - 1] ?? 5 });
+            onMatchEnd?.({ kind: "win", score: nextCounts[resultWinner - 1] ?? 5, winnerSeat: winSeatNum });
           } else {
             sfx.lose();
-            onMatchEnd?.({ kind: "lose", score: nextCounts[0] ?? 0 });
+            onMatchEnd?.({ kind: "lose", score: nextCounts[0] ?? 0, winnerSeat: winSeatNum });
           }
         }
         if (isRemote && isHost) {
           pushState((seat) =>
-            buildSnapshotForSeat(seat, cards, playerCount, nextList, turn, resultWinner, bingoSeats),
+            buildSnapshotForSeat(seat, cur.cards, cur.playerCount, nextList, cur.turn, resultWinner, bingoSeats),
           );
         }
         return;
       }
 
       if (!isRemote && config.opponent === "friend") {
+        hostStateRef.current = { ...cur, calledList: nextList };
+        setCalledList(nextList);
         setAwaitingPass(true);
       } else {
-        const nextTurn = (turn % playerCount) + 1;
+        const nextTurn = (cur.turn % cur.playerCount) + 1;
+        hostStateRef.current = { ...cur, calledList: nextList, turn: nextTurn };
+        setCalledList(nextList);
         setTurn(nextTurn);
         if (isRemote && isHost) {
-          pushState((seat) => buildSnapshotForSeat(seat, cards, playerCount, nextList, nextTurn, null, []));
+          pushState((seat) => buildSnapshotForSeat(seat, cur.cards, cur.playerCount, nextList, nextTurn, null, []));
         }
       }
     },
@@ -557,12 +602,7 @@ export function BingoGame({
       activeWinner,
       called,
       sendIntent,
-      winner,
       awaitingPass,
-      turn,
-      calledList,
-      cards,
-      playerCount,
       onMatchEnd,
       config.opponent,
       pushState,
@@ -577,28 +617,33 @@ export function BingoGame({
           !isSpectator &&
           localSeat === actingSeat &&
           !activeWinner &&
-          (activeCalledList.length === 0 || (activeCalledList.length < actingSeat && activeTurn === actingSeat));
+          activeCalledList.length === 0;
         if (canGuestShuffle) {
           sfx.click();
           sendIntent({ type: "SHUFFLE_OWN" });
         }
         return;
       }
-      if (winner) return;
+      const cur = hostStateRef.current;
+      if (cur.winner) return;
       const seatIdx = actingSeat - 1;
-      if (seatIdx < 0 || seatIdx >= playerCount) return;
-      const canActShuffle =
-        calledList.length === 0 || (calledList.length < actingSeat && turn === actingSeat);
+      if (seatIdx < 0 || seatIdx >= cur.playerCount) return;
+      const canActShuffle = isRemote
+        ? cur.calledList.length === 0
+        : cur.calledList.length === 0 || (config.opponent === "friend" && cur.calledList.length < cur.turn);
       if (!canActShuffle) return;
 
       const nonce = shuffleNonceRef.current++;
-      const others = cards.filter((_, idx) => idx !== seatIdx);
+      const others = cur.cards.filter((_, idx) => idx !== seatIdx);
       const fresh = createBingoCard(actingSeat, nonce, others);
-      const nextCards = cards.map((card, idx) => (idx === seatIdx ? fresh : card));
+      const nextCards = cur.cards.map((card, idx) => (idx === seatIdx ? fresh : card));
+      hostStateRef.current = { ...cur, cards: nextCards };
       setCards(nextCards);
       if (!isRemote || actingSeat === 1) sfx.click();
       if (isRemote && isHost) {
-        pushState((seat) => buildSnapshotForSeat(seat, nextCards, playerCount, calledList, turn, winner, winners));
+        pushState((seat) =>
+          buildSnapshotForSeat(seat, nextCards, cur.playerCount, cur.calledList, cur.turn, cur.winner, cur.winners),
+        );
       }
     },
     [
@@ -608,14 +653,8 @@ export function BingoGame({
       localSeat,
       activeWinner,
       activeCalledList.length,
-      activeTurn,
       sendIntent,
-      winner,
-      playerCount,
-      calledList,
-      turn,
-      cards,
-      winners,
+      config.opponent,
       pushState,
       buildSnapshotForSeat,
     ],
@@ -635,18 +674,19 @@ export function BingoGame({
 
   useEffect(() => {
     guestHandlerRef.current = (action, fromSeat) => {
-      if (!isHost || winner) return;
+      const cur = hostStateRef.current;
+      if (!isHost || cur.winner) return;
       if (action.type === "CALL_NUMBER") {
-        if (fromSeat === turn && fromSeat >= 2 && fromSeat <= playerCount) {
+        if (fromSeat === cur.turn && fromSeat >= 2 && fromSeat <= cur.playerCount) {
           executeCallNumber(action.num, fromSeat);
         }
       } else if (action.type === "SHUFFLE_OWN") {
-        if (fromSeat >= 2 && fromSeat <= playerCount) {
+        if (fromSeat >= 2 && fromSeat <= cur.playerCount) {
           shuffleOwnCard(fromSeat);
         }
       }
     };
-  }, [isHost, winner, turn, playerCount, executeCallNumber, shuffleOwnCard]);
+  }, [isHost, executeCallNumber, shuffleOwnCard]);
 
   useEffect(() => {
     if (!isBotTurn) return;
@@ -658,12 +698,14 @@ export function BingoGame({
       if (pick !== -1) {
         executeCallNumber(pick, activeTurn);
         if (!isRemote && activeTurn === 2) {
-          getOpponentComment(config, "Bingo", `Called number ${pick}.`, "move").then(onCommentary);
+          getOpponentComment(config, "Bingo", `Called number ${pick}.`, "move").then((m) =>
+            onCommentaryRef.current(m),
+          );
         }
       }
     }, humanThinkMs(config.difficulty, "quick"));
     return () => clearTimeout(t);
-  }, [isBotTurn, activeTurn, cards, called, config, isRemote, executeCallNumber, onCommentary]);
+  }, [isBotTurn, activeTurn, cards, called, config, isRemote, executeCallNumber]);
 
   const displayCard = isGuestView
     ? (remoteView?.myCard ?? ORDERED_BOARD)
@@ -714,9 +756,7 @@ export function BingoGame({
     : !isBotTurn && !activeWinner && !awaitingPass;
 
   const canShuffle = isRemote
-    ? !isSpectator &&
-      !activeWinner &&
-      (activeCalledList.length === 0 || (activeCalledList.length < localSeat && activeTurn === localSeat))
+    ? !isSpectator && !activeWinner && activeCalledList.length === 0
     : !isBotTurn &&
       !winner &&
       (calledList.length === 0 || (config.opponent === "friend" && calledList.length < turn));
@@ -808,7 +848,7 @@ export function BingoGame({
                     : isActive
                       ? isBot
                         ? "▸ PICKING"
-                        : isRemote && localSeat === seatNum
+                        : isRemote && !isSpectator && localSeat === seatNum
                           ? "▸ YOUR TURN"
                           : "▸ CHANCE"
                       : isBot

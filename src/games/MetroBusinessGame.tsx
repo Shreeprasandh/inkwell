@@ -152,7 +152,7 @@ export function MetroBusinessGame({
   onScoreChange,
 }: GameComponentProps) {
   const remoteConnectedCount = remote
-    ? Math.min(4, Math.max(2, remote.seats.filter((s) => s.connected).length || 2))
+    ? Math.min(4, Math.max(2, ...remote.seats.map((s) => s.seat)))
     : 2;
   const defaultSeatCount: 2 | 3 | 4 = remote
     ? (remoteConnectedCount as 2 | 3 | 4)

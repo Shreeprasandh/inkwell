@@ -451,6 +451,11 @@ export class InkwellRoom extends DurableObject<Env> {
       return;
     }
 
+    // If this guest already reconnected on a fresh socket for the same seat, do NOT emit a stale LEAVE
+    if (this.ctx.getWebSockets(`seat:${sender.seat}`).some((s) => s !== ws)) {
+      return;
+    }
+
     const isVoluntary = code === 1000 && cleanReason === "VOLUNTARY_LEAVE";
     if (meta && isVoluntary) {
       delete meta.seatByPid[sender.playerId];

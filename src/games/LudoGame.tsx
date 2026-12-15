@@ -105,11 +105,11 @@ export function LudoGame({
   onMatchEnd,
   onScoreChange,
 }: GameComponentProps) {
-  const remoteConnectedCount = remote
-    ? Math.min(4, Math.max(2, remote.seats.filter((s) => s.connected).length || 2))
+  const remoteRequiredSeats = remote
+    ? Math.min(4, Math.max(2, ...remote.seats.map((s) => s.seat)))
     : 2;
   const defaultCount: 2 | 3 | 4 = remote
-    ? (remoteConnectedCount as 2 | 3 | 4)
+    ? (remoteRequiredSeats as 2 | 3 | 4)
     : config.opponent === "friend"
       ? 2
       : 4;
@@ -131,13 +131,16 @@ export function LudoGame({
   const { rollWithPhysics } = useAnimatedDieRoll();
   const rngRef = useRef<(() => number) | null>(null);
 
-  const effectiveCount: 2 | 3 | 4 = seatCount;
+  const effectiveCount: 2 | 3 | 4 =
+    remote && remote.role === "host" && !hasMovedOnce
+      ? (Math.max(seatCount, remoteRequiredSeats) as 2 | 3 | 4)
+      : seatCount;
   const activeCorners = useMemo(() => cornersForCount(effectiveCount), [effectiveCount]);
   const stepping = hopJob !== null;
   const [remoteStepping, setRemoteStepping] = useState(false);
 
   const localSeat = remote?.localSeat ?? 1;
-  const localCorner = activeCorners[localSeat - 1] ?? 0;
+  const localCorner: number | null = activeCorners[localSeat - 1] ?? null;
 
   const isSeatOfflineFallback = useCallback(
     (corner: number) => {
@@ -157,19 +160,28 @@ export function LudoGame({
     [remote, config.opponent, isSeatOfflineFallback],
   );
 
-  const isAiTurn = isBotSeat(turnCorner) && winnerCorner === null;
+  const [guestPending, setGuestPending] = useState(false);
+  const isAiTurn = isBotSeat(turnCorner) && winnerCorner === null && (!remote || remote.status === "connected");
   const canLocalAct =
     !isAiTurn &&
     winnerCorner === null &&
     !stepping &&
     !remoteStepping &&
+    !guestPending &&
     (!remote ||
       (remote.status === "connected" &&
+        localCorner !== null &&
         activeCorners.includes(localCorner) &&
         turnCorner === localCorner));
 
   const remoteEndFiredRef = useRef(false);
   const guestHandlerRef = useRef<(act: LudoIntent, fromSeat: SeatNumber) => void>(() => {});
+  const onCommentaryRef = useRef(onCommentary);
+  const remoteRoleRef = useRef(remote?.role ?? null);
+  useEffect(() => {
+    onCommentaryRef.current = onCommentary;
+    remoteRoleRef.current = remote?.role ?? null;
+  });
 
   const getSeatLabel = useCallback(
     (corner: number) => {
@@ -218,35 +230,85 @@ export function LudoGame({
       setSpinFace(snap.spinFace);
       setRolling(snap.rolling);
       setRemoteStepping(Boolean(snap.stepping));
+      setGuestPending(false);
       setWinnerCorner(snap.winnerCorner);
       setNote(snap.note);
       if (snap.rolling) sfx.dice();
       else if (snap.die !== null) sfx.dieLand();
       else sfx.click();
-      const myCorner = snap.activeCorners[localSeat - 1] ?? 0;
-      onScoreChange?.((snap.tokensByCorner[myCorner] ?? []).filter((p) => p === 57).length);
+      const myCorner = snap.activeCorners[localSeat - 1] ?? null;
+      if (myCorner !== null) {
+        onScoreChange?.((snap.tokensByCorner[myCorner] ?? []).filter((p) => p === 57).length);
+      }
       if (snap.winnerCorner !== null && !remoteEndFiredRef.current) {
         remoteEndFiredRef.current = true;
-        const won = snap.winnerCorner === myCorner;
-        if (won) {
-          emitAsciiFx("win");
-          sfx.win();
-        } else {
-          sfx.lose();
+        if (myCorner !== null) {
+          const won = snap.winnerCorner === myCorner;
+          if (won) {
+            emitAsciiFx("win");
+            sfx.win();
+          } else {
+            sfx.lose();
+          }
+          const winSeatIdx = snap.activeCorners.indexOf(snap.winnerCorner);
+          onMatchEnd?.({
+            kind: won ? "win" : "lose",
+            winnerSeat: winSeatIdx >= 0 ? ((winSeatIdx + 1) as SeatNumber) : undefined,
+          });
         }
-        const winSeatIdx = snap.activeCorners.indexOf(snap.winnerCorner);
-        onMatchEnd?.({
-          kind: won ? "win" : "lose",
-          winnerSeat: winSeatIdx >= 0 ? ((winSeatIdx + 1) as SeatNumber) : undefined,
-        });
+      }
+    },
+    restoreHostCheckpoint: (saved) => {
+      const cp = saved as LudoSnapshot | null;
+      if (!cp || !Array.isArray(cp.tokensByCorner)) return;
+      const count = (cp.activeCorners?.length === 3 ? 3 : cp.activeCorners?.length === 4 ? 4 : 2) as 2 | 3 | 4;
+      setSeatCount(count);
+      setTokensByCorner(cp.tokensByCorner);
+      setTurnCorner(cp.turnCorner);
+      setDie(cp.die);
+      setSpinFace(cp.spinFace);
+      // Clear transient animations so a Host reload mid-hop or mid-roll never locks out Seat 1 or freezes dice
+      setRolling(false);
+      setRemoteStepping(false);
+      setHopJob(null);
+      setGuestPending(false);
+      setWinnerCorner(cp.winnerCorner);
+      setNote(cp.rolling || cp.stepping ? `${CORNER_META[cp.turnCorner]?.name ?? "PLAYER"} TURN — ROLL DIE` : cp.note);
+      if (cp.tokensByCorner.some((arr) => arr.some((p) => p >= 0)) || cp.turnCorner !== 0 || cp.die !== null) {
+        setHasMovedOnce(true);
       }
     },
     onGuestIntent: (act, fromSeat) => guestHandlerRef.current(act, fromSeat),
   });
 
+  const pushStateRef = useRef(pushState);
+  useEffect(() => {
+    pushStateRef.current = pushState;
+  });
+
+  // Broadcast expanded activeCorners if a higher seat (e.g. Seat 4) joins before the first roll
+  const lastBroadcastCountRef = useRef<number>(defaultCount);
+  useEffect(() => {
+    if (!remote || remote.role !== "host" || hasMovedOnce || rolling || stepping) return;
+    if (effectiveCount !== lastBroadcastCountRef.current) {
+      lastBroadcastCountRef.current = effectiveCount;
+      pushStateRef.current({
+        tokensByCorner,
+        activeCorners,
+        turnCorner: 0,
+        die: null,
+        spinFace,
+        rolling: false,
+        winnerCorner: null,
+        note: `${effectiveCount}P LUDO READY · ROLL DIE TO DEPLOY`,
+      });
+    }
+  }, [remote, effectiveCount, hasMovedOnce, rolling, stepping, tokensByCorner, activeCorners, spinFace]);
+
   const changeSeatCount = useCallback(
     (n: 2 | 3 | 4) => {
       if ((remote && remote.role !== "host") || hasMovedOnce || rolling || stepping) return;
+      if (remote && n < remoteRequiredSeats) return;
       const freshTokens = INITIAL_4_TOKENS();
       const nextCorners = cornersForCount(n);
       const nextNote = `${n}P LUDO READY · ROLL DIE TO DEPLOY`;
@@ -270,7 +332,7 @@ export function LudoGame({
         });
       }
     },
-    [remote, hasMovedOnce, rolling, stepping, pushState, spinFace],
+    [remote, remoteRequiredSeats, hasMovedOnce, rolling, stepping, pushState, spinFace],
   );
 
   const nextActiveCorner = useCallback(
@@ -333,7 +395,7 @@ export function LudoGame({
           ? `${who} ROLLED ${rolled} — NO MOVES, TURN PASSES`
           : `${who} ROLLED ${rolled} — PICK A HIGHLIGHTED TOKEN`;
         setNote(resMsg);
-        pushState({
+        pushStateRef.current({
           tokensByCorner,
           activeCorners,
           turnCorner,
@@ -361,7 +423,7 @@ export function LudoGame({
 
   // Auto-pass turn cleanly when rolled die has zero legal moves (Host only)
   useEffect(() => {
-    if (remote?.role === "guest") return;
+    if (remoteRoleRef.current === "guest") return;
     if (die === null || rolling || stepping || winnerCorner !== null || movableIndices.length > 0) return;
     const passMs = isAiTurn ? 460 : 720;
     const t = setTimeout(() => {
@@ -370,7 +432,7 @@ export function LudoGame({
       setTurnCorner(next);
       const nextNote = `${getSeatLabel(next)} TURN — ROLL DIE`;
       setNote(nextNote);
-      pushState({
+      pushStateRef.current({
         tokensByCorner,
         activeCorners,
         turnCorner: next,
@@ -383,7 +445,6 @@ export function LudoGame({
     }, passMs);
     return () => clearTimeout(t);
   }, [
-    remote,
     die,
     rolling,
     stepping,
@@ -396,7 +457,6 @@ export function LudoGame({
     tokensByCorner,
     activeCorners,
     spinFace,
-    pushState,
   ]);
 
   const moveHostToken = useCallback(
@@ -437,6 +497,7 @@ export function LudoGame({
   const rollDie = useCallback(() => {
     if (!canLocalAct || rolling || stepping || die !== null) return;
     if (remote && remote.role === "guest") {
+      setGuestPending(true);
       sendIntent({ type: "ROLL" });
       return;
     }
@@ -447,6 +508,7 @@ export function LudoGame({
     (tokenIdx: number) => {
       if (!canLocalAct || die === null || stepping || !movableIndices.includes(tokenIdx)) return;
       if (remote && remote.role === "guest") {
+        setGuestPending(true);
         sendIntent({ type: "MOVE", tokenIdx });
         return;
       }
@@ -470,7 +532,7 @@ export function LudoGame({
           c === corner ? arr.map((v, i) => (i === tokenIdx ? nextStep : v)) : arr,
         );
         setTokensByCorner(updated);
-        pushState({
+        pushStateRef.current({
           tokensByCorner: updated,
           activeCorners,
           turnCorner,
@@ -520,10 +582,10 @@ export function LudoGame({
 
       if (nextAll[corner].every((p) => p === 57)) {
         setWinnerCorner(corner);
-        const myCrowned = (nextAll[localCorner] ?? []).filter((p) => p === 57).length;
+        const myCrowned = localCorner !== null ? (nextAll[localCorner] ?? []).filter((p) => p === 57).length : 0;
         onScoreChange?.(myCrowned);
         const winMsg = `${getSeatLabel(corner)} CROWNED ALL 4!`;
-        pushState({
+        pushStateRef.current({
           tokensByCorner: nextAll,
           activeCorners,
           turnCorner: corner,
@@ -533,13 +595,19 @@ export function LudoGame({
           winnerCorner: corner,
           note: winMsg,
         });
-        const localWon = remote ? corner === localCorner : corner === 0 || config.opponent === "friend";
+        const localWon = remoteRoleRef.current
+          ? corner === localCorner
+          : corner === 0 || config.opponent === "friend";
         if (localWon) {
           emitAsciiFx("win");
           sfx.win();
         } else {
           sfx.lose();
-          if (!remote) getOpponentComment(config, "Ludo", `${CORNER_META[corner].bot} crowned all 4 tokens!`, "win").then(onCommentary);
+          if (!remoteRoleRef.current) {
+            getOpponentComment(config, "Ludo", `${CORNER_META[corner].bot} crowned all 4 tokens!`, "win").then((m) =>
+              onCommentaryRef.current(m),
+            );
+          }
         }
         const winSeatIdx = activeCorners.indexOf(corner);
         onMatchEnd?.({
@@ -568,7 +636,7 @@ export function LudoGame({
         setNote(nextNote);
       }
 
-      pushState({
+      pushStateRef.current({
         tokensByCorner: nextAll,
         activeCorners,
         turnCorner: nextCorner,
@@ -586,7 +654,7 @@ export function LudoGame({
           "Ludo",
           captured ? `${CORNER_META[corner].bot} captured ${capturedNames[0]}!` : `Moved token to ${targetProg}.`,
           mood,
-        ).then(onCommentary);
+        ).then((m) => onCommentaryRef.current(m));
       }
     }, 65);
     return () => clearTimeout(t);
@@ -598,15 +666,12 @@ export function LudoGame({
     spinFace,
     note,
     localCorner,
-    remote,
     config,
     getSeatLabel,
     nextActiveCorner,
     isBotSeat,
-    onCommentary,
     onMatchEnd,
     onScoreChange,
-    pushState,
   ]);
 
   // Multi-Bot AI Roll + Smart Capture/Threat Selection
@@ -889,9 +954,10 @@ export function LudoGame({
               <button
                 key={n}
                 type="button"
+                disabled={Boolean(remote && n < remoteRequiredSeats)}
                 onClick={() => changeSeatCount(n)}
-                className={`px-2 py-0.5 border cursor-pointer ${
-                  seatCount === n
+                className={`px-2 py-0.5 border cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                  effectiveCount === n
                     ? "border-[#fbbf24] text-[#fbbf24] font-bold bg-[#fbbf24]/10"
                     : "border-[#2e2e2e] text-[#858585] hover:text-[#ededed]"
                 }`}
@@ -936,7 +1002,7 @@ export function LudoGame({
           caption={
             rolling
               ? "ROLLING..."
-              : stepping
+              : stepping || remoteStepping
                 ? "STEPPING..."
                 : die !== null
                   ? `ROLLED ${die}`
@@ -956,7 +1022,7 @@ export function LudoGame({
         >
           {rolling
             ? "[ ROLLING... ]"
-            : stepping
+            : stepping || remoteStepping
               ? "[ MOVING... ]"
               : die !== null
                 ? `ROLLED ${die} — MOVE TOKEN`

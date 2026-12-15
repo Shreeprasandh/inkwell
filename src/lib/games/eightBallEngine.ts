@@ -535,7 +535,7 @@ export function resolveEightBallShot(
       calledPocketId: null,
       hasShotOnce: true,
       banner: sankOwn
-        ? `${shooterName} SUNK ${ownGroupBefore.toUpperCase()}${nextOnEight ? " · CALL POCKET FOR 8-BALL!" : " · SHOOT AGAIN"}`
+        ? `${shooterName} POTTED ${ownGroupBefore.toUpperCase()}${nextOnEight ? " · CALL POCKET FOR 8-BALL!" : " · SHOOT AGAIN"}`
         : `${seatLabelFn(opp)} TURN${nextOnEight ? " · CALL POCKET FOR 8-BALL!" : ""}`,
     },
     bodies,

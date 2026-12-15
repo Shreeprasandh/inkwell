@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getMaxRemoteSeats,
   type GameId,
@@ -54,6 +54,7 @@ export function useRemoteGameSync<S, A>({
   const localSeat: SeatNumber = remote?.localSeat ?? 1;
   const isSpectator = Boolean(remote && remote.localSeat > maxSeats);
 
+  const [restoreEmitTick, setRestoreEmitTick] = useState(0);
   const seqRef = useRef(0);
   const hostEpochRef = useRef(makeMatchEpoch());
   const guestEpochRef = useRef<string | null>(null);
@@ -61,6 +62,7 @@ export function useRemoteGameSync<S, A>({
   const checkpointRestoringRef = useRef(false);
   const checkedRoomForRestoreRef = useRef<string | null>(null);
 
+  const remoteRef = useRef(remote);
   const getSnapshotRef = useRef(getSnapshot);
   const getSnapshotForSeatRef = useRef(getSnapshotForSeat);
   const applySnapshotRef = useRef(applySnapshot);
@@ -69,6 +71,7 @@ export function useRemoteGameSync<S, A>({
   const restoreHostCheckpointRef = useRef(restoreHostCheckpoint);
 
   useEffect(() => {
+    remoteRef.current = remote;
     getSnapshotRef.current = getSnapshot;
     getSnapshotForSeatRef.current = getSnapshotForSeat;
     applySnapshotRef.current = applySnapshot;
@@ -78,22 +81,24 @@ export function useRemoteGameSync<S, A>({
   });
 
   const persistHostCheckpointNow = useCallback(() => {
-    if (!remote || remote.role !== "host" || !remote.roomCode || checkpointRestoringRef.current) return;
+    const r = remoteRef.current;
+    if (!r || r.role !== "host" || !r.roomCode || checkpointRestoringRef.current) return;
     const cpState = getHostCheckpointRef.current
       ? getHostCheckpointRef.current()
       : getSnapshotRef.current();
     saveHostMatchCheckpoint({
-      roomCode: remote.roomCode,
+      roomCode: r.roomCode,
       gameId,
       matchEpoch: hostEpochRef.current,
       seq: seqRef.current,
       state: cpState,
     });
-  }, [remote, gameId]);
+  }, [gameId]);
 
   const emitForGuestSeats = useCallback(
     (override?: S | ((seat: SeatNumber | "spectator") => S)) => {
-      if (!remote || remote.role !== "host") return;
+      const r = remoteRef.current;
+      if (!r || r.role !== "host") return;
       seqRef.current += 1;
       const seq = seqRef.current;
       const matchEpoch = hostEpochRef.current;
@@ -104,9 +109,9 @@ export function useRemoteGameSync<S, A>({
         : typeof override !== "function" && override !== undefined
           ? override
           : getSnapshotRef.current();
-      if (remote.roomCode && !checkpointRestoringRef.current) {
+      if (r.roomCode && !checkpointRestoringRef.current) {
         saveHostMatchCheckpoint({
-          roomCode: remote.roomCode,
+          roomCode: r.roomCode,
           gameId,
           matchEpoch,
           seq,
@@ -114,27 +119,19 @@ export function useRemoteGameSync<S, A>({
         });
       }
 
-      if (remote.status !== "connected") return;
+      if (r.status !== "connected") return;
       const perSeatFn =
         typeof override === "function"
           ? (override as (seat: SeatNumber | "spectator") => S)
           : getSnapshotForSeatRef.current;
 
       if (perSeatFn) {
-        const guestSeats = remote.seats.filter((s) => s.seat !== 1 && s.connected);
-        if (guestSeats.length === 0) {
-          remote.sendPacket({
-            kind: "GAME_STATE",
-            gameId,
-            seq,
-            matchEpoch,
-            state: perSeatFn(2),
-          });
-          return;
-        }
+        const guestSeats = r.seats.filter((s) => s.seat !== 1 && s.connected);
+        // Never leak Seat 2's private view unscoped when no connected guest seats are listed
+        if (guestSeats.length === 0) return;
         guestSeats.forEach((s) => {
           const targetRole: SeatNumber | "spectator" = s.seat > maxSeats ? "spectator" : s.seat;
-          remote.sendPacketToSeat(s.seat, {
+          r.sendPacketToSeat(s.seat, {
             kind: "GAME_STATE",
             gameId,
             seq,
@@ -147,7 +144,7 @@ export function useRemoteGameSync<S, A>({
       }
 
       const payload = override !== undefined ? override : getSnapshotRef.current();
-      remote.sendPacket({
+      r.sendPacket({
         kind: "GAME_STATE",
         gameId,
         seq,
@@ -155,7 +152,7 @@ export function useRemoteGameSync<S, A>({
         state: payload,
       });
     },
-    [remote, gameId, maxSeats],
+    [gameId, maxSeats],
   );
 
   const pushState = useCallback(
@@ -167,26 +164,39 @@ export function useRemoteGameSync<S, A>({
 
   const sendIntent = useCallback(
     (action: A) => {
-      if (!remote || remote.role !== "guest" || remote.status !== "connected") return;
-      if (remote.localSeat > maxSeats) return;
-      remote.sendPacket({
+      const r = remoteRef.current;
+      if (!r || r.role !== "guest" || r.status !== "connected") return;
+      if (r.localSeat > maxSeats) return;
+      r.sendPacket({
         kind: "GUEST_INTENT",
         gameId,
-        fromSeat: remote.localSeat,
+        fromSeat: r.localSeat,
         action,
       });
     },
-    [remote, gameId, maxSeats],
+    [gameId, maxSeats],
   );
+
+  const hasRemote = Boolean(remote);
+  const remoteRole = remote?.role ?? null;
+  const remoteStatus = remote?.status ?? null;
+  const remoteLocalSeat = remote?.localSeat ?? 1;
+  const remoteRoomCode = remote?.roomCode ?? null;
+  const connectedGuestKey = remote
+    ? remote.seats
+        .filter((s) => s.seat !== 1 && s.connected)
+        .map((s) => s.seat)
+        .join(",")
+    : "";
 
   // Restore Host match checkpoint on mount after a browser reload (before overwriting)
   useEffect(() => {
-    if (!remote || remote.role !== "host" || !remote.roomCode) return;
-    const key = `${remote.roomCode}:${gameId}`;
+    if (!hasRemote || remoteRole !== "host" || !remoteRoomCode) return;
+    const key = `${remoteRoomCode}:${gameId}`;
     if (checkedRoomForRestoreRef.current === key) return;
     checkedRoomForRestoreRef.current = key;
 
-    const cp = readHostMatchCheckpoint(remote.roomCode, gameId);
+    const cp = readHostMatchCheckpoint(remoteRoomCode, gameId);
     if (!cp) {
       persistHostCheckpointNow();
       return;
@@ -202,19 +212,28 @@ export function useRemoteGameSync<S, A>({
         applySnapshotRef.current(cp.state as S);
       }
       checkpointRestoringRef.current = false;
-      emitForGuestSeats();
+      // Trigger emit AFTER React commits the restored state & refreshes snapshot refs
+      setRestoreEmitTick((t) => t + 1);
     }, 0);
     return () => {
       clearTimeout(timer);
       checkpointRestoringRef.current = false;
     };
-  }, [remote, gameId, emitForGuestSeats, persistHostCheckpointNow]);
+  }, [hasRemote, remoteRole, remoteRoomCode, gameId, persistHostCheckpointNow]);
 
-  // Subscribe to packets for this game
   useEffect(() => {
-    if (!remote) return;
-    const unsub = remote.subscribePackets((pkt: RemotePacket) => {
-      if (pkt.kind === "SYNC_REQ" && pkt.gameId === gameId && remote.role === "host") {
+    if (restoreEmitTick === 0) return;
+    emitForGuestSeats();
+  }, [restoreEmitTick, emitForGuestSeats]);
+
+  // Subscribe to packets for this game (keyed on stable connection identity so chat/score churn never triggers sync storms)
+  useEffect(() => {
+    const r = remoteRef.current;
+    if (!hasRemote || !r) return;
+    const unsub = r.subscribePackets((pkt: RemotePacket) => {
+      const curRemote = remoteRef.current;
+      if (!curRemote) return;
+      if (pkt.kind === "SYNC_REQ" && pkt.gameId === gameId && curRemote.role === "host") {
         if (checkpointRestoringRef.current) return;
         seqRef.current += 1;
         const seq = seqRef.current;
@@ -224,7 +243,7 @@ export function useRemoteGameSync<S, A>({
         if (reqSeat && reqSeat >= 2) {
           const roleArg: SeatNumber | "spectator" = reqSeat > maxSeats ? "spectator" : reqSeat;
           const payload = perSeatFn ? perSeatFn(roleArg) : getSnapshotRef.current();
-          remote.sendPacketToSeat(reqSeat, {
+          curRemote.sendPacketToSeat(reqSeat, {
             kind: "GAME_STATE",
             gameId,
             seq,
@@ -232,9 +251,9 @@ export function useRemoteGameSync<S, A>({
             toSeat: reqSeat,
             state: payload,
           });
-        } else {
-          const payload = perSeatFn ? perSeatFn(2) : getSnapshotRef.current();
-          remote.sendPacket({
+        } else if (!perSeatFn) {
+          const payload = getSnapshotRef.current();
+          curRemote.sendPacket({
             kind: "GAME_STATE",
             gameId,
             seq,
@@ -242,8 +261,8 @@ export function useRemoteGameSync<S, A>({
             state: payload,
           });
         }
-      } else if (pkt.kind === "GAME_STATE" && pkt.gameId === gameId && remote.role === "guest") {
-        if (pkt.toSeat !== undefined && pkt.toSeat !== remote.localSeat) return;
+      } else if (pkt.kind === "GAME_STATE" && pkt.gameId === gameId && curRemote.role === "guest") {
+        if (pkt.toSeat !== undefined && pkt.toSeat !== curRemote.localSeat) return;
         if (pkt.matchEpoch && pkt.matchEpoch !== guestEpochRef.current) {
           guestEpochRef.current = pkt.matchEpoch;
           lastAppliedSeqRef.current = 0;
@@ -255,21 +274,38 @@ export function useRemoteGameSync<S, A>({
           lastAppliedSeqRef.current = pkt.seq;
           applySnapshotRef.current(pkt.state as S);
         }
-      } else if (pkt.kind === "GUEST_INTENT" && pkt.gameId === gameId && remote.role === "host") {
+      } else if (pkt.kind === "GUEST_INTENT" && pkt.gameId === gameId && curRemote.role === "host") {
         const senderSeat = pkt.fromSeat ?? 2;
         if (senderSeat > maxSeats) return;
         onGuestIntentRef.current(pkt.action as A, senderSeat);
       }
     });
 
-    if (remote.role === "guest" && remote.status === "connected") {
-      remote.sendPacket({ kind: "SYNC_REQ", gameId, fromSeat: remote.localSeat });
-    } else if (remote.role === "host" && remote.status === "connected" && !checkpointRestoringRef.current) {
+    const retryTimers: ReturnType<typeof setTimeout>[] = [];
+    if (remoteRole === "guest" && remoteStatus === "connected") {
+      const requestSync = () => {
+        const curRemote = remoteRef.current;
+        if (!curRemote || curRemote.role !== "guest" || curRemote.status !== "connected") return;
+        curRemote.sendPacket({ kind: "SYNC_REQ", gameId, fromSeat: curRemote.localSeat });
+      };
+      requestSync();
+      // Gently retry SYNC_REQ until the first snapshot arrives (recovers from slow dynamic chunk load or Host reload)
+      for (const delay of [850, 2200, 4200]) {
+        retryTimers.push(
+          setTimeout(() => {
+            if (lastAppliedSeqRef.current === 0) requestSync();
+          }, delay),
+        );
+      }
+    } else if (remoteRole === "host" && remoteStatus === "connected" && !checkpointRestoringRef.current) {
       emitForGuestSeats();
     }
 
-    return unsub;
-  }, [remote, gameId, maxSeats, emitForGuestSeats]);
+    return () => {
+      retryTimers.forEach(clearTimeout);
+      unsub();
+    };
+  }, [hasRemote, remoteRole, remoteStatus, remoteLocalSeat, remoteRoomCode, connectedGuestKey, gameId, maxSeats, emitForGuestSeats]);
 
   const canActForSeat = useCallback(
     (activeTurnSeat: SeatNumber): boolean => {

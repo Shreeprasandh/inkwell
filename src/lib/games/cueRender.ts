@@ -2,10 +2,10 @@ import type { CueBody, PhysicsEvent, TableGeometry } from "@/lib/games/cuePhysic
 import { raycastCueAim } from "@/lib/games/cuePhysics";
 import { sfx } from "@/lib/sound/sfx";
 
-export const TABLE_PAD = 86;
+export const TABLE_PAD = 180;
 export const CABINET_PAD = 50;
-export const SIX_POCKET_CANVAS_W = 1000 + TABLE_PAD * 2; // 1172
-export const SIX_POCKET_CANVAS_H = 500 + TABLE_PAD * 2; // 672
+export const SIX_POCKET_CANVAS_W = 1000 + TABLE_PAD * 2; // 1360
+export const SIX_POCKET_CANVAS_H = 500 + TABLE_PAD * 2; // 860
 
 export function drawDiamond(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
   ctx.beginPath();
@@ -37,17 +37,26 @@ export function drawSixPocketCabinet(
   calledPocketId?: number | null,
   highlightPockets = false,
   simTime = 0,
+  drawFeltMarkings?: () => void,
 ): void {
   const W = table.width;
   const H = table.height;
   const cc = theme.cornerCut;
   const sh = theme.sideHalf;
+  const railDepth = 14;
+  // Diagonal chamfer cut strictly inside the black pocket holes so sharp square felt corners never peek out
+  const chamfer = Math.round(cc * 0.52);
 
-  // Outer hardwood cabinet (50px frame centered inside 86px room margin so cue sticks never clip at corners)
+  // Outer hardwood cabinet with deep ambient drop shadow directly onto the dark room backdrop
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 0, 0, 0.9)";
+  ctx.shadowBlur = 32;
+  ctx.shadowOffsetY = 10;
   ctx.fillStyle = theme.woodFill;
   ctx.beginPath();
   ctx.roundRect(-CABINET_PAD, -CABINET_PAD, W + CABINET_PAD * 2, H + CABINET_PAD * 2, 18);
   ctx.fill();
+  ctx.restore();
 
   ctx.strokeStyle = theme.woodStroke;
   ctx.lineWidth = 2;
@@ -56,15 +65,36 @@ export function drawSixPocketCabinet(
   // Rail diamond sights
   ctx.fillStyle = theme.diamondFill;
   for (const sx of [125, 250, 375, 625, 750, 875]) {
-    drawDiamond(ctx, sx, -26, 3.2);
-    drawDiamond(ctx, sx, H + 26, 3.2);
+    drawDiamond(ctx, sx, -28, 3.2);
+    drawDiamond(ctx, sx, H + 28, 3.2);
   }
   for (const sy of [125, 250, 375]) {
-    drawDiamond(ctx, -26, sy, 3.2);
-    drawDiamond(ctx, W + 26, sy, 3.2);
+    drawDiamond(ctx, -28, sy, 3.2);
+    drawDiamond(ctx, W + 28, sy, 3.2);
   }
 
-  // Baize felt
+  // Dark leather pocket wells seated under the cushions and pocket rims
+  ctx.fillStyle = "#080605";
+  for (const p of table.pockets) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.drawRadius + 7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Baize felt clipped to a chamfered octagonal playing bed (no square 90deg corners bleeding into holes)
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(chamfer, 0);
+  ctx.lineTo(W - chamfer, 0);
+  ctx.lineTo(W, chamfer);
+  ctx.lineTo(W, H - chamfer);
+  ctx.lineTo(W - chamfer, H);
+  ctx.lineTo(chamfer, H);
+  ctx.lineTo(0, H - chamfer);
+  ctx.lineTo(0, chamfer);
+  ctx.closePath();
+  ctx.clip();
+
   const feltGrad = ctx.createRadialGradient(W * 0.5, H * 0.5, 40, W * 0.5, H * 0.5, W * 0.68);
   feltGrad.addColorStop(0, theme.feltInner);
   feltGrad.addColorStop(0.7, theme.feltMid);
@@ -72,21 +102,103 @@ export function drawSixPocketCabinet(
   ctx.fillStyle = feltGrad;
   ctx.fillRect(0, 0, W, H);
 
-  // Sculpted cushion rails
-  const halfRailLen = 500 - sh - cc;
-  ctx.fillStyle = theme.cushionFill;
-  ctx.fillRect(cc, -14, halfRailLen, 14);
-  ctx.fillRect(500 + sh, -14, halfRailLen, 14);
-  ctx.fillRect(cc, H, halfRailLen, 14);
-  ctx.fillRect(500 + sh, H, halfRailLen, 14);
-  ctx.fillRect(-14, cc, 14, H - cc * 2);
-  ctx.fillRect(W, cc, 14, H - cc * 2);
+  // Table markings (Baulk line, "D", Head String, Ball-in-hand overlay, spots) strictly inside felt & under pockets
+  drawFeltMarkings?.();
+  ctx.restore();
 
-  ctx.strokeStyle = "rgba(0,0,0,0.55)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(0, 0, W, H);
+  // Sculpted cushion rails with angled pocket jaws tucked cleanly behind the pocket rims
+  const tlPocket = table.pockets[0];
+  const cornerBackAnchor = Math.max(4, Math.round(tlPocket.x + tlPocket.drawRadius * 0.85));
+  const midBackInset = Math.max(4, sh - 6);
 
-  // 6 Brass-Rimmed Pockets (plus interactive pocket-call halos for 8-Ball)
+  const drawCushionJaw = (pts: ReadonlyArray<readonly [number, number]>, noseA: readonly [number, number], noseB: readonly [number, number]) => {
+    ctx.fillStyle = theme.cushionFill;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i][0], pts[i][1]);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(0,0,0,0.52)";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Subtle crisp playing-edge rail line
+    ctx.strokeStyle = "rgba(255,255,255,0.08)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(noseA[0], noseA[1]);
+    ctx.lineTo(noseB[0], noseB[1]);
+    ctx.stroke();
+  };
+
+  // Top-left & Top-right rails
+  drawCushionJaw(
+    [
+      [cornerBackAnchor, -railDepth],
+      [500 - midBackInset, -railDepth],
+      [500 - sh, 0],
+      [cc, 0],
+    ],
+    [cc, 0],
+    [500 - sh, 0],
+  );
+  drawCushionJaw(
+    [
+      [500 + midBackInset, -railDepth],
+      [W - cornerBackAnchor, -railDepth],
+      [W - cc, 0],
+      [500 + sh, 0],
+    ],
+    [500 + sh, 0],
+    [W - cc, 0],
+  );
+  // Bottom-left & Bottom-right rails
+  drawCushionJaw(
+    [
+      [cc, H],
+      [500 - sh, H],
+      [500 - midBackInset, H + railDepth],
+      [cornerBackAnchor, H + railDepth],
+    ],
+    [cc, H],
+    [500 - sh, H],
+  );
+  drawCushionJaw(
+    [
+      [500 + sh, H],
+      [W - cc, H],
+      [W - cornerBackAnchor, H + railDepth],
+      [500 + midBackInset, H + railDepth],
+    ],
+    [500 + sh, H],
+    [W - cc, H],
+  );
+  // Left & Right rails
+  drawCushionJaw(
+    [
+      [-railDepth, cornerBackAnchor],
+      [0, cc],
+      [0, H - cc],
+      [-railDepth, H - cornerBackAnchor],
+    ],
+    [0, cc],
+    [0, H - cc],
+  );
+  drawCushionJaw(
+    [
+      [W, cc],
+      [W + railDepth, cornerBackAnchor],
+      [W + railDepth, H - cornerBackAnchor],
+      [W, H - cc],
+    ],
+    [W, cc],
+    [W, H - cc],
+  );
+
+  // 6 Brass-Rimmed Pockets (drawn last so rims & deep drop holes overlap cushion jaws cleanly)
   const pulse = 0.45 + 0.35 * Math.sin(simTime * 5);
   for (const p of table.pockets) {
     const isCalled = calledPocketId === p.id;
@@ -95,7 +207,11 @@ export function drawSixPocketCabinet(
     ctx.arc(p.x, p.y, p.drawRadius + (isCalled ? 6 : 4.5), 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#040404";
+    const holeGrad = ctx.createRadialGradient(p.x, p.y, p.drawRadius * 0.2, p.x, p.y, p.drawRadius);
+    holeGrad.addColorStop(0, "#020202");
+    holeGrad.addColorStop(0.75, "#050505");
+    holeGrad.addColorStop(1, "#0d0a07");
+    ctx.fillStyle = holeGrad;
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.drawRadius, 0, Math.PI * 2);
     ctx.fill();
@@ -255,12 +371,14 @@ export function drawGhostAimAndStick(
 
   if (cueStickColors.hideStick) return;
 
-  // Carved tapered cue stick — keep tip + shaft always inside visible room bounds even in corners
+  // Carved tapered cue stick — generous outer margin shows full stick past rails; fade softly only if hitting canvas bound
   const desiredPull = ballRadius * 1.9 + power01 * 78 - strikeRecoil * 14;
-  const maxVisiblePull = Math.max(ballRadius * 1.25, tBorder - 34);
+  const maxVisiblePull = Math.max(ballRadius * 1.25, tBorder - 42);
   const pullBack = Math.min(desiredPull, maxVisiblePull);
-  const buttDist = Math.max(pullBack + 32, Math.min(pullBack + 210, tBorder));
-  const midDist = pullBack + (buttDist - pullBack) * 0.67;
+  const rawButtDist = pullBack + 215;
+  const clampedAtMargin = rawButtDist > tBorder;
+  const buttDist = Math.max(pullBack + 36, Math.min(rawButtDist, tBorder));
+  const midDist = pullBack + (buttDist - pullBack) * 0.65;
 
   const tipX = cue.x - ux * pullBack;
   const tipY = cue.y - uy * pullBack;
@@ -269,14 +387,32 @@ export function drawGhostAimAndStick(
   const px = -uy;
   const py = ux;
 
-  ctx.strokeStyle = "rgba(0,0,0,0.45)";
+  ctx.save();
+  if (clampedAtMargin) {
+    const fadeStartX = cue.x - ux * Math.max(pullBack, buttDist - 42);
+    const fadeStartY = cue.y - uy * Math.max(pullBack, buttDist - 42);
+    const tailFade = ctx.createLinearGradient(fadeStartX, fadeStartY, buttX, buttY);
+    tailFade.addColorStop(0, "rgba(0,0,0,0.45)");
+    tailFade.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.strokeStyle = tailFade;
+  } else {
+    ctx.strokeStyle = "rgba(0,0,0,0.45)";
+  }
   ctx.lineWidth = 6;
   ctx.beginPath();
   ctx.moveTo(tipX + 2, tipY + 4);
   ctx.lineTo(buttX + 2, buttY + 4);
   ctx.stroke();
 
-  ctx.fillStyle = cueStickColors.shaft;
+  if (clampedAtMargin) {
+    const shaftGrad = ctx.createLinearGradient(tipX, tipY, buttX, buttY);
+    shaftGrad.addColorStop(0, cueStickColors.shaft);
+    shaftGrad.addColorStop(0.8, cueStickColors.shaft);
+    shaftGrad.addColorStop(1, "rgba(230,210,162,0)");
+    ctx.fillStyle = shaftGrad;
+  } else {
+    ctx.fillStyle = cueStickColors.shaft;
+  }
   ctx.beginPath();
   ctx.moveTo(tipX + px * 1.6, tipY + py * 1.6);
   ctx.lineTo(tipX - px * 1.6, tipY - py * 1.6);
@@ -287,7 +423,15 @@ export function drawGhostAimAndStick(
 
   const midX = cue.x - ux * midDist;
   const midY = cue.y - uy * midDist;
-  ctx.fillStyle = cueStickColors.butt;
+  if (clampedAtMargin) {
+    const buttGrad = ctx.createLinearGradient(midX, midY, buttX, buttY);
+    buttGrad.addColorStop(0, cueStickColors.butt);
+    buttGrad.addColorStop(0.6, cueStickColors.butt);
+    buttGrad.addColorStop(1, "rgba(28,21,16,0)");
+    ctx.fillStyle = buttGrad;
+  } else {
+    ctx.fillStyle = cueStickColors.butt;
+  }
   ctx.beginPath();
   ctx.moveTo(midX + px * 3.1, midY + py * 3.1);
   ctx.lineTo(midX - px * 3.1, midY - py * 3.1);
@@ -300,6 +444,7 @@ export function drawGhostAimAndStick(
   ctx.beginPath();
   ctx.arc(tipX, tipY, 2.0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
 }
 
 export function dispatchCuePhysicsSfx(events: PhysicsEvent[], tableWidth: number): void {

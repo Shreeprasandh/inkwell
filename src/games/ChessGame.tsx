@@ -450,9 +450,9 @@ export function ChessGame({
   const canLocalAct =
     !isAiTurn &&
     !gameOver &&
-    !pendingPromo &&
     !isSpectator &&
     (!remote || (remote.status === "connected" && state.turn === localColor));
+  const canSelectBoard = canLocalAct && !pendingPromo;
 
   const { sendIntent, pushState } = useRemoteGameSync<ChessSnapshot, ChessIntent>({
     gameId: "chess",
@@ -643,15 +643,19 @@ export function ChessGame({
   useEffect(() => {
     guestHandlerRef.current = (act) => {
       if (state.turn !== "b" || gameOver) return;
+      const validPromo =
+        act.promoChoice && (["q", "r", "b", "n"] as readonly PieceKind[]).includes(act.promoChoice)
+          ? act.promoChoice
+          : undefined;
       const legal = moves.find(
         (m) =>
           m.fr === act.fr &&
           m.fc === act.fc &&
           m.tr === act.tr &&
           m.tc === act.tc &&
-          (m.promo ? Boolean(act.promoChoice) : !act.promoChoice),
+          (m.promo ? Boolean(validPromo) : !validPromo),
       );
-      if (legal) commitHostMove(legal, act.promoChoice);
+      if (legal) commitHostMove(legal, validPromo);
     };
   }, [state.turn, gameOver, moves, commitHostMove]);
 
@@ -706,6 +710,15 @@ export function ChessGame({
     return moves.filter((m) => m.fr === selected[0] && m.fc === selected[1]);
   }, [selected, moves]);
 
+  useEffect(() => {
+    if (!pendingPromo) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPendingPromo(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pendingPromo]);
+
   const files = ["a", "b", "c", "d", "e", "f", "g", "h"];
   const flipBoard = Boolean(remote && remote.localSeat === 2);
   const rowIndices = flipBoard ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
@@ -756,7 +769,7 @@ export function ChessGame({
                       type="button"
                       aria-label={`${files[c]}${8 - r}${sq ? ` ${sq.color === "w" ? "White" : "Black"} ${sq.kind}` : ""}`}
                       onClick={() => {
-                        if (!canLocalAct) return;
+                        if (!canSelectBoard) return;
                         if (target) {
                           if (target.promo) {
                             setPendingPromo(target);
@@ -843,12 +856,22 @@ export function ChessGame({
           <div className="absolute inset-0 bg-black/85 flex flex-col items-center justify-center gap-3 z-10">
             <span className="text-xs font-bold text-[#f5c451]">PROMOTE PAWN TO:</span>
             <div className="flex gap-2">
-              {(["q", "r", "b", "n"] as const).map((k) => (
+              {(
+                [
+                  ["q", "Queen"],
+                  ["r", "Rook"],
+                  ["b", "Bishop"],
+                  ["n", "Knight"],
+                ] as const
+              ).map(([k, label]) => (
                 <button
                   key={k}
                   type="button"
+                  aria-label={`Promote pawn to ${label}`}
+                  title={label}
                   onClick={() => commitMove(pendingPromo, k)}
-                  className="w-12 h-12 border border-[#f5c451] bg-[#09090d] text-[#f5c451] hover:bg-[#f5c451]/15 cursor-pointer flex items-center justify-center"
+                  style={{ color: state.turn === "w" ? "#f5c451" : "#7dd3fc" }}
+                  className="w-12 h-12 border border-[#f5c451] bg-[#09090d] hover:bg-[#f5c451]/15 cursor-pointer flex items-center justify-center"
                 >
                   <ChessPieceSvg kind={k} className="w-7 h-7" />
                 </button>

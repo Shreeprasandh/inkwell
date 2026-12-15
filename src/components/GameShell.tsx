@@ -161,7 +161,6 @@ function detectOutcome(statusLine: string, config: MatchConfig): MatchOutcomeKin
   if (
     s.includes("STALEMATE") ||
     s.includes("TIE!") ||
-    s.includes("PUSH") ||
     s.startsWith("DRAW —") ||
     s.startsWith("DRAW (") ||
     s.startsWith("DRAW!") ||
@@ -175,20 +174,18 @@ function detectOutcome(statusLine: string, config: MatchConfig): MatchOutcomeKin
   const isLoss =
     (config.opponent !== "friend" &&
       (/\bLUNA\b.*\bWINS\b/.test(s) ||
-        s.includes("LUNA SUNK") ||
+        s.includes("LUNA SUNK YOUR FLEET") ||
         s.includes("LUNA K.O.") ||
         s.includes("LUNA CONNECTS") ||
         s.includes("LUNA REACHED 100") ||
         s.includes("LUNA DECLARED RUMMY SHOW") ||
         s.includes("LUNA SHED ALL CARDS"))) ||
     s.includes("DEALER WINS") ||
-    s.includes("DEALER BLACKJACK") ||
     s.includes("HOUSE WINS") ||
     s.includes("ROUND LOST") ||
     s.includes("DEFEATED") ||
-    s.includes("BUST!") ||
     s.includes("BOOM!") ||
-    s.includes("NO MOVES") ||
+    s.includes("NO MOVES LEFT") ||
     s.includes("TOP OUT") ||
     s.includes("OUT OF GUESSES") ||
     s.includes("OUT OF LIVES") ||
@@ -201,8 +198,7 @@ function detectOutcome(statusLine: string, config: MatchConfig): MatchOutcomeKin
   const isWin =
     /(?:^|[\s·—-])WINS(?:[!.\s]|$)/.test(s) ||
     s.includes("VICTORY") ||
-    s.includes("BLACKJACK!") ||
-    s.includes("CLEARED!") ||
+    s.includes("FIELD CLEARED IN") ||
     s.includes("SOLVED!") ||
     s.includes("CONNECTS FIVE") ||
     s.includes("CRACKED IT") ||
@@ -793,7 +789,7 @@ export function GameShell({
         {/* Status & Live Dialogue / Control Strip */}
         {isRemoteSpectator && remote && (
           <div className="border border-[#f5c451]/60 bg-[#1a1407] px-3 py-1 text-[10px] font-bold tracking-wider text-[#f5c451] flex items-center justify-between gap-2">
-            <span>◈ SPECTATOR MODE · SEATS 1–{remote.maxSeats} FULL — WATCHING LIVE</span>
+            <span>◈ SPECTATOR MODE · SEATS 1–{maxRemoteSeats} FULL — WATCHING LIVE</span>
             <span className="text-[#a3a3a3]">SEAT P{remote.localSeat}</span>
           </div>
         )}

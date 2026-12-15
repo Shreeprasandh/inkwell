@@ -293,9 +293,9 @@ button,
 
 /* Universal Game Stage Enlarge Controls (canvas keeps crisp pixel math via CSS vars; non-canvas boards zoom cleanly) */
 .inkwell-stage {
-  --inkwell-cue-dvh: 60dvh;
-  --inkwell-cue-mobile-dvh: 40dvh;
-  --inkwell-cue-max: 940px;
+  --inkwell-cue-dvh: 66dvh;
+  --inkwell-cue-mobile-dvh: 50dvh;
+  --inkwell-cue-max: 1080px;
   --inkwell-carrom-dvh: 48dvh;
   --inkwell-carrom-max: 470px;
   --inkwell-hockey-dvh: 64dvh;
@@ -305,9 +305,9 @@ button,
 }
 
 .inkwell-stage[data-board-expanded="true"] {
-  --inkwell-cue-dvh: 77dvh;
-  --inkwell-cue-mobile-dvh: 56dvh;
-  --inkwell-cue-max: 1340px;
+  --inkwell-cue-dvh: 82dvh;
+  --inkwell-cue-mobile-dvh: 66dvh;
+  --inkwell-cue-max: 1480px;
   --inkwell-carrom-dvh: 68dvh;
   --inkwell-carrom-max: 680px;
   --inkwell-hockey-dvh: 78dvh;

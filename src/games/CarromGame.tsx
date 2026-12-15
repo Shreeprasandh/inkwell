@@ -11,7 +11,6 @@ import {
   CARROM_BASELINE_MIN,
   CARROM_BASELINE_OFFSET,
   CARROM_BOARD_SIZE,
-  CARROM_COIN_RADIUS,
   CARROM_MAX_SPEED,
   CARROM_STRIKER_RADIUS,
   computeCarromAiShot,
@@ -84,6 +83,7 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
   const [pullMode, setPullMode] = useState(false);
   const [aimDegDisplay, setAimDegDisplay] = useState(270);
   const [clientShooting, setClientShooting] = useState(false);
+  const [liveStrikerValid, setLiveStrikerValid] = useState(true);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const tableRef = useRef<TableGeometry>(initTable);
@@ -195,6 +195,9 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
       const s = getSliderFromPoint(nextSnap.turnIdx, nextSnap.playerCount, striker.x, striker.y);
       sliderRef.current = s;
       setStrikerSlider(s);
+      setLiveStrikerValid(isStrikerPositionValid(bodies, striker.x, striker.y));
+    } else {
+      setLiveStrikerValid(true);
     }
   }, []);
 
@@ -208,10 +211,21 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
         pendingCanonicalRef.current = next;
         return;
       }
+      const prev = snapRef.current;
+      const shouldResetAim =
+        next.turnIdx !== prev.turnIdx ||
+        next.playerCount !== prev.playerCount ||
+        next.hasShotOnce !== prev.hasShotOnce ||
+        (prev.phase !== "AIMING" && next.phase === "AIMING");
       bodiesRef.current = hydrateCarromBodies(next);
       snapRef.current = next;
       setSnap(next);
-      syncTurnDefaults(next, bodiesRef.current);
+      if (shouldResetAim) {
+        syncTurnDefaults(next, bodiesRef.current);
+      } else {
+        const st = bodiesRef.current.find((b) => b.id === 0);
+        if (st) setLiveStrikerValid(isStrikerPositionValid(bodiesRef.current, st.x, st.y));
+      }
       if (next.phase !== "GAME_OVER") reportedEndRef.current = false;
       finishMatchCheck(next);
     },
@@ -236,15 +250,37 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
             setStrikerSlider(s);
           }
         }
+        // In 3P/4P rooms, relay active Guest's live aim & striker slide to the other connected Guests
+        if (remote.role === "host" && pkt.fromSeat && pkt.fromSeat >= 2) {
+          remote.seats
+            .filter((s) => s.seat !== 1 && s.connected && s.seat !== pkt.fromSeat)
+            .forEach((s) => {
+              remote.sendPacketToSeat(s.seat, pkt);
+            });
+        }
       } else if (pkt.kind === "CUE_SHOT" && pkt.gameId === "carrom" && remote.role === "guest") {
         const payload = pkt.shot as CarromShotPayload;
         if (!payload?.shot) return;
+        // Flush any deferred canonical board state before applying the next shot so paused/throttled Guests never compound stale physics
+        if (pendingCanonicalRef.current) {
+          const canon = pendingCanonicalRef.current;
+          pendingCanonicalRef.current = null;
+          bodiesRef.current = hydrateCarromBodies(canon);
+          snapRef.current = canon;
+        }
         const striker = bodiesRef.current.find((b) => b.id === 0);
         if (striker) {
           striker.pocketed = false;
           striker.x = payload.strikerX;
           striker.y = payload.strikerY;
         }
+        const shootingSnap: CarromSnapshot = {
+          ...snapRef.current,
+          phase: "SHOOTING",
+          hasShotOnce: true,
+        };
+        snapRef.current = shootingSnap;
+        setSnap(shootingSnap);
         shotEventsRef.current = [];
         simAccRef.current = 0;
         simClockRef.current = 0;
@@ -268,13 +304,13 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
     snap.phase === "AIMING" &&
     !clientShooting &&
     !isSpectator &&
-    (!remote ? !isSeatBot(snap.turnIdx) : snap.turnIdx === localIdx);
+    (!remote ? !isSeatBot(snap.turnIdx) : remote.status === "connected" && snap.turnIdx === localIdx);
 
   const broadcastAim = useCallback(
     (angle: number, power: number, strikerX: number, strikerY: number, force = false) => {
       if (!remote || !canActTurn) return;
       const now = performance.now();
-      if (!force && now - lastAimNetRef.current < 50) return;
+      if (!force && now - lastAimNetRef.current < 85) return;
       lastAimNetRef.current = now;
       remote.sendPacket({
         kind: "CUE_AIM",
@@ -395,7 +431,24 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
           };
           snapRef.current = next;
           setSnap(next);
-          broadcastAim(aimAngleRef.current, pullPowerRef.current, pt.x, pt.y);
+          setLiveStrikerValid(isStrikerPositionValid(bodiesRef.current, pt.x, pt.y));
+          if (remote && remote.role === "host") {
+            const moverSeat = (actorIdx + 1) as SeatNumber;
+            const aimPkt: RemotePacket = {
+              kind: "CUE_AIM",
+              gameId: "carrom",
+              fromSeat: moverSeat,
+              angleQ: Math.round(aimAngleRef.current * 4096) / 4096,
+              powerQ: Math.round(pullPowerRef.current * 100) / 100,
+              spinX: 0,
+              spinY: 0,
+              cueX: quantizeCoord(pt.x),
+              cueY: quantizeCoord(pt.y),
+            };
+            remote.seats
+              .filter((s) => s.seat !== 1 && s.connected && s.seat !== moverSeat)
+              .forEach((s) => remote.sendPacketToSeat(s.seat, aimPkt));
+          }
         }
         return;
       }
@@ -409,7 +462,7 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
         startHostShot(shot, act.strikerX, act.strikerY);
       }
     },
-    [pushState, broadcastAim, startHostShot],
+    [pushState, remote, startHostShot],
   );
 
   useEffect(() => {
@@ -423,7 +476,7 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
         sendIntent(act);
         return;
       }
-      handleHostIntent(act, ((snapRef.current.turnIdx + 1) as SeatNumber));
+      handleHostIntent(act, remote ? remote.localSeat : ((snapRef.current.turnIdx + 1) as SeatNumber));
     },
     [isSpectator, remote, sendIntent, handleHostIntent],
   );
@@ -435,6 +488,10 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
       const sx = striker?.x ?? 400;
       const sy = striker?.y ?? 668;
       if (!isStrikerPositionValid(bodiesRef.current, sx, sy)) {
+        pullPowerRef.current = 0;
+        setPowerPull(0);
+        setLiveStrikerValid(false);
+        broadcastAim(aimAngleRef.current, 0, sx, sy, true);
         sfx.error();
         return;
       }
@@ -446,14 +503,14 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
         strikerY: sy,
       });
     },
-    [canActTurn, dispatchAction],
+    [canActTurn, broadcastAim, dispatchAction],
   );
 
   const botTurnActive =
     snap.phase === "AIMING" &&
     !clientShooting &&
     isSeatBot(snap.turnIdx) &&
-    (!remote || remote.role === "host");
+    (!remote || (remote.role === "host" && remote.status === "connected"));
 
   useEffect(() => {
     if (!botTurnActive) return;
@@ -533,6 +590,7 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
             striker.x = pt.x;
             striker.y = pt.y;
           }
+          setLiveStrikerValid(isStrikerPositionValid(bodiesRef.current, pt.x, pt.y));
           broadcastAim(aimAngleRef.current, pullPowerRef.current, pt.x, pt.y);
         } else if (aimChanged) {
           setAimDegDisplay(Math.round(((aimAngleRef.current * 180) / Math.PI + 360) % 360));
@@ -697,6 +755,7 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
       striker.y = nextPt.y;
       sliderRef.current = nextS;
       setStrikerSlider(nextS);
+      setLiveStrikerValid(isStrikerPositionValid(bodiesRef.current, nextPt.x, nextPt.y));
       broadcastAim(aimAngleRef.current, pullPowerRef.current, nextPt.x, nextPt.y);
       return;
     }
@@ -756,6 +815,23 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
     }
   };
 
+  const handleBoardPointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = draggingBoardRef.current;
+    if (!drag) return;
+    draggingBoardRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    if (drag.mode === "pull") {
+      pullPowerRef.current = 0;
+      setPowerPull(0);
+      const st = bodiesRef.current.find((b) => b.id === 0);
+      broadcastAim(aimAngleRef.current, 0, st?.x ?? 400, st?.y ?? 668, true);
+    }
+  };
+
   const handlePowerPointer = (e: React.PointerEvent<HTMLDivElement>, release = false) => {
     if (!canActTurn || snap.phase !== "AIMING") return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -790,18 +866,13 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
     }
     sliderRef.current = nextVal;
     setStrikerSlider(nextVal);
+    setLiveStrikerValid(isStrikerPositionValid(bodiesRef.current, pt.x, pt.y));
     broadcastAim(aimAngleRef.current, pullPowerRef.current, pt.x, pt.y);
   };
 
   const whitesLeft = snap.bodies.filter((b) => b.kind === "carrom-white" && !b.pocketed).length;
   const blacksLeft = snap.bodies.filter((b) => b.kind === "carrom-black" && !b.pocketed).length;
-  const activeStriker = snap.bodies.find((b) => b.id === 0);
-  const strikerPosValid = activeStriker
-    ? snap.bodies.every((b) => {
-        if (b.pocketed || b.id === 0) return true;
-        return Math.hypot(b.x - activeStriker.x, b.y - activeStriker.y) >= CARROM_COIN_RADIUS + CARROM_STRIKER_RADIUS + 0.8;
-      })
-    : true;
+  const strikerPosValid = liveStrikerValid;
   const canEditSetup = !snap.hasShotOnce && (!remote || remote.role === "host");
 
   return (
@@ -854,7 +925,20 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
                 : "border-[#e11d48]/50 bg-[#e11d48]/12 text-[#fda4af]"
             }`}
           >
-            QUEEN: {snap.queenState === "ON_BOARD" ? "ON BOARD" : snap.queenState === "PENDING_COVER" ? "COVER NOW!" : `COVERED (${snap.queenHolderIdx !== null ? getSeatLabel(snap.queenHolderIdx) : ""})`}
+            QUEEN:{" "}
+            {snap.queenState === "ON_BOARD"
+              ? "ON BOARD"
+              : snap.queenState === "PENDING_COVER"
+                ? "COVER NOW!"
+                : `COVERED (${
+                    snap.queenHolderIdx !== null
+                      ? snap.mode === "classic" && snap.playerCount === 4
+                        ? snap.queenHolderIdx === 0
+                          ? "WHITE TEAM"
+                          : "BLACK TEAM"
+                        : getSeatLabel(snap.queenHolderIdx)
+                      : ""
+                  })`}
           </span>
         </div>
 
@@ -899,7 +983,7 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
           onPointerDown={handleBoardPointerDown}
           onPointerMove={handleBoardPointerMove}
           onPointerUp={handleBoardPointerUp}
-          onPointerCancel={handleBoardPointerUp}
+          onPointerCancel={handleBoardPointerCancel}
           className={`touch-none select-none border border-[#2d241c] bg-[#070605] shadow-[0_18px_50px_rgba(0,0,0,0.85)] w-[min(90vw,var(--inkwell-carrom-max),calc(var(--inkwell-carrom-dvh)))] aspect-square ${
             canActTurn ? "cursor-crosshair" : "cursor-default"
           }`}
@@ -929,7 +1013,10 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
             disabled={!canActTurn || snap.phase !== "AIMING"}
             value={Math.round(strikerSlider * 100)}
             onChange={(e) => handleSliderInput(Number(e.target.value) / 100)}
-            onPointerUp={() => dispatchAction({ type: "MOVE_STRIKER", slider: sliderRef.current })}
+            onPointerUp={() => {
+              if (!canActTurn || snap.phase !== "AIMING") return;
+              dispatchAction({ type: "MOVE_STRIKER", slider: sliderRef.current });
+            }}
             className="flex-1 min-w-[90px] accent-[#f5c451] cursor-pointer disabled:opacity-40"
           />
           <button
@@ -990,6 +1077,8 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
             draggingPowerRef.current = false;
             pullPowerRef.current = 0;
             setPowerPull(0);
+            const st = bodiesRef.current.find((b) => b.id === 0);
+            broadcastAim(aimAngleRef.current, 0, st?.x ?? 400, st?.y ?? 668, true);
           }}
           className={`relative h-8 border border-[#3a2f24] bg-[#060504] overflow-hidden touch-none ${
             canActTurn ? "cursor-ew-resize" : "opacity-45 cursor-not-allowed"
@@ -1228,7 +1317,7 @@ function drawCarromBoard(
     CARROM_BASELINE_OFFSET,
     CARROM_BASELINE_MIN,
     CARROM_BASELINE_OFFSET,
-    snap.playerCount === 2 ? snap.turnIdx === 1 : snap.turnIdx === 2,
+    snap.playerCount === 2 ? snap.turnIdx === 1 : snap.playerCount === 4 ? snap.turnIdx === 2 : false,
   );
   if (snap.playerCount >= 3) {
     drawBaselineMark(

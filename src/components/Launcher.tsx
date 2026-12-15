@@ -469,15 +469,22 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
             <span className="text-[10px] tracking-widest text-[#858585]">RECENT:</span>
             {prefs.recent.map((id) => {
               const g = getGameMeta(id);
+              const blockedRemote =
+                config.opponent === "remote" &&
+                (!isRemoteDuelSupported(g.id) || peerRoom.status !== "connected" || peerRoom.role === "guest");
               return (
                 <button
                   key={id}
                   type="button"
+                  disabled={blockedRemote}
                   onClick={() => {
+                    if (blockedRemote) return;
                     sfx.click();
                     triggerLaunch(id);
                   }}
-                  className="px-2 py-1 text-[11px] border border-[#242424] bg-[#0d0d0d] hover:border-[#ededed] cursor-pointer transition-colors inline-flex items-center gap-1.5"
+                  className={`px-2 py-1 text-[11px] border border-[#242424] bg-[#0d0d0d] transition-colors inline-flex items-center gap-1.5 ${
+                    blockedRemote ? "opacity-45 cursor-not-allowed" : "hover:border-[#ededed] cursor-pointer"
+                  }`}
                   style={{ color: g.palette.primary }}
                 >
                   <GameGlyph id={g.id} className="w-3 h-3" />

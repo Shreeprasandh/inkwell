@@ -1038,10 +1038,10 @@ export function SnookerGame({
               ? `${SIX_POCKET_CANVAS_H} / ${SIX_POCKET_CANVAS_W}`
               : `${SIX_POCKET_CANVAS_W} / ${SIX_POCKET_CANVAS_H}`,
           }}
-          className={`touch-none select-none border border-[#2e261c] bg-[#070707] shadow-[0_18px_50px_rgba(0,0,0,0.85)] ${
+          className={`touch-none select-none bg-transparent ${
             isPortrait
-              ? "w-[min(86vw,340px,calc(var(--inkwell-cue-mobile-dvh)*6/11))]"
-              : "w-[min(100%,var(--inkwell-cue-max),calc(var(--inkwell-cue-dvh)*11/6))]"
+              ? "w-[min(92vw,380px,calc(var(--inkwell-cue-mobile-dvh)*860/1360))]"
+              : "w-[min(100%,var(--inkwell-cue-max),calc(var(--inkwell-cue-dvh)*1360/860))]"
           } ${canActTurn ? "cursor-crosshair" : "cursor-default"}`}
           aria-label="Snooker table canvas"
         />
@@ -1312,35 +1312,35 @@ function drawSnookerTable(
     null,
     false,
     aim.simTime,
+    () => {
+      // Baulk Line, "D" Zone, and Color Spots (drawn strictly on felt, beneath cushions & pockets)
+      ctx.strokeStyle = "rgba(237, 232, 220, 0.28)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(BAULK_LINE_X, 0);
+      ctx.lineTo(BAULK_LINE_X, H);
+      ctx.stroke();
+
+      if (snap.ballInHand && aim.canAim) {
+        ctx.fillStyle = "rgba(245, 196, 81, 0.08)";
+        ctx.beginPath();
+        ctx.arc(D_CENTER_X, D_CENTER_Y, D_RADIUS, Math.PI / 2, (Math.PI * 3) / 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.arc(D_CENTER_X, D_CENTER_Y, D_RADIUS, Math.PI / 2, (Math.PI * 3) / 2);
+      ctx.stroke();
+
+      CLEARANCE_ORDER.forEach((c) => {
+        const sp = SNOOKER_COLOR_SPOTS[c];
+        ctx.strokeStyle = "rgba(245, 196, 81, 0.32)";
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, 2.8, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+    },
   );
-
-  // Baulk Line, "D" Zone, and Color Spots
-  ctx.strokeStyle = "rgba(237, 232, 220, 0.28)";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(BAULK_LINE_X, 0);
-  ctx.lineTo(BAULK_LINE_X, H);
-  ctx.stroke();
-
-  if (snap.ballInHand && aim.canAim) {
-    ctx.fillStyle = "rgba(245, 196, 81, 0.08)";
-    ctx.beginPath();
-    ctx.arc(D_CENTER_X, D_CENTER_Y, D_RADIUS, Math.PI / 2, (Math.PI * 3) / 2);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.beginPath();
-  ctx.arc(D_CENTER_X, D_CENTER_Y, D_RADIUS, Math.PI / 2, (Math.PI * 3) / 2);
-  ctx.stroke();
-
-  // Brass Spot Markers
-  CLEARANCE_ORDER.forEach((c) => {
-    const sp = SNOOKER_COLOR_SPOTS[c];
-    ctx.strokeStyle = "rgba(245, 196, 81, 0.32)";
-    ctx.beginPath();
-    ctx.arc(sp.x, sp.y, 2.8, 0, Math.PI * 2);
-    ctx.stroke();
-  });
 
   // Legal Target Ring Highlights (crisp, non-garish cue hint)
   const legalKinds = snap.isFreeBall

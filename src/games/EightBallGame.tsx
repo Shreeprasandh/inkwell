@@ -1042,10 +1042,10 @@ export function EightBallGame({
               ? `${SIX_POCKET_CANVAS_H} / ${SIX_POCKET_CANVAS_W}`
               : `${SIX_POCKET_CANVAS_W} / ${SIX_POCKET_CANVAS_H}`,
           }}
-          className={`touch-none select-none border border-[#242e33] bg-[#070707] shadow-[0_18px_50px_rgba(0,0,0,0.85)] ${
+          className={`touch-none select-none bg-transparent ${
             isPortrait
-              ? "w-[min(86vw,340px,calc(var(--inkwell-cue-mobile-dvh)*6/11))]"
-              : "w-[min(100%,var(--inkwell-cue-max),calc(var(--inkwell-cue-dvh)*11/6))]"
+              ? "w-[min(92vw,380px,calc(var(--inkwell-cue-mobile-dvh)*860/1360))]"
+              : "w-[min(100%,var(--inkwell-cue-max),calc(var(--inkwell-cue-dvh)*1360/860))]"
           } ${canActTurn ? "cursor-crosshair" : "cursor-default"}`}
           aria-label="Eight-Ball Pool canvas"
         />
@@ -1288,25 +1288,26 @@ function drawEightBallTable(
     snap.calledPocketId,
     onEight && aim.canAim && aim.isInteractive,
     aim.simTime,
+    () => {
+      // Head string, Ball-in-Hand Highlight & Foot Spot (strictly on felt, beneath cushions & pockets)
+      ctx.strokeStyle = "rgba(245, 196, 81, 0.24)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(HEAD_STRING_X, 0);
+      ctx.lineTo(HEAD_STRING_X, H);
+      ctx.stroke();
+
+      if (snap.ballInHandZone !== "none" && aim.canAim) {
+        ctx.fillStyle = "rgba(56, 189, 248, 0.06)";
+        ctx.fillRect(0, 0, snap.ballInHandZone === "kitchen" ? HEAD_STRING_X : table.width, H);
+      }
+
+      ctx.strokeStyle = "rgba(245, 196, 81, 0.35)";
+      ctx.beginPath();
+      ctx.arc(FOOT_SPOT_X, FOOT_SPOT_Y, 3.2, 0, Math.PI * 2);
+      ctx.stroke();
+    },
   );
-
-  // Head string + Foot Spot
-  ctx.strokeStyle = "rgba(245, 196, 81, 0.24)";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(HEAD_STRING_X, 0);
-  ctx.lineTo(HEAD_STRING_X, H);
-  ctx.stroke();
-
-  if (snap.ballInHandZone !== "none" && aim.canAim) {
-    ctx.fillStyle = "rgba(56, 189, 248, 0.06)";
-    ctx.fillRect(0, 0, snap.ballInHandZone === "kitchen" ? HEAD_STRING_X : table.width, H);
-  }
-
-  ctx.strokeStyle = "rgba(245, 196, 81, 0.35)";
-  ctx.beginPath();
-  ctx.arc(FOOT_SPOT_X, FOOT_SPOT_Y, 3.2, 0, Math.PI * 2);
-  ctx.stroke();
 
   const legalKinds = getLegalPoolKinds(snap, snap.turnIdx);
   const pulse = 0.35 + 0.22 * Math.sin(aim.simTime * 4);

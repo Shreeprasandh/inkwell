@@ -91,15 +91,13 @@ export const PARTY_4P_GAMES: readonly GameId[] = [
   "uno",
   "ace",
   "bluff",
+  "bingo",
   "metro-business",
   "carrom",
   "five-dice",
   "darts501",
   "callbreak",
   "texas-holdem",
-  "striker-hockey",
-  "word-clusters",
-  "solitaire",
 ] as const;
 
 const REMOTE_DUEL_SET = new Set<GameId>(REMOTE_DUEL_GAMES);
