@@ -126,12 +126,15 @@ describe("Wave 2 Engine #49: SENTINEL MAZE", () => {
 
     const rng = seeded("sentinel-test");
     const world = createSentinelWorld("tactical", 1);
+    expect(world.aiPhase).toBe("scatter");
     world.respawnPause = 0;
     queueSentinelDir(world, "left");
     for (let i = 0; i < 30; i++) {
       stepSentinelWorld(world, 1 / 60, rng);
     }
     expect(world.score).toBeGreaterThan(0);
+    // Still in scatter patrol phase for opening 7.5s so drones never relentlessly dogpile at spawn
+    expect(world.aiPhase).toBe("scatter");
 
     // Polarity Surge collision eats vulnerable drone for +200
     world.surgeUntil = world.timeSec + 6;

@@ -21,9 +21,11 @@ export interface SentinelDrone {
   x: number;
   y: number;
   dir: MazeDir;
-  /** "active" hunts; "vulnerable" flees during Polarity Surge; "returning" returns to core dock */
+  /** "active" hunts/patrols; "vulnerable" flees during Polarity Surge; "returning" returns to core dock */
   state: "docked" | "active" | "vulnerable" | "returning";
   releaseAt: number;
+  /** Prevents re-evaluating random turns multiple frames inside the same tile center */
+  lastDecisionTile: string;
 }
 
 export interface MazeEvent {
@@ -179,6 +181,9 @@ export interface SentinelWorld {
   relicSpawned: boolean;
   relicUntil: number;
   respawnPause: number;
+  /** Alternates between "scatter" (patrol corners) and "chase" (hunt) so drones never relentlessly dogpile */
+  aiPhase: "scatter" | "chase";
+  phaseClock: number;
   // Drones
   drones: SentinelDrone[];
   over: boolean;
@@ -230,10 +235,10 @@ function parseSector(sectorNum: number): {
 
 function makeInitialDrones(now: number): SentinelDrone[] {
   return [
-    { id: 1, role: "pursuer", color: "#f43f5e", x: 9, y: 7, dir: "left", state: "active", releaseAt: now },
-    { id: 2, role: "interceptor", color: "#38bdf8", x: 9, y: 9, dir: "up", state: "docked", releaseAt: now + 2.2 },
-    { id: 3, role: "flanker", color: "#f59e0b", x: 8, y: 9, dir: "right", state: "docked", releaseAt: now + 4.8 },
-    { id: 4, role: "patrol", color: "#c084fc", x: 10, y: 9, dir: "left", state: "docked", releaseAt: now + 7.5 },
+    { id: 1, role: "pursuer", color: "#f43f5e", x: 9, y: 7, dir: "left", state: "active", releaseAt: now, lastDecisionTile: "" },
+    { id: 2, role: "interceptor", color: "#38bdf8", x: 9, y: 9, dir: "up", state: "docked", releaseAt: now + 3.5, lastDecisionTile: "" },
+    { id: 3, role: "flanker", color: "#f59e0b", x: 8, y: 9, dir: "right", state: "docked", releaseAt: now + 7.5, lastDecisionTile: "" },
+    { id: 4, role: "patrol", color: "#c084fc", x: 10, y: 9, dir: "left", state: "docked", releaseAt: now + 12.0, lastDecisionTile: "" },
   ];
 }
 
@@ -260,8 +265,10 @@ export function createSentinelWorld(difficulty: Difficulty, sectorNum = 1): Sent
     relicActive: false,
     relicSpawned: false,
     relicUntil: -1,
-    respawnPause: 0.45,
-    drones: makeInitialDrones(0.45),
+    respawnPause: 0.5,
+    aiPhase: "scatter",
+    phaseClock: 0,
+    drones: makeInitialDrones(0.5),
     over: false,
     overReason: "",
   };
@@ -286,6 +293,8 @@ export function loadSentinelSector(world: SentinelWorld, sectorNum: number): voi
   world.relicSpawned = false;
   world.relicUntil = -1;
   world.respawnPause = 0.7;
+  world.aiPhase = "scatter";
+  world.phaseClock = 0;
   world.drones = makeInitialDrones(world.timeSec + 0.7);
 }
 
@@ -315,8 +324,19 @@ function isPassableForDrone(
   return true;
 }
 
+const SCATTER_CORNERS: Record<DroneRole, [number, number]> = {
+  pursuer: [MAZE_COLS - 2, 1],
+  interceptor: [1, 1],
+  flanker: [MAZE_COLS - 2, MAZE_ROWS - 2],
+  patrol: [1, MAZE_ROWS - 2],
+};
+
 function getDroneTarget(world: SentinelWorld, drone: SentinelDrone): [number, number] {
   if (drone.state === "returning") return [9, 9];
+  // During SCATTER/PATROL waves, every drone peels off to its own home quadrant!
+  if (world.aiPhase === "scatter") {
+    return SCATTER_CORNERS[drone.role];
+  }
   const [pdx, pdy] = DIR_VEC[world.pDir];
   if (drone.role === "pursuer") {
     return [world.px, world.py];
@@ -330,9 +350,8 @@ function getDroneTarget(world: SentinelWorld, drone: SentinelDrone): [number, nu
     const ay = world.py + pdy * 2;
     return [ax * 2 - pursuer.x, ay * 2 - pursuer.y];
   }
-  // Patrol: chases when > 6 tiles away, peels toward bottom-left corner when close
   const dist = Math.hypot(world.px - drone.x, world.py - drone.y);
-  return dist > 6 ? [world.px, world.py] : [1, MAZE_ROWS - 2];
+  return dist > 6 ? [world.px, world.py] : SCATTER_CORNERS.patrol;
 }
 
 export function stepSentinelWorld(
@@ -350,8 +369,30 @@ export function stepSentinelWorld(
   }
 
   const surgeActive = world.timeSec < world.surgeUntil;
-  const sectorBoost = Math.min(2.2, (world.sectorNum - 1) * 0.32);
-  const playerSpeed = 6.2 + sectorBoost * 0.55;
+
+  // Classic arcade SCATTER (patrol corners) <-> CHASE (hunt) rhythm so drones never lock onto you nonstop!
+  if (!surgeActive) {
+    world.phaseClock += dt;
+    const scatterDur =
+      world.difficulty === "casual" ? 8.5 : world.difficulty === "ruthless" ? 5.5 : 7.5;
+    const chaseDur =
+      world.difficulty === "casual" ? 11.5 : world.difficulty === "ruthless" ? 16.5 : 13.5;
+    const cycle = scatterDur + chaseDur;
+    const nextPhase: "scatter" | "chase" =
+      world.phaseClock % cycle < scatterDur ? "scatter" : "chase";
+    if (nextPhase !== world.aiPhase) {
+      world.aiPhase = nextPhase;
+      for (const d of world.drones) {
+        if (d.state === "active") {
+          d.dir = OPPOSITE[d.dir];
+          d.lastDecisionTile = "";
+        }
+      }
+    }
+  }
+
+  const sectorBoost = Math.min(2.0, (world.sectorNum - 1) * 0.28);
+  const playerSpeed = 6.6 + sectorBoost * 0.5;
 
   // --- 1. Player smooth sub-tile movement with generous corner buffering ---
   const nearestCol = Math.round(world.px);
@@ -454,8 +495,11 @@ export function stepSentinelWorld(
   }
 
   // --- 3. Sentinel Drone AI & Collision ---
-  const diffFactor =
-    world.difficulty === "casual" ? 0.86 : world.difficulty === "ruthless" ? 1.08 : 0.96;
+  const baseDroneSpeed =
+    world.difficulty === "casual" ? 4.35 : world.difficulty === "ruthless" ? 5.3 : 4.75;
+  const wanderChance =
+    world.difficulty === "casual" ? 0.34 : world.difficulty === "ruthless" ? 0.06 : 0.2;
+
   for (const d of world.drones) {
     if (d.state === "vulnerable" && !surgeActive) {
       d.state = "active";
@@ -467,31 +511,37 @@ export function stepSentinelWorld(
         d.y = 7;
         d.dir = rng() < 0.5 ? "left" : "right";
         d.state = surgeActive ? "vulnerable" : "active";
+        d.lastDecisionTile = "";
       }
       continue;
     }
 
+    const dCol = Math.round(d.x);
+    const dRow = Math.round(d.y);
+    const inTunnel = dRow === 9 && (dCol <= 3 || dCol >= MAZE_COLS - 4);
+    const rawActiveSpeed = (baseDroneSpeed + sectorBoost * 0.42) * (inTunnel ? 0.58 : 1.0);
     const dSpeed =
       d.state === "returning"
         ? 9.8
         : d.state === "vulnerable"
-          ? 3.8 + sectorBoost * 0.25
-          : (5.2 + sectorBoost * 0.55) * diffFactor;
+          ? 3.4 + sectorBoost * 0.2
+          : rawActiveSpeed;
 
-    const dCol = Math.round(d.x);
-    const dRow = Math.round(d.y);
     const atCenter = Math.abs(d.x - dCol) <= 0.14 && Math.abs(d.y - dRow) <= 0.14;
+    const tileKey = `${dCol},${dRow}`;
 
     if (d.state === "returning" && Math.hypot(d.x - 9, d.y - 9) < 0.35) {
       d.x = 9;
       d.y = 9;
       d.state = "docked";
-      d.releaseAt = world.timeSec + 1.4;
+      d.releaseAt = world.timeSec + 1.8;
+      d.lastDecisionTile = "";
       continue;
     }
 
     const canCrossDoor = d.state === "returning" || (dRow >= 8 && dRow <= 9 && dCol === 9);
-    if (atCenter) {
+    if (atCenter && d.lastDecisionTile !== tileKey) {
+      d.lastDecisionTile = tileKey;
       const candidates = ALL_DIRS.filter((dir) => {
         if (dir === OPPOSITE[d.dir]) return false;
         const [vx, vy] = DIR_VEC[dir];
@@ -508,7 +558,6 @@ export function stepSentinelWorld(
       if (legal.length > 0) {
         let chosen = legal[0];
         if (d.state === "vulnerable") {
-          // Flee away from player with mild randomness
           chosen = legal[Math.floor(rng() * legal.length)];
           let bestDist = -1;
           for (const dir of legal) {
@@ -519,6 +568,13 @@ export function stepSentinelWorld(
               chosen = dir;
             }
           }
+        } else if (
+          d.state === "active" &&
+          legal.length > 1 &&
+          rng() < wanderChance
+        ) {
+          // Organic occasional side-branch choice so drones feel jukable & never robotic
+          chosen = legal[Math.floor(rng() * legal.length)];
         } else {
           const [tx, ty] = getDroneTarget(world, d);
           let bestScore = Infinity;
@@ -551,38 +607,39 @@ export function stepSentinelWorld(
       d.x = dCol;
       d.y = dRow;
       d.dir = OPPOSITE[d.dir];
+      d.lastDecisionTile = "";
     }
 
     if (d.x < -0.45) d.x = MAZE_COLS - 0.55;
     else if (d.x > MAZE_COLS - 0.55) d.x = -0.45;
 
-    // Player <-> Drone collision check
-    if (Math.hypot(d.x - world.px, d.y - world.py) < 0.68) {
-      if (d.state === "vulnerable") {
-        d.state = "returning";
-        world.surgeEatChain += 1;
-        const pts = 200 * Math.pow(2, Math.min(3, world.surgeEatChain - 1));
-        world.score += pts;
-        events.push({ type: "drone-eat", value: pts, label: `DRONE NEUTRALIZED +${pts}!` });
-      } else if (d.state === "active") {
-        world.lives = Math.max(0, world.lives - 1);
-        if (world.lives <= 0) {
-          world.over = true;
-          world.overReason = "INTERCEPTED BY SENTINEL DRONE";
-          events.push({ type: "gameover", label: world.overReason });
-          return events;
-        }
-        // Reset runner & drones cleanly without resetting harvested nodes!
-        world.px = 9;
-        world.py = 15;
-        world.pDir = "left";
-        world.nextDir = "left";
-        world.surgeUntil = -1;
-        world.respawnPause = 0.85;
-        world.drones = makeInitialDrones(world.timeSec + 0.85);
-        events.push({ type: "hit", label: `DRONE HIT! ${world.lives} LIVES LEFT` });
+    // Asymmetric fair collision radius: generous 0.78 when eating vulnerable drones, tight 0.50 when dodging active drones!
+    const distToPlayer = Math.hypot(d.x - world.px, d.y - world.py);
+    if (d.state === "vulnerable" && distToPlayer < 0.78) {
+      d.state = "returning";
+      world.surgeEatChain += 1;
+      const pts = 200 * Math.pow(2, Math.min(3, world.surgeEatChain - 1));
+      world.score += pts;
+      events.push({ type: "drone-eat", value: pts, label: `DRONE NEUTRALIZED +${pts}!` });
+    } else if (d.state === "active" && distToPlayer < 0.5) {
+      world.lives = Math.max(0, world.lives - 1);
+      if (world.lives <= 0) {
+        world.over = true;
+        world.overReason = "INTERCEPTED BY SENTINEL DRONE";
+        events.push({ type: "gameover", label: world.overReason });
         return events;
       }
+      world.px = 9;
+      world.py = 15;
+      world.pDir = "left";
+      world.nextDir = "left";
+      world.surgeUntil = -1;
+      world.respawnPause = 0.85;
+      world.aiPhase = "scatter";
+      world.phaseClock = 0;
+      world.drones = makeInitialDrones(world.timeSec + 0.85);
+      events.push({ type: "hit", label: `DRONE HIT! ${world.lives} LIVES LEFT` });
+      return events;
     }
   }
 

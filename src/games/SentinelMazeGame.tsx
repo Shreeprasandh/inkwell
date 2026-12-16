@@ -37,6 +37,7 @@ export function SentinelMazeGame({
     sectorName: "SECTOR I · CITADEL",
     dotsLeft: 0,
     surgeLeft: 0,
+    aiPhase: "scatter" as "scatter" | "chase",
     p1Score: 0,
     player: 1 as 1 | 2,
     reason: "",
@@ -67,6 +68,7 @@ export function SentinelMazeGame({
         sectorName: w.sectorName,
         dotsLeft: w.dotsLeft,
         surgeLeft: Math.max(0, Math.ceil(w.surgeUntil - w.timeSec)),
+        aiPhase: w.aiPhase,
         p1Score: p1ScoreRef.current,
         player: playerRef.current,
         reason: w.overReason,
@@ -290,9 +292,19 @@ export function SentinelMazeGame({
           </span>
         </div>
         <div className="flex items-center gap-2">
-          {hud.surgeLeft > 0 && (
+          {hud.surgeLeft > 0 ? (
             <span className="rounded bg-sky-400/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
               SURGE {hud.surgeLeft}S
+            </span>
+          ) : (
+            <span
+              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                hud.aiPhase === "scatter"
+                  ? "bg-emerald-400/15 text-emerald-300"
+                  : "bg-amber-400/15 text-amber-300"
+              }`}
+            >
+              {hud.aiPhase === "scatter" ? "PATROL" : "HUNT"}
             </span>
           )}
           <div className="flex items-center gap-1" title="Lives">
