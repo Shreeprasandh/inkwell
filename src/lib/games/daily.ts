@@ -19,7 +19,7 @@ const LEGACY_SOLO_CHALLENGE_GAMES: readonly GameId[] = [
   "solitaire",
 ] as const;
 
-export const SOLO_CHALLENGE_GAMES: readonly GameId[] = [
+const WAVE1_SOLO_CHALLENGE_GAMES: readonly GameId[] = [
   ...LEGACY_SOLO_CHALLENGE_GAMES,
   "slice-arc",
   "prism-cascade",
@@ -33,8 +33,19 @@ export const SOLO_CHALLENGE_GAMES: readonly GameId[] = [
   "signal-cross",
 ] as const;
 
-/** Versioned date epoch so appending new waves never mutates historic/in-progress UTC Daily Challenges */
+export const SOLO_CHALLENGE_GAMES: readonly GameId[] = [
+  ...WAVE1_SOLO_CHALLENGE_GAMES,
+  "rotor-spike",
+  "spire-stack",
+  "ivory-pulse",
+  "ion-drift",
+  "siege-sling",
+  "tether-cut",
+] as const;
+
+/** Versioned date epochs so appending new waves never mutates historic/in-progress UTC Daily Challenges */
 const WAVE1_DAILY_EPOCH = "2026-12-16";
+const WAVE3_DAILY_EPOCH = "2026-12-17";
 
 const SOLO_CHALLENGE_SET = new Set<GameId>(SOLO_CHALLENGE_GAMES);
 
@@ -47,7 +58,12 @@ export function getUtcDateKey(date: Date = new Date()): string {
 }
 
 export function getDailyGameId(dateKey: string = getUtcDateKey()): GameId {
-  const pool = dateKey < WAVE1_DAILY_EPOCH ? LEGACY_SOLO_CHALLENGE_GAMES : SOLO_CHALLENGE_GAMES;
+  const pool =
+    dateKey < WAVE1_DAILY_EPOCH
+      ? LEGACY_SOLO_CHALLENGE_GAMES
+      : dateKey < WAVE3_DAILY_EPOCH
+        ? WAVE1_SOLO_CHALLENGE_GAMES
+        : SOLO_CHALLENGE_GAMES;
   const idx = hashSeed(`INKWELL-DAILY-GAME:${dateKey}`) % pool.length;
   return pool[idx];
 }

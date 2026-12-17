@@ -643,6 +643,53 @@ export function GameGlyph({
           <rect x="6.2" y="6.2" width="3.6" height="3.6" fill="currentColor" />
         </svg>
       );
+    case "rotor-spike":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden="true">
+          <circle cx="8" cy="7.2" r="3.4" />
+          <path d="M8 1.5v2.3M8 10.6v3.9M2.3 7.2h2.3M11.4 7.2h2.3" />
+        </svg>
+      );
+    case "spire-stack":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden="true">
+          <path d="M3 12l5 2.3L13 12M4 9l4 1.8L12 9M5 6l3 1.4L11 6" />
+          <path d="M5 4l3-1.6L11 4 8 5.6 5 4Z" fill="currentColor" />
+        </svg>
+      );
+    case "ivory-pulse":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden="true">
+          <rect x="2.5" y="2.2" width="2.4" height="7" fill="currentColor" />
+          <rect x="6.8" y="5" width="2.4" height="6.5" fill="currentColor" />
+          <rect x="11.1" y="2.2" width="2.4" height="7" fill="currentColor" />
+          <path d="M1.8 13h12.4" />
+        </svg>
+      );
+    case "ion-drift":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden="true">
+          <path d="M4 11l3-6 4 2.5-3 4.5-4-1Z" />
+          <path d="M2.2 13.5l2-2M12.5 3.5l-1 4" />
+        </svg>
+      );
+    case "siege-sling":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden="true">
+          <path d="M4 14V8.5L2.2 4.5M4 8.5L6.2 4.5" />
+          <path d="M2.2 4.5Q5 9 8.5 5.2" strokeDasharray="1.8 1.6" />
+          <circle cx="11.8" cy="5" r="2.1" fill="currentColor" />
+        </svg>
+      );
+    case "tether-cut":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden="true">
+          <circle cx="8" cy="2.6" r="1.3" fill="currentColor" />
+          <path d="M8 3.9v4.8" strokeDasharray="2 1.8" />
+          <path d="M4 7.5l8 2" />
+          <circle cx="8" cy="12.2" r="2.3" />
+        </svg>
+      );
     case "arena":
       return <UiIcon kind="duel" className={className} />;
     case "tetris":

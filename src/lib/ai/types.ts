@@ -55,7 +55,13 @@ export type GameId =
   | "orb-cannon"
   | "ridge-torque"
   | "spring-vault"
-  | "signal-cross";
+  | "signal-cross"
+  | "rotor-spike"
+  | "spire-stack"
+  | "ivory-pulse"
+  | "ion-drift"
+  | "siege-sling"
+  | "tether-cut";
 
 export const REMOTE_DUEL_GAMES: readonly GameId[] = [
   "chess",

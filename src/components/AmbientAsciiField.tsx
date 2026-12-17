@@ -130,6 +130,18 @@ function getPerGameGlyphs(gameId: GameId, category: GameMeta["category"]): strin
       return ["▲", "═", "^", "/", "\\", "·"];
     case "signal-cross":
       return ["≈", "=", "-", "■", ">", "·"];
+    case "rotor-spike":
+      return ["*", "|", "^", "(", ")", "O"];
+    case "spire-stack":
+      return ["=", "[", "]", "/", "\\", "#"];
+    case "ivory-pulse":
+      return ["#", "|", "D", "F", "J", "K"];
+    case "ion-drift":
+      return [">", "=", "*", "!", "|", "o"];
+    case "siege-sling":
+      return ["o", "Y", ".", "#", "|", "_"];
+    case "tether-cut":
+      return ["/", "\\", "O", "*", "x", "-"];
     default:
       break;
   }

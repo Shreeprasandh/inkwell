@@ -94,6 +94,12 @@ const GAME_COMPONENTS: Record<GameId, ComponentType<GameComponentProps>> = {
   "ridge-torque": dynamic(() => import("@/games/RidgeTorqueGame").then((m) => m.RidgeTorqueGame), { ssr: false, loading: StageLoading }),
   "spring-vault": dynamic(() => import("@/games/SpringVaultGame").then((m) => m.SpringVaultGame), { ssr: false, loading: StageLoading }),
   "signal-cross": dynamic(() => import("@/games/SignalCrossGame").then((m) => m.SignalCrossGame), { ssr: false, loading: StageLoading }),
+  "rotor-spike": dynamic(() => import("@/games/RotorSpikeGame").then((m) => m.RotorSpikeGame), { ssr: false, loading: StageLoading }),
+  "spire-stack": dynamic(() => import("@/games/SpireStackGame").then((m) => m.SpireStackGame), { ssr: false, loading: StageLoading }),
+  "ivory-pulse": dynamic(() => import("@/games/IvoryPulseGame").then((m) => m.IvoryPulseGame), { ssr: false, loading: StageLoading }),
+  "ion-drift": dynamic(() => import("@/games/IonDriftGame").then((m) => m.IonDriftGame), { ssr: false, loading: StageLoading }),
+  "siege-sling": dynamic(() => import("@/games/SiegeSlingGame").then((m) => m.SiegeSlingGame), { ssr: false, loading: StageLoading }),
+  "tether-cut": dynamic(() => import("@/games/TetherCutGame").then((m) => m.TetherCutGame), { ssr: false, loading: StageLoading }),
 };
 
 export default function Home() {

@@ -382,6 +382,29 @@ class RetroSfx {
     this.playVoice({ freq: 215, dur: 0.11, type: "sine", gain: 0.068, slideTo: 92, pan: clampedPan, centsJitter: 12 });
     this.playNoise({ dur: 0.085, filterFreq: 480, filterType: "lowpass", gain: 0.042, offset: 0.035, pan: clampedPan });
   }
+
+  /** Warm polyphonic electric-grand piano note for Ivory Pulse (MIDI note 48..96) */
+  pianoNote(midi: number, velocity = 0.85, pan = 0) {
+    const freq = 440 * Math.pow(2, (midi - 69) / 12);
+    const v = Math.max(0.2, Math.min(1, velocity));
+    const clampedPan = Math.max(-0.8, Math.min(0.8, pan));
+    this.playVoice({ freq, dur: 0.34, type: "triangle", gain: 0.075 * v, pan: clampedPan, centsJitter: 4 });
+    this.playVoice({ freq: freq * 2, dur: 0.19, type: "sine", gain: 0.028 * v, pan: clampedPan, centsJitter: 6 });
+    this.playVoice({ freq: freq * 0.5, dur: 0.24, type: "sine", gain: 0.022 * v, pan: clampedPan, centsJitter: 4 });
+  }
+
+  /** Metallic tungsten pin embed / wood thwack for Rotor Spike */
+  pinStick(combo = 1) {
+    const pitch = 210 + Math.min(12, combo) * 18;
+    this.playVoice({ freq: pitch, dur: 0.07, type: "triangle", gain: 0.07, slideTo: pitch * 0.58, centsJitter: 12 });
+    this.playNoise({ dur: 0.028, filterFreq: 2400, filterType: "bandpass", q: 2.2, gain: 0.045 });
+  }
+
+  /** Elastic cable snap for Tether Cut */
+  tetherSnap() {
+    this.playVoice({ freq: 580, dur: 0.075, type: "sine", gain: 0.06, slideTo: 220, centsJitter: 16 });
+    this.playNoise({ dur: 0.03, filterFreq: 3200, filterType: "highpass", gain: 0.035 });
+  }
 }
 
 export const sfx = new RetroSfx();

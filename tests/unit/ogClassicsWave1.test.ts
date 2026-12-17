@@ -351,8 +351,8 @@ describe("Wave 1 Engine #47: CURB CONTROL", () => {
 });
 
 describe("Wave 1 Catalog, Online Duel & Zero-Emoji Compliance", () => {
-  it("registers all 53 games with realtime flags, keywords, rules, and zero emojis", () => {
-    expect(GAMES.length).toBe(53);
+  it("registers all catalog games with realtime flags, keywords, rules, and zero emojis", () => {
+    expect(GAMES.length).toBe(59);
     const wave1Ids = ["slice-arc", "prism-cascade", "switchline", "curb-control"] as const;
     const emojiRe = /[\u{1F300}-\u{1FAFF}\uFE0F]/u;
 

@@ -154,6 +154,12 @@ const GAME_CABINET_LABEL: Record<GameId, string> = {
   "ridge-torque": "SPRING-DAMPER RIDGE CLIMBER",
   "spring-vault": "VERTICAL RECOIL ASCENT",
   "signal-cross": "URBAN EXPRESS & CANAL CROSSING",
+  "rotor-spike": "ORBITAL PIN-LOCK PRECISION",
+  "spire-stack": "ISOMETRIC SLAB STACKING",
+  "ivory-pulse": "POLYPHONIC PIANO RHYTHM",
+  "ion-drift": "ION THRUST REACTOR DRIFT",
+  "siege-sling": "PARABOLIC CATAPULT SIEGE",
+  "tether-cut": "PENDULUM TETHER VAULT",
 };
 
 function extractScoreFromStatus(statusLine: string): number | null {

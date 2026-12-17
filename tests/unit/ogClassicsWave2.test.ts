@@ -232,9 +232,9 @@ describe("Wave 2 Engine #53: SIGNAL CROSS", () => {
 });
 
 describe("Wave 2 Catalog, Daily Pool, Online Duel & Zero-Emoji Compliance", () => {
-  it("registers all 53 games, 23 daily solo games, Orb Cannon Online 2P, and zero emojis", () => {
-    expect(GAMES.length).toBe(53);
-    expect(SOLO_CHALLENGE_GAMES.length).toBe(23);
+  it("registers all 59 catalog games, 29 daily solo games, Orb Cannon Online 2P, and zero emojis", () => {
+    expect(GAMES.length).toBe(59);
+    expect(SOLO_CHALLENGE_GAMES.length).toBe(29);
     expect(REMOTE_DUEL_GAMES).toContain("orb-cannon");
 
     const wave2Ids = [

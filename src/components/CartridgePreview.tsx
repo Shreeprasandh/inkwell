@@ -1052,6 +1052,69 @@ const PREVIEW_RENDERERS: Record<GameId, PreviewRenderer> = {
     put(cx, 2, ">", rgb2, INK_LIT, 1);
     field.depositTrail(cx, 2, 0.26, rgb2);
   },
+  "rotor-spike": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    const spin = Math.floor(t * 8) % 4;
+    const ch = ["|", "/", "-", "\\"][spin];
+    writeStr(put, ox, 1, "     *   ( )   *    ", rgb2, INK_LIT, 0.88);
+    writeStr(put, ox, 2, `    --- (${ch}■${ch}) ---  `, rgb1, INK_GLOW, 0.96);
+    writeStr(put, ox, 3, "     |   ( )   |    ", rgb2, INK_SCALE, 0.84);
+    writeStr(put, ox, 4, "         ^          ", rgb1, INK_LIT, 0.98);
+    writeStr(put, ox, 5, "   ORBITAL CORE     ", rgb1, INK_LIT, 0.9);
+    field.depositTrail(ox + 9, 4 - (Math.floor(t * 5) % 2), 0.25, rgb1);
+  },
+  "spire-stack": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    const slide = Math.floor(Math.sin(t * 3.5) * 3);
+    writeStr(put, ox + Math.max(0, 3 + slide), 1, "[======]", rgb2, INK_GLOW, 0.98);
+    writeStr(put, ox, 2, "      [======]      ", rgb1, INK_LIT, 0.92);
+    writeStr(put, ox, 3, "     [========]     ", rgb1, INK_LIT, 0.86);
+    writeStr(put, ox, 4, "    [==========]    ", rgb1, INK_SCALE, 0.8);
+    writeStr(put, ox, 5, "   ISOMETRIC TOWER  ", rgb1, INK_LIT, 0.9);
+    field.depositTrail(ox + 9, 1, 0.22, rgb2);
+  },
+  "ivory-pulse": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    const step = Math.floor(t * 5) % 4;
+    writeStr(put, ox, 1, step === 0 ? "  [##]  |   |   |   " : "   |   [##] |   |   ", rgb2, INK_GLOW, 0.96);
+    writeStr(put, ox, 2, "   |    |  [##] |   ", rgb1, INK_LIT, 0.92);
+    writeStr(put, ox, 3, "   |    |   |  [##] ", rgb2, INK_LIT, 0.94);
+    writeStr(put, ox, 4, " ==D====F===J===K== ", rgb1, INK_GLOW, 0.98);
+    writeStr(put, ox, 5, "  IVORY POLYPHONY   ", rgb1, INK_LIT, 0.88);
+    field.depositTrail(ox + 3 + step * 4, 4, 0.26, rgb2);
+  },
+  "ion-drift": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    const bob = Math.floor(t * 4) % 2;
+    writeStr(put, ox, 1, " ================!  ", rgb2, INK_LIT, 0.88);
+    writeStr(put, ox, 2, bob === 0 ? "  [>]   o o   ||    " : "         o o  ||    ", rgb1, INK_GLOW, 0.96);
+    writeStr(put, ox, 3, bob === 1 ? "  [>]     *   ||  < " : "          *   ||  < ", rgb1, INK_LIT, 0.94);
+    writeStr(put, ox, 4, " ================== ", rgb1, INK_SCALE, 0.82);
+    writeStr(put, ox, 5, "   PLASMA THRUST    ", rgb1, INK_LIT, 0.9);
+    field.depositTrail(ox + 3, 2 + bob, 0.28, rgb1);
+  },
+  "siege-sling": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    const ax = ox + 4 + (Math.floor(t * 6) % 9);
+    writeStr(put, ox, 1, "     .  .  .  [##]  ", rgb2, INK_LIT, 0.92);
+    writeStr(put, ox, 2, "   .          |o |  ", rgb1, INK_LIT, 0.88);
+    writeStr(put, ox, 3, "  Y           |__|  ", rgb1, INK_GLOW, 0.95);
+    writeStr(put, ox, 4, " _|_        _[____] ", rgb2, INK_SCALE, 0.84);
+    writeStr(put, ox, 5, "  BALLISTIC SIEGE   ", rgb1, INK_LIT, 0.9);
+    put(ax, 1, "o", rgb1, INK_GLOW, 1);
+    field.depositTrail(ax, 1, 0.24, rgb1);
+  },
+  "tether-cut": (put, cols, _rows, t, rgb1, rgb2, field) => {
+    const ox = Math.floor((cols - 20) / 2);
+    const slashX = ox + 5 + (Math.floor(t * 8) % 9);
+    writeStr(put, ox, 1, "      (x)     (x)   ", rgb1, INK_LIT, 0.92);
+    writeStr(put, ox, 2, "        \\     /     ", rgb2, INK_LIT, 0.88);
+    writeStr(put, ox, 3, "         *(O)*      ", rgb1, INK_GLOW, 0.96);
+    writeStr(put, ox, 4, "        [VAULT]     ", rgb2, INK_GLOW, 0.95);
+    writeStr(put, ox, 5, "   PENDULUM SHEAR   ", rgb1, INK_LIT, 0.9);
+    put(slashX, 2, "/", rgb1, INK_GLOW, 1);
+    field.depositTrail(slashX, 2, 0.24, rgb1);
+  },
 };
 
 export function CartridgePreview({ game, hovered }: Props) {

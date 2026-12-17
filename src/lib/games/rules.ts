@@ -435,4 +435,58 @@ export const GAME_RULES: Record<GameId, GameRuleBook> = {
     ],
     controls: ["Tap / Click / Space hops forward · Swipe or WASD/Arrows hops in all 4 directions · P pauses."],
   },
+  "rotor-spike": {
+    objective: "Drive all queued tungsten pins into the spinning core without striking existing blades or hazard spikes.",
+    rules: [
+      "Speed profiles shift across stages — watch for steady, pulse, reverse-gear, and erratic boss rotors.",
+      "Slice golden bonus nodes along the rim for extra score; every 5th stage locks a rotating Boss Core.",
+      "One deflected blade ends the run immediately.",
+    ],
+    controls: ["Tap / Click / Space / W fires pin · P pauses · 2P alternates full runs."],
+  },
+  "spire-stack": {
+    objective: "Stack oscillating slabs cleanly atop the spire column; any overhang slices away forever.",
+    rules: [
+      "Drop within strict alignment tolerance for a crisp Perfect lock — no material is lost and combo multiplies.",
+      "Five consecutive Perfect drops trigger a harmonic surge that widens the slab back toward full deck span.",
+      "Missing the spire base completely topples the tower.",
+    ],
+    controls: ["Tap / Click / Space / Down / Enter drops active slab · P pauses."],
+  },
+  "ivory-pulse": {
+    objective: "Strike descending notes cleanly inside the 4-lane strike bar to sustain classical synth melodies.",
+    rules: [
+      "Hit within the Perfect window to build streaks and ignite up to a 4x Fever multiplier.",
+      "Finish a public-domain opus without depleting your 3 tempo shields to enter a faster Encore loop.",
+      "Pressing an empty lane or letting active keys fall off-screen drains a tempo shield.",
+    ],
+    controls: ["Tap 4 lanes directly or press D / F / J / K (also 1-4) · P pauses."],
+  },
+  "ion-drift": {
+    objective: "Pilot a thruster rig through an infinite plasma reactor corridor, gathering ion arcs while dodging zappers.",
+    rules: [
+      "Hold thrust to climb smoothly and release to glide downward between spinning laser nodes.",
+      "Right-edge exclamation brackets lock briefly before horizontal warheads fire along the row.",
+      "Collect orbiting Aegis Shield orbs to survive one direct hull strike.",
+    ],
+    controls: ["Hold Space / W / Up / Pointer anywhere to fire ion thruster · P pauses."],
+  },
+  "siege-sling": {
+    objective: "Shatter timber, glass, and stone fortifications with a torsion slingshot to eliminate every crimson sentinel core.",
+    rules: [
+      "Three ordnance types: Iron smashes heavy stone, Split fires three shards on mid-air tap, Blast detonates a shockwave.",
+      "Chain structural collapses crush targets underneath falling debris.",
+      "Clearing a fortress with unused shells awards a +500 conservation bonus per shell.",
+    ],
+    controls: ["Drag back on slingshot to aim trajectory · Click / Space mid-flight triggers Split or Blast · R retries stage."],
+  },
+  "tether-cut": {
+    objective: "Snip suspended pendulum ropes and operate air vents to guide the gilded orb safely into the magnetic vault.",
+    rules: [
+      "Swipe rapidly across taut ropes or tap directly to cut tethers and release stored momentum.",
+      "Click pneumatic air bellows for lateral gusts, ride auto-grab winch anchors, and pop buoyant bubbles on command.",
+      "Sweep all 3 brass stars before entering the vault while avoiding spinning saw blades.",
+    ],
+    controls: ["Swipe or tap ropes to snip · Click bellows & bubbles to activate · R resets chamber · P pauses."],
+  },
 };
