@@ -589,30 +589,45 @@ export function StarfighterGame({
         ref={canvasRef}
         onPointerDown={(e) => {
           if (paused || phase !== "playing") return;
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore
+          }
           if (e.pointerType === "touch") {
             const rect = e.currentTarget.getBoundingClientRect();
-            if (simRef.current) {
+            if (simRef.current && rect.width > 0) {
               const relX = ((e.clientX - rect.left) / rect.width) * W;
               simRef.current.shipX = Math.max(24, Math.min(W - 24, relX));
             }
-            keysRef.current.Space = true;
           }
+          keysRef.current.Space = true;
         }}
         onPointerMove={(e) => {
           if (paused || phase !== "playing" || !simRef.current) return;
           if (e.pointerType === "touch" || e.buttons > 0) {
             const rect = e.currentTarget.getBoundingClientRect();
-            const relX = ((e.clientX - rect.left) / rect.width) * W;
-            simRef.current.shipX = Math.max(24, Math.min(W - 24, relX));
+            if (rect.width > 0) {
+              const relX = ((e.clientX - rect.left) / rect.width) * W;
+              simRef.current.shipX = Math.max(24, Math.min(W - 24, relX));
+            }
           }
         }}
-        onPointerUp={() => {
+        onPointerUp={(e) => {
           keysRef.current.Space = false;
+          try {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          } catch {
+            // Ignore
+          }
         }}
         onPointerCancel={() => {
           keysRef.current.Space = false;
         }}
-        className="w-full max-w-[640px] aspect-[640/420] border border-[#242424] bg-[#070707] touch-none"
+        onLostPointerCapture={() => {
+          keysRef.current.Space = false;
+        }}
+        className="w-[min(100%,var(--inkwell-arcade-wide-max),calc(var(--inkwell-arcade-wide-dvh)*640/420))] aspect-[640/420] border border-[#242424] bg-[#070707] touch-none"
       />
     </ArcadeStage>
   );

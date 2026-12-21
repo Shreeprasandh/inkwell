@@ -297,7 +297,9 @@ export function Game2048({
         </div>
       </div>
 
-      <DPadControls accentColor="#f59e0b" onDirection={move} />
+      <div className="md:hidden">
+        <DPadControls accentColor="#f59e0b" onDirection={move} />
+      </div>
       <p className="text-[11px] text-[#858585] text-center">
         Swipe or use Arrows / WASD to slide &amp; merge matching numbers. Push infinitely past 2048!
       </p>

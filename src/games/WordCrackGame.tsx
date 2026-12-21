@@ -893,8 +893,8 @@ export function WordCrackGame({
                   disabled={!allowKeyboardClicks}
                   onClick={() => pressKey(k)}
                   className={`${
-                    wide ? "px-2 sm:px-3 text-[10px] sm:text-xs" : "w-[26px] sm:w-9 text-xs sm:text-sm"
-                  } h-9 sm:h-10 border font-bold flex items-center justify-center ${
+                    wide ? "px-2.5 sm:px-3 text-[10px] sm:text-xs shrink-0" : "flex-1 min-w-0 max-w-[38px] sm:w-9 sm:flex-none text-xs sm:text-sm"
+                  } h-11 sm:h-10 border font-bold flex items-center justify-center ${
                     allowKeyboardClicks ? "cursor-pointer active:scale-95" : "cursor-default"
                   } transition-transform disabled:opacity-50`}
                   style={{

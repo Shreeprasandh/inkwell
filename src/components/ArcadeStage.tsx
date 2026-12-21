@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useGameFx } from "@/lib/ascii/fx";
+import { useWakeLock } from "@/lib/platform/device";
 import { sfx } from "@/lib/sound/sfx";
 
 interface ArcadeStageProps {
@@ -32,6 +33,7 @@ export function ArcadeStage({
   children,
 }: ArcadeStageProps) {
   const hud = useGameFx();
+  useWakeLock(phase === "playing" && !paused);
 
   if (phase === "p1done" && onStartP2) {
     return (
@@ -100,7 +102,7 @@ export function ArcadeStage({
             sfx.click();
             onTogglePause();
           }}
-          className="px-2.5 py-1 text-[11px] border border-[#2e2e2e] bg-[#070707] text-[#a3a3a3] hover:text-[#f2f2f2] cursor-pointer"
+          className="px-2.5 py-1.5 min-h-[34px] text-[11px] border border-[#2e2e2e] bg-[#070707] text-[#a3a3a3] hover:text-[#f2f2f2] cursor-pointer"
         >
           {paused ? "[ > RESUME (P) ]" : "[ || PAUSE (P) ]"}
         </button>

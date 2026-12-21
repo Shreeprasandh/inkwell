@@ -80,11 +80,12 @@ export function LauncherBackground({
     });
 
     const syncSize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = window.innerWidth;
       const h = window.innerHeight;
-      canvas.width = w;
-      canvas.height = h;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       field.resize(w, h, 18);
     };
     syncSize();

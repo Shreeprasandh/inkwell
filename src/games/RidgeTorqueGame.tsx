@@ -297,7 +297,7 @@ export function RidgeTorqueGame({
   return (
     <div className="flex w-full flex-col items-center gap-2 select-none">
       {/* 4-Biome Selector */}
-      <div className="flex w-full max-w-[640px] flex-wrap items-center justify-center gap-1 rounded-lg border border-white/10 bg-[#0b1018] p-1 font-mono text-[10px]">
+      <div className="flex w-[min(100%,var(--inkwell-arcade-wide-max))] flex-wrap items-center justify-center gap-1 border border-[#242424] bg-[#0a0a0a] p-1 font-mono text-[10px]">
         {RIDGE_BIOMES.map((b) => (
           <button
             key={b.id}
@@ -315,7 +315,7 @@ export function RidgeTorqueGame({
       </div>
 
       {/* Telemetry Strip */}
-      <div className="flex w-full max-w-[640px] items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#0c111a]/90 px-3 py-1.5 font-mono text-[11px]">
+      <div className="flex w-[min(100%,var(--inkwell-arcade-wide-max))] flex-wrap items-center justify-between gap-2 border border-[#242424] bg-[#0a0a0a]/95 px-3 py-1.5 font-mono text-[11px]">
         <div className="flex items-center gap-3">
           {config.opponent === "friend" && (
             <span className="rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
@@ -369,18 +369,28 @@ export function RidgeTorqueGame({
               type="button"
               onPointerDown={(e) => {
                 e.preventDefault();
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
                 pedalTouchRef.current.brake = true;
               }}
-              onPointerUp={() => {
+              onPointerUp={(e) => {
                 pedalTouchRef.current.brake = false;
-              }}
-              onPointerLeave={() => {
-                pedalTouchRef.current.brake = false;
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
               }}
               onPointerCancel={() => {
                 pedalTouchRef.current.brake = false;
               }}
-              className="pointer-events-auto rounded-lg border border-rose-400/40 bg-[#0b1018]/78 px-4 py-3 font-mono text-[11px] font-bold tracking-wider text-rose-200 active:scale-95 active:bg-rose-500/30"
+              onLostPointerCapture={() => {
+                pedalTouchRef.current.brake = false;
+              }}
+              className="pointer-events-auto min-h-[44px] rounded-lg border border-rose-400/40 bg-[#0b1018]/78 px-4 py-3 font-mono text-[11px] font-bold tracking-wider text-rose-200 active:scale-95 active:bg-rose-500/30"
             >
               BRAKE / REV
             </button>
@@ -388,18 +398,28 @@ export function RidgeTorqueGame({
               type="button"
               onPointerDown={(e) => {
                 e.preventDefault();
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
                 pedalTouchRef.current.gas = true;
               }}
-              onPointerUp={() => {
+              onPointerUp={(e) => {
                 pedalTouchRef.current.gas = false;
-              }}
-              onPointerLeave={() => {
-                pedalTouchRef.current.gas = false;
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
               }}
               onPointerCancel={() => {
                 pedalTouchRef.current.gas = false;
               }}
-              className="pointer-events-auto rounded-lg border border-emerald-400/45 bg-[#0b1018]/78 px-5 py-3 font-mono text-[11px] font-bold tracking-wider text-emerald-200 active:scale-95 active:bg-emerald-500/30"
+              onLostPointerCapture={() => {
+                pedalTouchRef.current.gas = false;
+              }}
+              className="pointer-events-auto min-h-[44px] rounded-lg border border-emerald-400/45 bg-[#0b1018]/78 px-5 py-3 font-mono text-[11px] font-bold tracking-wider text-emerald-200 active:scale-95 active:bg-emerald-500/30"
             >
               GAS / TORQUE
             </button>

@@ -761,7 +761,7 @@ export function OrbCannonGame({
   return (
     <div className="flex w-full flex-col items-center gap-2 select-none">
       {/* Telemetry Strip */}
-      <div className="flex w-full max-w-[460px] flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#0c111a]/90 px-3 py-2 font-mono text-[11px]">
+      <div className="flex w-[min(100%,var(--inkwell-arcade-tall-max))] flex-wrap items-center justify-between gap-2 border border-[#242424] bg-[#0a0a0a]/95 px-3 py-2 font-mono text-[11px]">
         {mode === "duel" ? (
           <>
             <div
@@ -850,10 +850,33 @@ export function OrbCannonGame({
               requestSwapOrbs();
               return;
             }
+            if (!canHumanShoot()) return;
             const res = updateAimFromPointer(e.clientX, e.clientY);
             if (!res) return;
-            if (res.isSwap) requestSwapOrbs();
-            else requestShoot(res.angle);
+            if (res.isSwap) {
+              requestSwapOrbs();
+              return;
+            }
+            if (e.pointerType === "mouse") {
+              requestShoot(res.angle);
+            } else {
+              // Touch: drag-to-aim trajectory preview, release-to-shoot!
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // Ignore
+              }
+            }
+          }}
+          onPointerUp={(e) => {
+            if (e.pointerType === "mouse" || !canHumanShoot()) return;
+            const res = updateAimFromPointer(e.clientX, e.clientY);
+            try {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            } catch {
+              // Ignore
+            }
+            if (res && !res.isSwap) requestShoot(res.angle);
           }}
           onContextMenu={(e) => {
             e.preventDefault();

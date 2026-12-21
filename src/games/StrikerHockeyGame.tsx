@@ -19,6 +19,7 @@ import {
   type HockeyWorld,
 } from "@/lib/games/strikerHockeyEngine";
 import { useRemoteGameSync } from "@/lib/net/useRemoteGameSync";
+import { triggerHaptic, useWakeLock } from "@/lib/platform/device";
 import { sfx } from "@/lib/sound/sfx";
 
 interface HockeyNetSnapshot {
@@ -63,10 +64,39 @@ export function StrikerHockeyGame({ config, remote, onMatchEnd, onStatusChange, 
   const endFiredRef = useRef(false);
   const guestHandlerRef = useRef<(act: HockeyIntent, fromSeat: SeatNumber) => void>(() => {});
 
+  useWakeLock(true);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.code)) {
+        e.preventDefault();
+      }
+      keysRef.current[e.code] = true;
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysRef.current[e.code] = false;
+    };
+    const clearKeys = () => {
+      keysRef.current = {};
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", clearKeys);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", clearKeys);
     };
   }, []);
 
@@ -217,6 +247,7 @@ export function StrikerHockeyGame({ config, remote, onMatchEnd, onStatusChange, 
         if (ev.paddleHit) sfx.ballClack(600, ev.hitPan);
         if (ev.wallHit) sfx.railThud(450, ev.hitPan);
         if (ev.scoredBy !== null) {
+          triggerHaptic(ev.scoredBy === localIdx ? [14, 18, 14] : 22);
           if (ev.scoredBy === localIdx) sfx.levelUp();
           else sfx.bust();
           const s = worldRef.current.scores;

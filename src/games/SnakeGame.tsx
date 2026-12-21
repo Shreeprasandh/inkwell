@@ -614,7 +614,7 @@ export function SnakeGame({
         onTouchEnd={() => {
           touchStartRef.current = null;
         }}
-        className="w-full max-w-[616px] aspect-[28/18] border-2 border-[#1b432b] bg-[#070707] touch-none"
+        className="w-[min(100%,var(--inkwell-arcade-wide-max),calc(var(--inkwell-arcade-wide-dvh)*28/18))] aspect-[28/18] border-2 border-[#1b432b] bg-[#070707] touch-none"
       />
     </ArcadeStage>
   );

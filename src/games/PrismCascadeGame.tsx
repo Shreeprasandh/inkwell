@@ -463,6 +463,7 @@ export function PrismCascadeGame({
   const [scores, setScores] = useState<[number, number]>([0, 0]);
   const [movesLeft, setMovesLeft] = useState<[number, number]>(initState.moves);
   const [blitzTime, setBlitzTime] = useState(BLITZ_SEC);
+  const [paused, setPaused] = useState(false);
   const [bestCascade, setBestCascade] = useState(0);
   const [stageUi, setStageUi] = useState<PrismStageState | null>(initState.stage);
   const [banner, setBanner] = useState(
@@ -487,6 +488,25 @@ export function PrismCascadeGame({
   const blitzRef = useRef(BLITZ_SEC);
   const bestCascadeRef = useRef(0);
   const bannerRef = useRef(banner);
+  const pausedRef = useRef(false);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
+
+  useEffect(() => {
+    if (remote) return;
+    const onPauseKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+      if ((e.key === "p" || e.key === "P" || e.key === "Escape") && phaseRef.current === "playing") {
+        e.preventDefault();
+        setPaused((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onPauseKey);
+    return () => window.removeEventListener("keydown", onPauseKey);
+  }, [remote]);
 
   const selectedRef = useRef<[number, number] | null>(null);
   const cursorRef = useRef<[number, number]>([3, 3]);
@@ -1251,7 +1271,7 @@ export function PrismCascadeGame({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!canHumanInteract()) return;
+    if (pausedRef.current || !canHumanInteract()) return;
     const hit = pointerToCell(e.clientX, e.clientY);
     if (!hit) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -1306,7 +1326,7 @@ export function PrismCascadeGame({
   useCanvasStage(canvasRef, {
     width: CANVAS_W,
     height: CANVAS_H,
-    paused: false,
+    paused: paused && !remote,
     onFrame: (ctx, dt) => {
       clockRef.current += dt;
       const clock = clockRef.current;
@@ -1606,7 +1626,7 @@ export function PrismCascadeGame({
   return (
     <div className="flex w-full flex-col items-center gap-2 select-none">
       {/* Compact HUD Bar */}
-      <div className="flex w-full max-w-[520px] flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#0c111a]/90 px-3 py-2 font-mono text-[11px]">
+      <div className="flex w-[min(100%,var(--inkwell-arcade-sq-max))] flex-wrap items-center justify-between gap-2 border border-[#242424] bg-[#0a0a0a]/95 px-3 py-2 font-mono text-[11px]">
         {isDuelMode ? (
           <>
             <div
@@ -1659,8 +1679,17 @@ export function PrismCascadeGame({
                 </strong>
               </span>
             </div>
-            <div className="text-[10px] text-sky-300">
-              {mode === "stages" && goalSummary ? goalSummary : `CHAIN ${Math.max(1, bestCascade)}×`}
+            <div className="flex items-center gap-2 text-[10px] text-sky-300">
+              <span>{mode === "stages" && goalSummary ? goalSummary : `CHAIN ${Math.max(1, bestCascade)}×`}</span>
+              {!remote && phase === "playing" && (
+                <button
+                  type="button"
+                  onClick={() => setPaused((v) => !v)}
+                  className="rounded border border-white/15 px-2 py-0.5 text-[10px] text-slate-300 hover:border-amber-400/50 hover:text-amber-200 cursor-pointer"
+                >
+                  {paused ? "RESUME" : "PAUSE"}
+                </button>
+              )}
             </div>
           </>
         )}
@@ -1704,6 +1733,21 @@ export function PrismCascadeGame({
           className="block w-full touch-none rounded-xl border border-white/15 bg-[#06090f] shadow-2xl"
           style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}` }}
         />
+
+        {paused && !remote && phase === "playing" && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-xl bg-[#06090f]/86 p-5 text-center backdrop-blur-[2px]">
+            <div className="font-mono text-xs tracking-[0.25em] text-amber-300 uppercase">
+              PRISM PAUSED
+            </div>
+            <button
+              type="button"
+              onClick={() => setPaused(false)}
+              className="rounded-md border border-amber-400/50 bg-amber-400/15 px-4 py-2 font-mono text-xs font-semibold text-amber-200 hover:bg-amber-400/25 cursor-pointer"
+            >
+              RESUME (P)
+            </button>
+          </div>
+        )}
 
         {phase === "stage-clear" && stageUi && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-xl bg-[#06090f]/84 p-5 text-center backdrop-blur-[2px]">

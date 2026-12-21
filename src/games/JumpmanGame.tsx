@@ -1128,16 +1128,29 @@ export function JumpmanGame({
         onPointerDown={(e) => {
           if (paused || phase !== "playing") return;
           if (e.pointerType === "touch") {
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // Ignore
+            }
             keysRef.current.Space = true;
           }
         }}
-        onPointerUp={() => {
+        onPointerUp={(e) => {
           keysRef.current.Space = false;
+          try {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          } catch {
+            // Ignore
+          }
         }}
         onPointerCancel={() => {
           keysRef.current.Space = false;
         }}
-        className="w-full max-w-[680px] aspect-[680/400] border border-[#242424] bg-[#070707] touch-none"
+        onLostPointerCapture={() => {
+          keysRef.current.Space = false;
+        }}
+        className="w-[min(100%,var(--inkwell-arcade-wide-max),calc(var(--inkwell-arcade-wide-dvh)*680/400))] aspect-[680/400] border border-[#242424] bg-[#070707] touch-none"
       />
     </ArcadeStage>
   );

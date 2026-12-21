@@ -42,11 +42,27 @@ button,
   touch-action: manipulation;
 }
 
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible,
+canvas:focus-visible {
+  outline: 1px solid #f5c451;
+  outline-offset: 2px;
+}
+
 .safe-area-shell {
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
+}
+
+.safe-area-modal {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
 }
 
 ::selection {
@@ -281,6 +297,16 @@ button,
   transition-duration: 0.01ms !important;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-reduced-motion="false"]) *,
+  html:not([data-reduced-motion="false"]) *::before,
+  html:not([data-reduced-motion="false"]) *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 .crt-scanlines {
   background-image: repeating-linear-gradient(
     to bottom,
@@ -312,35 +338,57 @@ button,
 }
 
 .inkwell-stage[data-board-expanded="true"] {
-  --inkwell-cue-dvh: 82dvh;
-  --inkwell-cue-mobile-dvh: 66dvh;
+  --inkwell-cue-dvh: 76dvh;
+  --inkwell-cue-mobile-dvh: 64dvh;
   --inkwell-cue-max: 1480px;
-  --inkwell-carrom-dvh: 68dvh;
+  --inkwell-carrom-dvh: 66dvh;
   --inkwell-carrom-max: 680px;
-  --inkwell-hockey-dvh: 78dvh;
+  --inkwell-hockey-dvh: 72dvh;
   --inkwell-hockey-max: 520px;
-  --inkwell-darts-dvh: 66dvh;
+  --inkwell-darts-dvh: 64dvh;
   --inkwell-darts-max: 640px;
-  --inkwell-arcade-wide-dvh: 78dvh;
+  --inkwell-arcade-wide-dvh: 68dvh;
   --inkwell-arcade-wide-max: 1080px;
-  --inkwell-arcade-tall-dvh: 82dvh;
+  --inkwell-arcade-tall-dvh: 72dvh;
   --inkwell-arcade-tall-max: 620px;
-  --inkwell-arcade-sq-dvh: 76dvh;
+  --inkwell-arcade-sq-dvh: 68dvh;
   --inkwell-arcade-sq-max: 700px;
+}
+
+/* Compact phone landscape (e.g. 844x390) keeps full canvas + HUD inside viewport */
+@media (max-height: 500px) and (orientation: landscape) {
+  .inkwell-stage {
+    --inkwell-cue-dvh: 62dvh;
+    --inkwell-cue-mobile-dvh: 58dvh;
+    --inkwell-carrom-dvh: 58dvh;
+    --inkwell-hockey-dvh: 60dvh;
+    --inkwell-darts-dvh: 56dvh;
+    --inkwell-arcade-wide-dvh: 54dvh;
+    --inkwell-arcade-tall-dvh: 54dvh;
+    --inkwell-arcade-sq-dvh: 54dvh;
+    padding-top: 1.75rem;
+    padding-bottom: 0.45rem;
+  }
+
+  .inkwell-stage[data-board-expanded="true"] {
+    --inkwell-arcade-wide-dvh: 64dvh;
+    --inkwell-arcade-tall-dvh: 64dvh;
+    --inkwell-arcade-sq-dvh: 62dvh;
+  }
 }
 
 .inkwell-stage[data-board-expanded="true"]:has(canvas) {
   overflow-x: hidden;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 768px) and (min-height: 540px) {
   .inkwell-stage[data-board-expanded="true"]:not(:has(canvas)) .inkwell-stage-body {
-    zoom: 1.18;
+    zoom: 1.16;
   }
 }
 
-@media (min-width: 1280px) {
+@media (min-width: 1280px) and (min-height: 680px) {
   .inkwell-stage[data-board-expanded="true"]:not(:has(canvas)) .inkwell-stage-body {
-    zoom: 1.26;
+    zoom: 1.24;
   }
 }

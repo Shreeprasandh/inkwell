@@ -1044,7 +1044,7 @@ export function EightBallGame({
           }}
           className={`touch-none select-none bg-transparent ${
             isPortrait
-              ? "w-[min(92vw,380px,calc(var(--inkwell-cue-mobile-dvh)*860/1360))]"
+              ? "w-[min(92vw,var(--inkwell-cue-max),calc(var(--inkwell-cue-mobile-dvh)*860/1360))]"
               : "w-[min(100%,var(--inkwell-cue-max),calc(var(--inkwell-cue-dvh)*1360/860))]"
           } ${canActTurn ? "cursor-crosshair" : "cursor-default"}`}
           aria-label="Eight-Ball Pool canvas"
@@ -1211,7 +1211,7 @@ export function EightBallGame({
                 setSpinState({ x: 0, y: 0 });
                 broadcastAim(aimAngleRef.current, pullPowerRef.current, 0, 0, true);
               }}
-              className="text-left text-[#38bdf8] hover:underline cursor-pointer disabled:no-underline disabled:text-[#666] disabled:cursor-not-allowed"
+              className="mt-0.5 px-2 py-1 border border-[#233238] bg-[#070707] text-left text-[10px] text-[#38bdf8] hover:border-[#38bdf8] cursor-pointer disabled:border-[#222] disabled:text-[#666] disabled:cursor-not-allowed"
             >
               {!canActTurn || snap.phase !== "AIMING"
                 ? "LOCKED"

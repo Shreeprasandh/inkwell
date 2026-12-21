@@ -576,7 +576,7 @@ export function TetrisGame({
             e.preventDefault();
             tryMove(-1, 0);
           }}
-          className="touch-none flex-1 py-2.5 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#070707] cursor-pointer active:scale-95"
+          className="touch-none flex-1 min-h-[44px] py-2.5 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#070707] cursor-pointer active:scale-95"
         >
           {"[ < ]"}
         </button>
@@ -584,15 +584,31 @@ export function TetrisGame({
           type="button"
           onPointerDown={(e) => {
             e.preventDefault();
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // Ignore
+            }
             if (simRef.current) simRef.current.softDrop = true;
           }}
-          onPointerUp={() => {
+          onPointerUp={(e) => {
+            if (simRef.current) simRef.current.softDrop = false;
+            try {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            } catch {
+              // Ignore
+            }
+          }}
+          onPointerLeave={() => {
             if (simRef.current) simRef.current.softDrop = false;
           }}
           onPointerCancel={() => {
             if (simRef.current) simRef.current.softDrop = false;
           }}
-          className="touch-none flex-1 py-2.5 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#070707] cursor-pointer active:scale-95"
+          onLostPointerCapture={() => {
+            if (simRef.current) simRef.current.softDrop = false;
+          }}
+          className="touch-none flex-1 min-h-[44px] py-2.5 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#070707] cursor-pointer active:scale-95"
         >
           [ v ]
         </button>
@@ -602,7 +618,7 @@ export function TetrisGame({
             e.preventDefault();
             tryMove(1, 0);
           }}
-          className="touch-none flex-1 py-2.5 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#070707] cursor-pointer active:scale-95"
+          className="touch-none flex-1 min-h-[44px] py-2.5 text-xs font-bold border border-[#22d3ee] text-[#22d3ee] bg-[#070707] cursor-pointer active:scale-95"
         >
           {"[ > ]"}
         </button>
@@ -612,7 +628,7 @@ export function TetrisGame({
             e.preventDefault();
             tryRotate(true);
           }}
-          className="touch-none px-3 py-2.5 text-xs font-bold border border-[#c084fc] text-[#c084fc] bg-[#070707] cursor-pointer active:scale-95"
+          className="touch-none px-3 min-h-[44px] py-2.5 text-xs font-bold border border-[#c084fc] text-[#c084fc] bg-[#070707] cursor-pointer active:scale-95"
         >
           [ ↺ ]
         </button>
@@ -622,7 +638,7 @@ export function TetrisGame({
             e.preventDefault();
             tryRotate(false);
           }}
-          className="touch-none px-3 py-2.5 text-xs font-bold border border-[#c084fc] text-[#c084fc] bg-[#070707] cursor-pointer active:scale-95"
+          className="touch-none px-3 min-h-[44px] py-2.5 text-xs font-bold border border-[#c084fc] text-[#c084fc] bg-[#070707] cursor-pointer active:scale-95"
         >
           [ ↻ ]
         </button>
@@ -634,7 +650,7 @@ export function TetrisGame({
             e.preventDefault();
             holdPiece();
           }}
-          className="touch-none flex-1 py-2 text-xs font-bold border border-[#fb923c] text-[#fb923c] bg-[#070707] cursor-pointer active:scale-95"
+          className="touch-none flex-1 min-h-[44px] py-2 text-xs font-bold border border-[#fb923c] text-[#fb923c] bg-[#070707] cursor-pointer active:scale-95"
         >
           [ HOLD ]
         </button>
@@ -716,7 +732,7 @@ export function TetrisGame({
           touchRef.current = null;
           if (simRef.current) simRef.current.softDrop = false;
         }}
-        className="w-full max-w-[360px] aspect-[348/400] border-2 border-[#242424] bg-[#070707] touch-none"
+        className="w-[min(100%,var(--inkwell-arcade-tall-max),calc(var(--inkwell-arcade-tall-dvh)*348/400))] aspect-[348/400] border-2 border-[#242424] bg-[#070707] touch-none"
       />
     </ArcadeStage>
   );

@@ -745,7 +745,7 @@ export function ChessGame({
         <div className="flex">
           <div className="flex flex-col justify-around pr-1 sm:pr-2 text-[10px] sm:text-[11px] text-[#6b7280] select-none">
             {rowIndices.map((r) => (
-              <span key={r} className="h-8 sm:h-12 md:h-14 flex items-center">{8 - r}</span>
+              <span key={r} className="h-9 sm:h-13 md:h-[60px] flex items-center">{8 - r}</span>
             ))}
           </div>
           <div>

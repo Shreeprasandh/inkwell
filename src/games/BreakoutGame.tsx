@@ -568,12 +568,19 @@ export function BreakoutGame({
         }}
         onPointerDown={(e) => {
           if (paused || phase !== "playing" || !simRef.current) return;
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore
+          }
           const rect = e.currentTarget.getBoundingClientRect();
-          const relX = ((e.clientX - rect.left) / rect.width) * W;
-          simRef.current.paddleX = Math.max(
-            simRef.current.paddleW / 2 + 6,
-            Math.min(W - simRef.current.paddleW / 2 - 6, relX),
-          );
+          if (rect.width > 0) {
+            const relX = ((e.clientX - rect.left) / rect.width) * W;
+            simRef.current.paddleX = Math.max(
+              simRef.current.paddleW / 2 + 6,
+              Math.min(W - simRef.current.paddleW / 2 - 6, relX),
+            );
+          }
           if (simRef.current.stuckOnPaddle || simRef.current.laserUntil > 0) {
             keysRef.current.Space = true;
             setTimeout(() => {
@@ -581,7 +588,7 @@ export function BreakoutGame({
             }, 80);
           }
         }}
-        className="w-full max-w-[620px] aspect-[620/400] border border-[#242424] bg-[#070707] touch-none"
+        className="w-[min(100%,var(--inkwell-arcade-wide-max),calc(var(--inkwell-arcade-wide-dvh)*620/400))] aspect-[620/400] border border-[#242424] bg-[#070707] touch-none"
       />
     </ArcadeStage>
   );

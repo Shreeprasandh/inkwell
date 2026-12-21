@@ -310,7 +310,7 @@ export function SudokuGame({
                   key={`${r}-${c}`}
                   type="button"
                   onClick={() => setSelected([r, c])}
-                  className="w-[31px] h-[31px] sm:w-10 sm:h-10 flex items-center justify-center font-bold tabular-nums border cursor-pointer"
+                  className="w-[min(36px,9.5vw)] h-[min(36px,9.5vw)] sm:w-10 sm:h-10 flex items-center justify-center font-bold tabular-nums border cursor-pointer"
                   style={{
                     borderColor: isSel ? "#c084fc" : "#222222",
                     borderRightWidth: c === 2 || c === 5 ? 2 : 1,
@@ -355,7 +355,7 @@ export function SudokuGame({
             type="button"
             disabled={outcome !== "playing"}
             onClick={() => inputDigit(n)}
-            className="w-8 h-8 sm:w-9 sm:h-9 border border-[#2c2c2c] bg-[#0b0b0b] text-xs sm:text-sm font-bold text-[#ededed] hover:border-[#c084fc] cursor-pointer disabled:opacity-40"
+            className="w-9 h-10 sm:w-9 sm:h-9 border border-[#2c2c2c] bg-[#0b0b0b] text-xs sm:text-sm font-bold text-[#ededed] hover:border-[#c084fc] cursor-pointer disabled:opacity-40"
           >
             {n}
           </button>

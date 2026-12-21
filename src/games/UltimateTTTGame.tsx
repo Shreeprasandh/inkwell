@@ -315,7 +315,7 @@ export function UltimateTTTGame({
                         type="button"
                         disabled={!clickable}
                         onClick={() => clickable && handleCellClick(bIdx, cIdx)}
-                        className={`w-6 h-6 sm:w-9 sm:h-9 border text-[11px] sm:text-sm font-bold flex items-center justify-center transition-colors ${
+                        className={`w-[min(30px,8vw)] h-[min(30px,8vw)] sm:w-9 sm:h-9 border text-[11px] sm:text-sm font-bold flex items-center justify-center transition-colors ${
                           clickable ? "cursor-pointer hover:bg-emerald-500/15" : "cursor-default"
                         }`}
                         style={{

@@ -386,8 +386,10 @@ export function CurbControlGame({
       }
       if (lx >= 344 && lx <= 406) return { action: "brake" as const, xNorm: 0 };
       if (lx > 406) return { action: "gas" as const, xNorm: 0 };
-      if (lx < 120) return { action: "left" as const, xNorm: -1 };
-      if (lx < 230) return { action: "right" as const, xNorm: 1 };
+      // Symmetric wheel hitbox around wheelCx = 84 (wheelR = 44)
+      if (lx < 84) return { action: "left" as const, xNorm: -1 };
+      if (lx <= 148) return { action: "right" as const, xNorm: 1 };
+      return null;
     }
 
     return {
@@ -475,7 +477,7 @@ export function CurbControlGame({
   return (
     <div className="flex w-full flex-col items-center gap-2 select-none">
       {/* 5-Mission Selector Bar */}
-      <div className="flex w-full max-w-[480px] flex-wrap items-center justify-center gap-1 rounded-lg border border-white/10 bg-[#0b1018] p-1 font-mono text-[10px]">
+      <div className="flex w-[min(100%,var(--inkwell-arcade-tall-max))] flex-wrap items-center justify-center gap-1 border border-[#242424] bg-[#0a0a0a] p-1 font-mono text-[10px]">
         {CURB_MISSIONS.map((m) => (
           <button
             key={m.id}
@@ -493,7 +495,7 @@ export function CurbControlGame({
       </div>
 
       {/* Compact Top Telemetry Bar */}
-      <div className="flex w-full max-w-[480px] items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#0c111a]/90 px-3 py-1.5 font-mono text-[11px]">
+      <div className="flex w-[min(100%,var(--inkwell-arcade-tall-max))] flex-wrap items-center justify-between gap-2 border border-[#242424] bg-[#0a0a0a]/95 px-3 py-1.5 font-mono text-[11px]">
         <div className="flex items-center gap-3">
           {config.opponent === "friend" && (
             <span className="rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">

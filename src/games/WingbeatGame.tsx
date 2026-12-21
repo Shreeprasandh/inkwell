@@ -247,7 +247,7 @@ export function WingbeatGame({
   return (
     <div className="flex w-full flex-col items-center gap-2.5 select-none">
       {/* Telemetry Strip */}
-      <div className="flex w-full max-w-[460px] items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#0c111a]/90 px-3 py-2 font-mono text-[11px]">
+      <div className="flex w-[min(100%,var(--inkwell-arcade-tall-max))] flex-wrap items-center justify-between gap-2 border border-[#242424] bg-[#0a0a0a]/95 px-3 py-2 font-mono text-[11px]">
         <div className="flex items-center gap-3">
           {config.opponent === "friend" && (
             <span className="rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">

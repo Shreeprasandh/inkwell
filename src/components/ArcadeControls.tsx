@@ -36,7 +36,7 @@ function HoldButton({ label, accentColor, onHoldStart, onHoldEnd, className = ""
         onHoldEnd();
       }}
       onPointerCancel={onHoldEnd}
-      className={`touch-none select-none px-3.5 sm:px-4 py-2.5 min-h-[42px] text-xs font-bold border bg-[#070707] active:scale-[0.97] transition-transform cursor-pointer ${className}`}
+      className={`touch-none select-none px-3.5 sm:px-4 py-2.5 min-h-[44px] text-xs font-bold border bg-[#070707] active:scale-[0.97] transition-transform cursor-pointer ${className}`}
       style={{ borderColor: accentColor, color: accentColor }}
     >
       {label}

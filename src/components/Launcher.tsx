@@ -200,7 +200,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
   };
 
   return (
-    <div className="relative min-h-dvh bg-[#070707] text-[#ededed] flex flex-col">
+    <div className="relative flex-1 bg-[#070707] text-[#ededed] flex flex-col">
       <LauncherBackground
         hoverColors={
           hoveredGame ? [hoveredGame.palette.rgbPrimary, hoveredGame.palette.rgbSecondary] : null
@@ -210,9 +210,11 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
       {prefs.crtScanlines && <div className="fixed inset-0 z-30 crt-scanlines" />}
 
       <header className="relative z-10 border-b border-[#242424] bg-[#0d0d0d]/88">
-        <div className="max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
-            <AsciiControllerLogo />
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+            <div className="hidden sm:block shrink-0">
+              <AsciiControllerLogo />
+            </div>
             <div>
               <div className="flex items-center flex-wrap gap-2">
                 <h1 className="text-xl sm:text-2xl font-bold tracking-[0.18em] text-[#f5c451]">
@@ -243,7 +245,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
             </div>
           </div>
 
-          <div className="flex flex-wrap md:flex-nowrap items-center gap-2 self-start md:self-center shrink-0">
+          <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 sm:gap-2 self-start lg:self-center shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -305,7 +307,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
       </header>
 
       <section className="relative z-10 border-b border-[#242424] bg-[#0a0a0a]/94">
-        <div className="max-w-6xl mx-auto px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <span className="text-[11px] text-[#858585] mr-1 tracking-wider">OPPONENT:</span>
             {(
@@ -350,7 +352,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                   aria-label="Ollama model"
                   value={config.ollamaModel}
                   onChange={(e) => onChangeConfig({ ...config, ollamaModel: e.target.value })}
-                  className="bg-[#070707] border border-[#2e2e2e] text-xs px-2.5 py-1 text-[#ededed] outline-none max-w-[200px]"
+                  className="bg-[#070707] border border-[#2e2e2e] text-base sm:text-xs px-2.5 py-1 text-[#ededed] focus-visible:outline-1 focus-visible:outline-[#f5c451] outline-none max-w-[200px]"
                 >
                   {(ollama.models.length > 0
                     ? ollama.models
@@ -407,7 +409,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
         </div>
       )}
 
-      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-5 sm:py-6">
+      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-3 sm:px-4 py-3 sm:py-5">
         {/* Featured UTC Daily Seed Strip */}
         {onLaunchDaily && (
           <div className="mb-4 border border-[#2e2e2e] bg-[#0a0a0a]/95 px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
@@ -557,7 +559,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                 </button>
               ))}
             </div>
-            <div className="relative flex-1 sm:w-52">
+            <div className="relative flex-1 sm:flex-none sm:w-52">
               <input
                 ref={searchInputRef}
                 type="search"
@@ -592,7 +594,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4">
             {filtered.map((game) => {
               const isActive = activeId === game.id;
               const isFav = prefs.favorites.includes(game.id);
@@ -627,7 +629,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                       sfx.click();
                       toggleFavoriteGame(game.id);
                     }}
-                    className="absolute top-1 right-1 z-10 min-w-[36px] min-h-[36px] flex items-center justify-center text-xs border bg-[#070707]/90 cursor-pointer transition-colors focus-visible:outline-1 focus-visible:outline-[#f5c451] focus-visible:outline-offset-2"
+                    className="absolute top-1 right-1 z-10 min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center text-xs border bg-[#070707]/90 cursor-pointer transition-colors focus-visible:outline-1 focus-visible:outline-[#f5c451] focus-visible:outline-offset-2"
                     style={{
                       borderColor: isFav ? "#facc15" : "#2e2e2e",
                       color: isFav ? "#facc15" : "#858585",
@@ -720,7 +722,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
       </main>
 
       <footer className="relative z-10 border-t border-[#242424] bg-[#0a0a0a]/94 py-4 mt-6">
-        <div className="max-w-6xl mx-auto px-3 sm:px-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#858585]">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#858585]">
           <span>MIT LICENSE · &copy; 2026 SHREEPRASANDH K · INKWELL ASCII ARCADE.</span>
           <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             <a

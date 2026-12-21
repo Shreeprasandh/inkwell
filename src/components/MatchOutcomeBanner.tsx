@@ -124,10 +124,10 @@ export function MatchOutcomeBanner({
       role="dialog"
       aria-modal="true"
       aria-label="Match Outcome"
-      className="fixed inset-0 z-40 bg-black/72 flex items-center justify-center p-3 sm:p-4 pointer-events-auto animate-banner-wipe"
+      className="fixed inset-0 z-40 bg-black/72 flex items-center justify-center safe-area-modal sm:p-4 pointer-events-auto animate-banner-wipe"
     >
       <div
-        className={`w-full max-w-md border-2 bg-[#070707] p-4 sm:p-6 text-center flex flex-col items-center gap-3.5 ${
+        className={`w-full max-w-md max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-1.5rem)] overflow-y-auto border-2 bg-[#070707] p-3.5 sm:p-6 text-center flex flex-col items-center gap-3 sm:gap-3.5 ${
           kind === "lose" && screenShake ? "animate-ascii-shake" : "animate-card-slam"
         }`}
         style={{ borderColor: color }}

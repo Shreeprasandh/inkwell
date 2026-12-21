@@ -49,16 +49,21 @@ export function useCoalescedStroke(
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || !enabled) return;
+
+    const prevTouchAction = canvas.style.touchAction;
+    canvas.style.touchAction = "none";
 
     const active = new Map<number, { x: number; y: number; t: number }>();
 
     const mapPoint = (clientX: number, clientY: number) => {
       const rect = canvas.getBoundingClientRect();
-      if (!rect.width || !rect.height) return null;
+      const innerW = rect.width - canvas.clientLeft * 2;
+      const innerH = rect.height - canvas.clientTop * 2;
+      if (innerW <= 0 || innerH <= 0) return null;
       return {
-        x: ((clientX - rect.left) / rect.width) * logicalWidth,
-        y: ((clientY - rect.top) / rect.height) * logicalHeight,
+        x: ((clientX - rect.left - canvas.clientLeft) / innerW) * logicalWidth,
+        y: ((clientY - rect.top - canvas.clientTop) / innerH) * logicalHeight,
       };
     };
 
@@ -74,7 +79,7 @@ export function useCoalescedStroke(
       if (active.size >= maxPointers && !active.has(e.pointerId)) return;
       const pt = mapPoint(e.clientX, e.clientY);
       if (!pt) return;
-      active.set(e.pointerId, { x: pt.x, y: pt.y, t: e.timeStamp || performance.now() });
+      active.set(e.pointerId, { x: pt.x, y: pt.y, t: performance.now() });
       try {
         canvas.setPointerCapture(e.pointerId);
       } catch {
@@ -88,12 +93,16 @@ export function useCoalescedStroke(
       if (!prev) return;
       const rawSamples = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
       const events: PointerEvent[] = rawSamples.length > 0 ? rawSamples : [e];
+      const nowMs = performance.now();
+      const sampleCount = events.length;
 
       let curPrev = prev;
-      for (const ev of events) {
+      for (let i = 0; i < sampleCount; i++) {
+        const ev = events[i];
         const pt = mapPoint(ev.clientX, ev.clientY);
         if (!pt) continue;
-        const ts = ev.timeStamp || performance.now();
+        // Distribute monotonic timestamps smoothly across coalesced sub-samples
+        const ts = sampleCount > 1 ? prev.t + ((nowMs - prev.t) * (i + 1)) / sampleCount : nowMs;
         const dtMs = Math.max(2, ts - curPrev.t);
         const dt = dtMs / 1000;
         const dist = Math.hypot(pt.x - curPrev.x, pt.y - curPrev.y);
@@ -141,6 +150,8 @@ export function useCoalescedStroke(
     window.addEventListener("blur", clearAll);
 
     return () => {
+      clearAll();
+      canvas.style.touchAction = prevTouchAction;
       canvas.removeEventListener("touchmove", onTouchMove);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
@@ -149,5 +160,5 @@ export function useCoalescedStroke(
       canvas.removeEventListener("lostpointercapture", onPointerUp);
       window.removeEventListener("blur", clearAll);
     };
-  }, [canvasRef, logicalWidth, logicalHeight, maxPointers]);
+  }, [canvasRef, enabled, logicalWidth, logicalHeight, maxPointers]);
 }

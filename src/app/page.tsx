@@ -34,7 +34,7 @@ import { GameShell } from "@/components/GameShell";
 
 function StageLoading() {
   return (
-    <div className="py-16 text-center text-xs text-[#858585] tracking-[0.2em]">
+    <div className="min-h-[260px] flex items-center justify-center py-16 text-center text-xs text-[#858585] tracking-[0.2em]">
       [ LOADING CARTRIDGE... ]
     </div>
   );
@@ -126,6 +126,26 @@ export default function Home() {
     activeGameRef.current = activeGame;
     roundIndexRef.current = roundIndex;
   }, [activeGame, roundIndex]);
+
+  // Keep Android/iOS browser Back button inside Inkwell (return to Launcher instead of exiting app)
+  const backFromGameRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onPopState = () => {
+      if (activeGameRef.current) {
+        backFromGameRef.current();
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (activeGame && window.history.state?.inkwellGame !== activeGame) {
+      window.history.pushState({ inkwellGame: activeGame }, "");
+    }
+  }, [activeGame]);
 
   const handleGlobalRemotePacket = useCallback((pkt: RemotePacket) => {
     if (pkt.kind === "HELLO" && roleRef.current === "host" && pkt.fromSeat && activeGameRef.current) {
@@ -402,6 +422,36 @@ export default function Home() {
     [config.opponent, peerRoom.session],
   );
 
+  const handleBackToLauncher = useCallback(() => {
+    clearHostMatchCheckpoint();
+    setActiveMatchSeed(null);
+    setActiveRunMode(null);
+    const active = activeGameRef.current;
+    const remoteSess =
+      config.opponent === "remote" && active && isRemoteDuelSupported(active)
+        ? peerRoom.session ?? undefined
+        : undefined;
+    if (remoteSess) {
+      if (remoteSess.role === "host") {
+        patchPersistedRoomSession({ activeGame: null, roundIndex: 0 });
+        if (remoteSess.status === "connected") {
+          remoteSess.sendPacket({ kind: "LOBBY_RETURN", fromSeat: 1 });
+        }
+      } else {
+        peerRoom.disconnect();
+      }
+    }
+    setActiveGame(null);
+    setStatusLine("READY");
+    setCommentary("");
+    setExplicitOutcome(null);
+    setExplicitScore(null);
+  }, [config.opponent, peerRoom]);
+
+  useEffect(() => {
+    backFromGameRef.current = handleBackToLauncher;
+  }, [handleBackToLauncher]);
+
   if (!activeGame) {
     return (
       <Launcher
@@ -452,24 +502,11 @@ export default function Home() {
           : undefined
       }
       onBack={() => {
-        clearHostMatchCheckpoint();
-        setActiveMatchSeed(null);
-        setActiveRunMode(null);
-        if (remoteForGame) {
-          if (remoteForGame.role === "host") {
-            patchPersistedRoomSession({ activeGame: null, roundIndex: 0 });
-            if (remoteForGame.status === "connected") {
-              remoteForGame.sendPacket({ kind: "LOBBY_RETURN", fromSeat: 1 });
-            }
-          } else {
-            peerRoom.disconnect();
-          }
+        if (typeof window !== "undefined" && window.history.state?.inkwellGame) {
+          window.history.back();
+          return;
         }
-        setActiveGame(null);
-        setStatusLine("READY");
-        setCommentary("");
-        setExplicitOutcome(null);
-        setExplicitScore(null);
+        handleBackToLauncher();
       }}
       onReset={() => {
         if (remoteForGame && remoteForGame.role !== "host") return;

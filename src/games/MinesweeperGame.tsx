@@ -365,8 +365,8 @@ export function MinesweeperGame({
             row.map((cell, c) => {
               const sizeCls =
                 size === 9
-                  ? "w-[31px] h-[31px] sm:w-10 sm:h-10 text-xs sm:text-sm"
-                  : "w-[23px] h-[23px] sm:w-8 sm:h-8 text-[10px] sm:text-xs";
+                  ? "w-[min(36px,9.4vw)] h-[min(36px,9.4vw)] sm:w-10 sm:h-10 text-xs sm:text-sm"
+                  : "w-[min(28px,7.2vw)] h-[min(28px,7.2vw)] sm:w-8 sm:h-8 text-[10px] sm:text-xs";
 
               return (
                 <button

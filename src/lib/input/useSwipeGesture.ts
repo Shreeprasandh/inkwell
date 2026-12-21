@@ -22,7 +22,7 @@ interface SwipeGestureOptions {
  */
 export function useSwipeGesture(
   targetRef: React.RefObject<HTMLElement | null>,
-  { enabled = true, onSwipe, onTap, chained = true, minDistance = 22 }: SwipeGestureOptions,
+  { enabled = true, onSwipe, onTap, chained = false, minDistance = 22 }: SwipeGestureOptions,
 ) {
   const onSwipeRef = useRef(onSwipe);
   const onTapRef = useRef(onTap);
@@ -36,7 +36,7 @@ export function useSwipeGesture(
 
   useEffect(() => {
     const el = targetRef.current;
-    if (!el) return;
+    if (!el || !enabled) return;
 
     let activeId: number | null = null;
     let originX = 0;
@@ -44,6 +44,7 @@ export function useSwipeGesture(
     let originT = 0;
     let firedInStroke = false;
     let lastDir: SwipeDirection | null = null;
+    let suppressNextClickUntil = 0;
 
     const reset = () => {
       activeId = null;
@@ -57,9 +58,18 @@ export function useSwipeGesture(
       }
     };
 
+    const onClickCapture = (e: MouseEvent) => {
+      if (performance.now() < suppressNextClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+        suppressNextClickUntil = 0;
+      }
+    };
+
     const onPointerDown = (e: PointerEvent) => {
       if (!enabledRef.current) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (activeId !== null) return;
       activeId = e.pointerId;
       originX = e.clientX;
       originY = e.clientY;
@@ -85,7 +95,7 @@ export function useSwipeGesture(
 
       const cssW = el.clientWidth || 360;
       const threshold = Math.max(16, Math.min(minDistance, cssW * 0.055));
-      const fastFlick = dist >= 12 && velocity >= 0.35;
+      const fastFlick = dist >= 16 && velocity >= 0.35;
       if (dist < threshold && !fastFlick) return;
 
       // Require clear dominant axis (1.35x) to prevent accidental diagonal swipes
@@ -98,11 +108,11 @@ export function useSwipeGesture(
       if (!dir) return;
 
       if (firedInStroke && (!chained || dir === lastDir)) {
-        if (chained && dist >= threshold * 1.65) {
-          // Allow rapid double lane shift in same direction after generous extra travel
+        if (chained && dist >= threshold * 1.85) {
           originX = e.clientX;
           originY = e.clientY;
           originT = performance.now();
+          suppressNextClickUntil = performance.now() + 350;
           onSwipeRef.current(dir);
         }
         return;
@@ -113,6 +123,7 @@ export function useSwipeGesture(
       originX = e.clientX;
       originY = e.clientY;
       originT = performance.now();
+      suppressNextClickUntil = performance.now() + 350;
       onSwipeRef.current(dir);
     };
 
@@ -120,6 +131,9 @@ export function useSwipeGesture(
       if (activeId !== e.pointerId) return;
       const dist = Math.hypot(e.clientX - originX, e.clientY - originY);
       const wasTap = !firedInStroke && dist < 12;
+      if (firedInStroke) {
+        suppressNextClickUntil = performance.now() + 350;
+      }
       try {
         el.releasePointerCapture(e.pointerId);
       } catch {
@@ -132,6 +146,7 @@ export function useSwipeGesture(
     };
 
     el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("click", onClickCapture, true);
     el.addEventListener("pointerdown", onPointerDown);
     el.addEventListener("pointermove", onPointerMove);
     el.addEventListener("pointerup", onPointerUp);
@@ -141,6 +156,7 @@ export function useSwipeGesture(
 
     return () => {
       el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("click", onClickCapture, true);
       el.removeEventListener("pointerdown", onPointerDown);
       el.removeEventListener("pointermove", onPointerMove);
       el.removeEventListener("pointerup", onPointerUp);
@@ -148,5 +164,5 @@ export function useSwipeGesture(
       el.removeEventListener("lostpointercapture", reset);
       window.removeEventListener("blur", reset);
     };
-  }, [targetRef, chained, minDistance]);
+  }, [targetRef, enabled, chained, minDistance]);
 }

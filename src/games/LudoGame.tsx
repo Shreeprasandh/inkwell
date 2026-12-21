@@ -887,7 +887,7 @@ export function LudoGame({
                   type="button"
                   disabled={!interactiveToken}
                   onClick={() => interactiveToken && moveToken(interactiveToken.idx)}
-                  className={`relative w-[19px] h-[19px] sm:w-8 sm:h-8 md:w-9 md:h-9 border flex items-center justify-center text-[10px] sm:text-xs font-bold transition-all ${
+                  className={`relative w-[min(22px,5.9vw)] h-[min(22px,5.9vw)] sm:w-8 sm:h-8 md:w-9 md:h-9 border flex items-center justify-center text-[10px] sm:text-xs font-bold transition-all ${
                     interactiveToken
                       ? "cursor-pointer scale-110 z-20 ring-2 ring-white shadow-[0_0_12px_rgba(255,255,255,0.45)]"
                       : "cursor-default"

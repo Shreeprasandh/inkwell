@@ -627,7 +627,7 @@ export function BattleshipGame({
                       type="button"
                       disabled={!canFire}
                       onClick={() => canFire && fireAt(r, c)}
-                      className={`w-6 h-6 sm:w-9 sm:h-9 md:w-10 md:h-10 border text-xs md:text-sm font-bold flex items-center justify-center transition-colors ${
+                      className={`w-[min(32px,8.3vw)] h-[min(32px,8.3vw)] sm:w-9 sm:h-9 md:w-10 md:h-10 border text-xs md:text-sm font-bold flex items-center justify-center transition-colors ${
                         canFire ? "cursor-crosshair hover:bg-sky-500/25 active:scale-95" : "cursor-default"
                       } ${isBlast ? "scale-110" : ""}`}
                       style={{
@@ -699,7 +699,7 @@ export function BattleshipGame({
                         }
                       }
                     }}
-                    className={`w-5 h-5 sm:w-6 sm:h-6 border border-[#0f243a] text-[10px] flex items-center justify-center ${
+                    className={`w-[min(28px,7.2vw)] h-[min(28px,7.2vw)] sm:w-7 sm:h-7 border border-[#0f243a] text-[10px] flex items-center justify-center ${
                       canRotate ? "cursor-pointer hover:bg-sky-500/20" : "cursor-default"
                     }`}
                     style={{

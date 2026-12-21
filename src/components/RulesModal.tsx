@@ -38,9 +38,9 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Inkwell Rules Manual"
-      className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/82 flex items-center justify-center safe-area-modal sm:p-4"
     >
-      <div className="w-full max-w-3xl border border-[#2e2e2e] bg-[#0a0a0a] text-[#ededed] flex flex-col max-h-[88vh]">
+      <div className="w-full max-w-3xl border border-[#2e2e2e] bg-[#0a0a0a] text-[#ededed] flex flex-col max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-1.5rem)]">
         <div className="px-4 py-3 border-b border-[#242424] flex items-center justify-between">
           <span className="text-xs font-bold tracking-widest text-[#f5c451]">
             INKWELL — RULES MANUAL
@@ -57,7 +57,7 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
           </button>
         </div>
 
-        <div className="flex flex-col sm:flex-row flex-1 overflow-hidden">
+        <div className="flex flex-col sm:flex-row flex-1 min-h-0 overflow-hidden">
           <aside className="sm:w-52 shrink-0 border-b sm:border-b-0 sm:border-r border-[#242424] overflow-x-auto snap-x sm:overflow-y-auto p-2 flex sm:flex-col gap-1">
             {GAMES.map((g) => {
               const active = g.id === selectedId;
@@ -87,7 +87,7 @@ export function RulesModal({ initialGameId, onClose }: RulesModalProps) {
             })}
           </aside>
 
-          <div className="flex-1 p-5 overflow-y-auto space-y-5 text-xs leading-relaxed">
+          <div className="flex-1 p-3.5 sm:p-5 overflow-y-auto space-y-5 text-xs leading-relaxed">
             <div>
               <div className="text-base font-bold flex items-center gap-2" style={{ color: meta.palette.primary }}>
                 <GameGlyph id={meta.id} className="w-4 h-4" />

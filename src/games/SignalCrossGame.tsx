@@ -142,6 +142,10 @@ export function SignalCrossGame({
     onSwipe: (dir) => {
       doHop(dir);
     },
+    onTap: () => {
+      // Simple tap/click hops cleanly forward (swipes handle all 4 directions without double-firing!)
+      doHop("up");
+    },
   });
 
   useEffect(() => {
@@ -253,7 +257,7 @@ export function SignalCrossGame({
   return (
     <div className="flex w-full flex-col items-center gap-2.5 select-none">
       {/* Telemetry Strip */}
-      <div className="flex w-full max-w-[468px] items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#0c111a]/90 px-3 py-2 font-mono text-[11px]">
+      <div className="flex w-[min(100%,var(--inkwell-arcade-tall-max))] flex-wrap items-center justify-between gap-2 border border-[#242424] bg-[#0a0a0a]/95 px-3 py-2 font-mono text-[11px]">
         <div className="flex items-center gap-3">
           {config.opponent === "friend" && (
             <span className="rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
@@ -285,10 +289,6 @@ export function SignalCrossGame({
       <div className="relative w-[min(100%,var(--inkwell-arcade-tall-max),calc(var(--inkwell-arcade-tall-dvh)*468/624))]">
         <canvas
           ref={canvasRef}
-          onClick={() => {
-            // Simple tap/click hops cleanly forward (swipes handle all 4 directions!)
-            doHop("up");
-          }}
           className="block w-full cursor-pointer touch-none rounded-xl border border-white/15 bg-[#080d14] shadow-2xl"
           style={{ aspectRatio: `${CROSS_W} / ${CROSS_H}` }}
         />

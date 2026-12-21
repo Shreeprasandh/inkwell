@@ -415,7 +415,7 @@ export function DotsBoxesGame({
                         disabled={hEdges[r][c] !== 0 || !canLocalAct}
                         onClick={() => handleEdgeClick("h", r, c)}
                         aria-label={`Horizontal edge ${r}-${c}`}
-                        className={`w-13 sm:w-20 h-6 flex items-center justify-center text-xs font-bold transition-colors whitespace-nowrap overflow-hidden ${
+                        className={`w-13 sm:w-20 h-8 flex items-center justify-center text-xs font-bold transition-colors whitespace-nowrap overflow-hidden ${
                           hEdges[r][c] === 0 && canLocalAct
                             ? turn === 1
                               ? "cursor-pointer text-[#707070] hover:text-[#38bdf8]"
@@ -458,7 +458,7 @@ export function DotsBoxesGame({
                         disabled={vEdges[r][c] !== 0 || !canLocalAct}
                         onClick={() => handleEdgeClick("v", r, c)}
                         aria-label={`Vertical edge ${r}-${c}`}
-                        className={`w-6 h-13 sm:h-20 flex items-center justify-center leading-none transition-colors ${
+                        className={`w-8 h-13 sm:h-20 flex items-center justify-center leading-none transition-colors ${
                           vEdges[r][c] === 0 && canLocalAct
                             ? turn === 1
                               ? "cursor-pointer text-[#707070] hover:text-[#38bdf8]"

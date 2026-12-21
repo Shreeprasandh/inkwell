@@ -765,7 +765,7 @@ export function BingoGame({
     activeCount === 4
       ? "grid-cols-2 sm:grid-cols-4"
       : activeCount === 3
-        ? "grid-cols-3"
+        ? "grid-cols-1 sm:grid-cols-3"
         : "grid-cols-2";
 
   return (

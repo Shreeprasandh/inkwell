@@ -437,7 +437,7 @@ export function GameShell({
   const thinkingDots = isThinking ? ".".repeat(dotsTick + 1) : "";
 
   return (
-    <div className="relative min-h-dvh flex flex-col">
+    <div className="relative flex-1 flex flex-col">
       <AmbientAsciiField
         gameId={game.id}
         category={game.category}
@@ -447,21 +447,21 @@ export function GameShell({
       {prefs.crtScanlines && <div className="fixed inset-0 z-30 crt-scanlines" />}
 
       <header className="relative z-10 border-b border-[#242424] bg-[#070707]">
-        <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-3">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-4 py-1.5 sm:py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => {
                 sfx.click();
                 onBack();
               }}
-              className="px-2.5 sm:px-3 py-1.5 text-xs border border-[#2e2e2e] hover:border-[#ededed] text-[#a3a3a3] hover:text-[#ededed] transition-colors cursor-pointer active:scale-[0.98]"
+              className="px-2 sm:px-3 py-1.5 min-h-[34px] text-xs border border-[#2e2e2e] hover:border-[#ededed] text-[#a3a3a3] hover:text-[#ededed] transition-colors cursor-pointer active:scale-[0.98] shrink-0"
             >
               [ ← INKWELL ]
             </button>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span style={{ color: game.palette.primary }} className="inline-flex items-center gap-1.5 text-sm sm:text-base font-bold">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <span style={{ color: game.palette.primary }} className="inline-flex items-center gap-1.5 text-sm sm:text-base font-bold truncate">
                   <GameGlyph id={game.id} className="w-4 h-4 shrink-0" />
                   <span>{game.title}</span>
                 </span>
@@ -476,7 +476,7 @@ export function GameShell({
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-[#858585]">{opponentLabel}</p>
+              <p className="text-[11px] text-[#858585] truncate">{opponentLabel}</p>
             </div>
           </div>
 
@@ -590,8 +590,8 @@ export function GameShell({
       </header>
 
       <main
-        className={`relative z-10 flex-1 w-full mx-auto flex flex-col gap-3 transition-[max-width,padding] duration-200 ${
-          expandedBoard ? "max-w-[98vw] px-1 sm:px-2 py-2" : "max-w-6xl px-1.5 sm:px-4 py-3 sm:py-4"
+        className={`relative z-10 flex-1 w-full mx-auto flex flex-col gap-2 sm:gap-3 transition-[max-width,padding] duration-200 ${
+          expandedBoard ? "max-w-[98vw] px-1 sm:px-2 py-1.5 sm:py-2" : "max-w-7xl px-1.5 sm:px-4 py-2 sm:py-3"
         }`}
       >
         {!remote && runMode && (runMode.kind === "daily" || runMode.kind === "duel") && (
@@ -876,8 +876,8 @@ export function GameShell({
           data-board-expanded={expandedBoard ? "true" : "false"}
           className={`inkwell-stage relative border flex-1 flex items-center justify-center transition-all duration-200 ${
             expandedBoard
-              ? "pt-8 pb-2.5 px-1 sm:pt-9 sm:pb-4 sm:px-3 overflow-x-auto overflow-y-visible"
-              : "pt-9 pb-3.5 px-1.5 sm:pt-10 sm:pb-6 sm:px-6 overflow-hidden"
+              ? "pt-7 pb-2 px-1 sm:pt-9 sm:pb-4 sm:px-3 overflow-x-auto overflow-y-visible"
+              : "pt-8 pb-2.5 px-1 sm:pt-10 sm:pb-5 sm:px-5 overflow-x-auto sm:overflow-hidden"
           }`}
           style={{
             backgroundColor:
@@ -936,7 +936,7 @@ export function GameShell({
           {/* Top Cabinet Telemetry Header Strip */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-2 inset-x-5 flex items-center justify-between text-[9px] tracking-[0.16em] select-none"
+            className="pointer-events-none absolute top-2 inset-x-5 flex items-center justify-between text-[10px] tracking-[0.14em] select-none"
           >
             <span className="truncate pr-2" style={{ color: `${game.palette.primary}cc` }}>
               {frame.ruleGlyph} {frame.badge} · {GAME_CABINET_LABEL[game.id]}

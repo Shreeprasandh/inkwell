@@ -410,7 +410,7 @@ export function Darts501Game({ config, remote, onMatchEnd, onStatusChange, onSco
       </div>
 
       {/* Seat / Score Cards */}
-      <div className={`w-full grid gap-1.5 ${snap.playerCount === 1 ? "grid-cols-1 max-w-[360px]" : snap.playerCount === 2 ? "grid-cols-2" : snap.playerCount === 3 ? "grid-cols-3" : "grid-cols-2 sm:grid-cols-4"}`}>
+      <div className={`w-full grid gap-1.5 ${snap.playerCount === 1 ? "grid-cols-1 max-w-[360px]" : snap.playerCount === 2 ? "grid-cols-2" : snap.playerCount === 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2 sm:grid-cols-4"}`}>
         {snap.players.map((p, idx) => {
           const active = idx === snap.turnIdx && snap.phase === "PLAYING";
           const color = SEAT_COLORS[idx % 4];

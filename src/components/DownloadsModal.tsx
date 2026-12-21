@@ -118,9 +118,9 @@ export function DownloadsModal({ onClose }: DownloadsModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Inkwell Downloads and Installers"
-      className="fixed inset-0 z-50 bg-black/84 flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/84 flex items-center justify-center safe-area-modal sm:p-4"
     >
-      <div className="w-full max-w-3xl border border-[#2e2e2e] bg-[#0a0a0a] text-[#ededed] flex flex-col max-h-[88vh] animate-banner-wipe">
+      <div className="w-full max-w-3xl border border-[#2e2e2e] bg-[#0a0a0a] text-[#ededed] flex flex-col max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-1.5rem)] animate-banner-wipe">
         <div className="px-4 py-3 border-b border-[#242424] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-bold tracking-widest text-[#f5c451]">

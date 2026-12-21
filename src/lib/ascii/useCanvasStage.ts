@@ -45,10 +45,22 @@ export function useCanvasStage(
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = width * dpr;
-    canvas.height = height * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    let curDpr = 0;
+    let pausedPainted = false;
+
+    const syncBuffer = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (dpr === curDpr && canvas.width === Math.round(width * dpr) && canvas.height === Math.round(height * dpr)) {
+        return;
+      }
+      curDpr = dpr;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      pausedPainted = false;
+    };
+    syncBuffer();
+    window.addEventListener("resize", syncBuffer);
 
     let raf = 0;
     let last = performance.now();
@@ -66,6 +78,7 @@ export function useCanvasStage(
         // Prevent 35ms resume spike on first frame returning from hidden tab / dialog
         const dt = wasPaused ? 0 : rawDt;
         wasPaused = false;
+        pausedPainted = false;
 
         if (fixedStep && fixedStep > 0 && onFixedStepRef.current) {
           fixedAcc = Math.min(fixedStep * 4, fixedAcc + dt);
@@ -83,14 +96,20 @@ export function useCanvasStage(
         }
       } else {
         wasPaused = true;
-        onFrameRef.current(ctx, 0, simTimeRef.current);
+        if (!pausedPainted && !document.hidden) {
+          pausedPainted = true;
+          onFrameRef.current(ctx, 0, simTimeRef.current);
+        }
       }
 
       raf = requestAnimationFrame(loop);
     };
 
     raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", syncBuffer);
+    };
   }, [canvasRef, width, height, fixedStep]);
 
   return simTimeRef;

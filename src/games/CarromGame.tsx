@@ -949,7 +949,7 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
       </div>
 
       {/* Seat / Team Strip */}
-      <div className={`w-full max-w-[720px] grid gap-1.5 px-1 ${snap.playerCount === 2 ? "grid-cols-2" : snap.playerCount === 3 ? "grid-cols-3" : "grid-cols-2 sm:grid-cols-4"}`}>
+      <div className={`w-full max-w-[720px] grid gap-1.5 px-1 ${snap.playerCount === 2 ? "grid-cols-2" : snap.playerCount === 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2 sm:grid-cols-4"}`}>
         {Array.from({ length: snap.playerCount }, (_, idx) => {
           const active = idx === snap.turnIdx && snap.phase !== "GAME_OVER";
           const color = SEAT_COLORS[idx % 4];
@@ -1025,7 +1025,7 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
               sfx.click();
               setFineAim((v) => !v);
             }}
-            className={`px-2 py-1 text-[10px] font-bold border cursor-pointer shrink-0 ${
+            className={`px-2.5 py-1.5 min-h-[34px] text-[10px] font-bold border cursor-pointer shrink-0 ${
               fineAim ? "border-[#f5c451] text-[#f5c451] bg-[#f5c451]/15" : "border-[#322921] text-[#a39481] hover:text-[#ededed]"
             }`}
           >
@@ -1038,7 +1038,7 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
               setPullMode((v) => !v);
             }}
             title="Toggle Pull-Shot to drag backward anywhere on the board to strike"
-            className={`px-2 py-1 text-[10px] font-bold border cursor-pointer shrink-0 ${
+            className={`px-2.5 py-1.5 min-h-[34px] text-[10px] font-bold border cursor-pointer shrink-0 ${
               pullMode ? "border-[#34d399] text-[#34d399] bg-[#34d399]/15" : "border-[#322921] text-[#a39481] hover:text-[#ededed]"
             }`}
           >
@@ -1080,7 +1080,7 @@ export function CarromGame({ config, remote, onMatchEnd, onStatusChange, onScore
             const st = bodiesRef.current.find((b) => b.id === 0);
             broadcastAim(aimAngleRef.current, 0, st?.x ?? 400, st?.y ?? 668, true);
           }}
-          className={`relative h-8 border border-[#3a2f24] bg-[#060504] overflow-hidden touch-none ${
+          className={`relative h-11 border border-[#3a2f24] bg-[#060504] overflow-hidden touch-none ${
             canActTurn ? "cursor-ew-resize" : "opacity-45 cursor-not-allowed"
           }`}
         >

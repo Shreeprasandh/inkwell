@@ -297,7 +297,7 @@ export function GomokuGame({
                   type="button"
                   disabled={!clickable}
                   onClick={() => clickable && placeStone(r, c)}
-                  className={`w-[21px] h-[21px] sm:w-9 sm:h-9 border flex items-center justify-center text-[11px] sm:text-base font-bold transition-all ${
+                  className={`w-[min(25px,6.8vw)] h-[min(25px,6.8vw)] sm:w-9 sm:h-9 border flex items-center justify-center text-[11px] sm:text-base font-bold transition-all ${
                     clickable ? "cursor-pointer hover:border-[#eab308] hover:scale-110" : "cursor-default"
                   } ${won ? "scale-105 ring-1 ring-[#fde047]" : ""}`}
                   style={{

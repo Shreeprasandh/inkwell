@@ -371,7 +371,7 @@ export function HoldemGame({ config, remote, onMatchEnd, onStatusChange, onScore
       </div>
 
       {/* Seats & Stacks Strip */}
-      <div className={`w-full grid gap-1.5 ${view.playerCount === 2 ? "grid-cols-2" : view.playerCount === 3 ? "grid-cols-3" : "grid-cols-2 sm:grid-cols-4"}`}>
+      <div className={`w-full grid gap-1.5 ${view.playerCount === 2 ? "grid-cols-2" : view.playerCount === 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2 sm:grid-cols-4"}`}>
         {view.seats.map((s, idx) => {
           const hole = view.seatHoleCards[idx];
           const active = idx === view.turnIdx && isBettingOpen;
