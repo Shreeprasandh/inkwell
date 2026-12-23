@@ -56,7 +56,7 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     // P2 sends a quick chat taunt -> Host receives it live in-match
     await p2.getByRole("button", { name: "[ CHAT ]" }).click();
     await p2.getByRole("button", { name: "GG", exact: true }).click();
-    await expect(host.getByText(/\bGG\b/)).toBeVisible();
+    await expect(host.getByText(/: GG$/)).toBeVisible();
 
     // P2 reloads mid-match and automatically recovers into Seat P2 of LAST CARD
     await p2.reload();
@@ -128,8 +128,8 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     page,
   }) => {
     await page.goto("/");
-    await expect(page.getByText("DAILY CHALLENGE").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: /SOLO DAILY/i })).toBeVisible();
+    await expect(page.getByText(/TODAY'S DAILY/i).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /SEED ALL/i })).toBeVisible();
 
     await page.goto("/?game=game2048&seed=DUEL77&target=120&by=RIVAL");
     await expect(page).toHaveURL(/\/$/);
@@ -148,9 +148,9 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
 
     // Exiting cleanly returns to Launcher and reload stays on Launcher
     await page.getByRole("button", { name: "[ ← INKWELL ]" }).click();
-    await expect(page.getByText("DAILY CHALLENGE").first()).toBeVisible();
+    await expect(page.getByText(/TODAY'S DAILY/i).first()).toBeVisible();
     await page.reload();
-    await expect(page.getByText("DAILY CHALLENGE").first()).toBeVisible();
+    await expect(page.getByText(/TODAY'S DAILY/i).first()).toBeVisible();
   });
 
   test("Rules modal Escape close & Downloads modal offline GitHub API fallback", async ({

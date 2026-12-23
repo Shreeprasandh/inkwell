@@ -120,6 +120,30 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
             {(peerRoom.status === "error" || peerRoom.status === "disconnected") && peerRoom.errorMsg && (
               <span className="text-[11px] text-[#fb7185] font-bold">{peerRoom.errorMsg}</span>
             )}
+            {peerRoom.canReconnect && peerRoom.reconnectRoomCode && (
+              <span className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    void peerRoom.reconnectRoom();
+                  }}
+                  className="px-2.5 py-1 text-[10px] font-bold border border-[#f5c451] bg-[#f5c451]/10 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] cursor-pointer"
+                >
+                  [ ↻ RECONNECT {peerRoom.reconnectRoomCode} ]
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    peerRoom.dismissReconnect();
+                  }}
+                  className="px-2 py-1 text-[10px] border border-[#2e2e2e] text-[#858585] hover:text-[#ededed] cursor-pointer"
+                >
+                  [ DISMISS ]
+                </button>
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">

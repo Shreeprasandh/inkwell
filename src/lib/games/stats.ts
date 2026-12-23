@@ -33,6 +33,8 @@ export interface DailyStats {
   currentStreak: number;
   bestStreak: number;
   lastCompletedDate: string | null;
+  lastShieldDate?: string | null;
+  lastShieldedMissedDate?: string | null;
   history: Record<string, DailyAttempt>;
 }
 
@@ -217,6 +219,8 @@ const EMPTY_DAILY: DailyStats = {
   currentStreak: 0,
   bestStreak: 0,
   lastCompletedDate: null,
+  lastShieldDate: null,
+  lastShieldedMissedDate: null,
   history: {},
 };
 
@@ -256,6 +260,9 @@ function safeReadDaily(): DailyStats {
       currentStreak: typeof parsed.currentStreak === "number" ? parsed.currentStreak : 0,
       bestStreak: typeof parsed.bestStreak === "number" ? parsed.bestStreak : 0,
       lastCompletedDate: typeof parsed.lastCompletedDate === "string" ? parsed.lastCompletedDate : null,
+      lastShieldDate: typeof parsed.lastShieldDate === "string" ? parsed.lastShieldDate : null,
+      lastShieldedMissedDate:
+        typeof parsed.lastShieldedMissedDate === "string" ? parsed.lastShieldedMissedDate : null,
       history,
     };
   } catch {
@@ -530,6 +537,45 @@ function parseUtcDateMs(dateKey: string): number | null {
   return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
 }
 
+const DAY_MS = 86_400_000;
+const SHIELD_COOLDOWN_DAYS = 7;
+
+export interface DailyStreakState {
+  displayStreak: number;
+  shieldReady: boolean;
+  shieldCooldownDays: number;
+  savedActiveGap: boolean;
+}
+
+export function getDailyStreakState(daily: DailyStats, todayKey: string): DailyStreakState {
+  const todayMs = parseUtcDateMs(todayKey);
+  const lastMs = daily.lastCompletedDate ? parseUtcDateMs(daily.lastCompletedDate) : null;
+  const shieldMs = daily.lastShieldDate ? parseUtcDateMs(daily.lastShieldDate) : null;
+
+  let shieldReady = true;
+  let shieldCooldownDays = 0;
+  if (todayMs !== null && shieldMs !== null) {
+    const daysSinceShield = Math.floor((todayMs - shieldMs) / DAY_MS);
+    if (daysSinceShield < SHIELD_COOLDOWN_DAYS) {
+      shieldReady = false;
+      shieldCooldownDays = Math.max(1, SHIELD_COOLDOWN_DAYS - daysSinceShield);
+    }
+  }
+
+  if (todayMs === null || lastMs === null || daily.currentStreak <= 0) {
+    return { displayStreak: 0, shieldReady, shieldCooldownDays, savedActiveGap: false };
+  }
+
+  const gapDays = Math.round((todayMs - lastMs) / DAY_MS);
+  if (gapDays <= 1) {
+    return { displayStreak: daily.currentStreak, shieldReady, shieldCooldownDays, savedActiveGap: false };
+  }
+  if (gapDays === 2 && shieldReady) {
+    return { displayStreak: daily.currentStreak, shieldReady, shieldCooldownDays, savedActiveGap: true };
+  }
+  return { displayStreak: 0, shieldReady, shieldCooldownDays, savedActiveGap: false };
+}
+
 export function recordDailyAttempt(
   dateKey: string,
   id: GameId,
@@ -577,12 +623,23 @@ export function recordDailyAttempt(
   let currentStreak = cachedDaily.currentStreak;
   let bestStreak = cachedDaily.bestStreak;
   let lastCompletedDate = cachedDaily.lastCompletedDate;
+  let lastShieldDate = cachedDaily.lastShieldDate ?? null;
+  let lastShieldedMissedDate = cachedDaily.lastShieldedMissedDate ?? null;
 
   if (completedNow && lastCompletedDate !== dateKey) {
     const prevMs = lastCompletedDate ? parseUtcDateMs(lastCompletedDate) : null;
     const curMs = parseUtcDateMs(dateKey);
-    if (prevMs !== null && curMs !== null && curMs - prevMs === 86_400_000) {
+    if (prevMs !== null && curMs !== null && curMs - prevMs === DAY_MS) {
       currentStreak += 1;
+    } else if (prevMs !== null && curMs !== null && curMs - prevMs === 2 * DAY_MS && currentStreak > 0) {
+      const shieldPrevMs = lastShieldDate ? parseUtcDateMs(lastShieldDate) : null;
+      if (shieldPrevMs === null || curMs - shieldPrevMs >= SHIELD_COOLDOWN_DAYS * DAY_MS) {
+        currentStreak += 1;
+        lastShieldDate = dateKey;
+        lastShieldedMissedDate = new Date(prevMs + DAY_MS).toISOString().slice(0, 10);
+      } else {
+        currentStreak = 1;
+      }
     } else if (prevMs === null || curMs === null || curMs > prevMs) {
       currentStreak = 1;
     }
@@ -594,6 +651,8 @@ export function recordDailyAttempt(
     currentStreak,
     bestStreak,
     lastCompletedDate,
+    lastShieldDate,
+    lastShieldedMissedDate,
     history,
   };
   persistDaily(next);

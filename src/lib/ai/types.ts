@@ -147,6 +147,17 @@ export type RemoteStatus =
   | "error"
   | "disconnected";
 
+export const QUICK_REACTION_TAGS = ["[ GG ]", "[ NICE ]", "[ REMATCH? ]", "[ READY! ]"] as const;
+export type QuickReactionTag = (typeof QUICK_REACTION_TAGS)[number];
+
+export interface QuickReactionEvent {
+  id: string;
+  tag: QuickReactionTag;
+  fromSeat: SeatNumber;
+  fromName: string;
+  ts: number;
+}
+
 export type RemotePacket =
   | { kind: "HELLO"; name: string; playerId: string; fromSeat?: SeatNumber; seat?: SeatNumber }
   | { kind: "SEATS_UPDATE"; seats: RemoteSeat[]; maxSeats: 2 | 3 | 4 }
@@ -161,6 +172,7 @@ export type RemotePacket =
     }
   | { kind: "END_ROOM"; reason?: string; fromSeat?: SeatNumber }
   | { kind: "CHAT"; text: string; preset?: boolean; fromSeat?: SeatNumber; fromName?: string; ts: number }
+  | { kind: "REACTION"; tag: QuickReactionTag; fromSeat?: SeatNumber; fromName?: string; ts: number }
   | {
       kind: "PARTY_SCORES";
       scores: PartyScoreEntry[];
@@ -253,6 +265,9 @@ export interface RemoteSession {
   partyScores?: PartyScoreEntry[];
   chatMessages?: ChatMessage[];
   sendChat?: (text: string, preset?: boolean) => void;
+  lastReaction?: QuickReactionEvent | null;
+  sendReaction?: (tag: QuickReactionTag) => void;
+  reconnect?: () => void;
 }
 
 export interface MatchConfig {

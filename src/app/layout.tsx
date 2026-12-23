@@ -25,13 +25,11 @@ export const metadata: Metadata = {
     url: APP_URL,
     siteName: "INKWELL",
     type: "website",
-    images: [{ url: "/icons/icon-512.png", width: 512, height: 512, alt: "INKWELL ASCII Arcade" }],
   },
   twitter: {
-    card: "summary",
+    card: "summary_large_image",
     title: "INKWELL — ASCII Arcade",
     description: `${GAMES.length} playable ASCII classics — Solo AI, Pass & Play, Daily Seeds & Global Online Rooms.`,
-    images: ["/icons/icon-512.png"],
   },
   icons: {
     icon: [

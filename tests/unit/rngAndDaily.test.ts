@@ -150,10 +150,16 @@ describe("Daily Challenge & Score-Duel links", () => {
     expect(getDailyStatsSnapshot().currentStreak).toBe(2);
     expect(getDailyStatsSnapshot().history["2026-12-13:snake"].bestScore).toBe(1800);
 
-    // Skipping a day resets currentStreak to 1 while retaining bestStreak
+    // Skipping 1 day triggers the Weekly Streak Shield once (2 -> 3)
     recordDailyAttempt("2026-12-15", "sudoku", "DAILY-2026-12-15", "win", 500);
+    expect(getDailyStatsSnapshot().currentStreak).toBe(3);
+    expect(getDailyStatsSnapshot().bestStreak).toBe(3);
+    expect(getDailyStatsSnapshot().lastShieldDate).toBe("2026-12-15");
+
+    // Skipping another day while shield is on 7-day cooldown resets currentStreak to 1 while retaining bestStreak
+    recordDailyAttempt("2026-12-17", "sudoku", "DAILY-2026-12-17", "win", 600);
     expect(getDailyStatsSnapshot().currentStreak).toBe(1);
-    expect(getDailyStatsSnapshot().bestStreak).toBe(2);
+    expect(getDailyStatsSnapshot().bestStreak).toBe(3);
   });
 });
 

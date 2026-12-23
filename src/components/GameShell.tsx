@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  getDailyStreakState,
   recordDailyAttempt,
   recordMatchResult,
   resolveReducedMotion,
@@ -15,6 +16,7 @@ import {
 import type { ActiveRunMode } from "@/lib/games/daily";
 import {
   getMaxRemoteSeats,
+  QUICK_REACTION_TAGS,
   type GameId,
   type GameMeta,
   type MatchConfig,
@@ -27,6 +29,7 @@ import { GameGlyph, UiIcon } from "@/components/InkwellIcons";
 import { MatchOutcomeBanner, type MatchOutcomeKind } from "@/components/MatchOutcomeBanner";
 import { RulesModal } from "@/components/RulesModal";
 import { SettingsModal } from "@/components/SettingsModal";
+import { audioBus } from "@/lib/sound/audioBus";
 import { music } from "@/lib/sound/music";
 import { sfx } from "@/lib/sound/sfx";
 
@@ -507,16 +510,39 @@ export function GameShell({
             <button
               type="button"
               onClick={() => {
-                const nextMuted = !(prefs.sfxMuted && prefs.musicMuted);
-                setSfxPref(nextMuted);
-                setMusicPref(nextMuted);
-                if (!nextMuted) sfx.click();
+                audioBus.unlock();
+                const next = !prefs.sfxMuted;
+                setSfxPref(next);
+                if (!next) sfx.click();
               }}
-              title="Quick mute/unmute audio"
-              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer inline-flex items-center gap-1"
+              aria-pressed={!prefs.sfxMuted}
+              title="Toggle sound effects (SFX)"
+              className={`px-2 py-1.5 text-[11px] border cursor-pointer inline-flex items-center gap-1 ${
+                prefs.sfxMuted
+                  ? "border-[#242424] text-[#707070]"
+                  : "border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451]"
+              }`}
             >
-              <UiIcon kind={prefs.sfxMuted && prefs.musicMuted ? "sound-off" : "sound-on"} className="w-3 h-3" />
-              <span>{prefs.sfxMuted && prefs.musicMuted ? "OFF" : "ON"}</span>
+              <UiIcon kind={prefs.sfxMuted ? "sound-off" : "sound-on"} className="w-3 h-3" />
+              <span>SFX</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                audioBus.unlock();
+                const next = !prefs.musicMuted;
+                setMusicPref(next);
+                sfx.click();
+              }}
+              aria-pressed={!prefs.musicMuted}
+              title="Toggle background synth music"
+              className={`px-2 py-1.5 text-[11px] border cursor-pointer inline-flex items-center gap-1 ${
+                prefs.musicMuted
+                  ? "border-[#242424] text-[#707070]"
+                  : "border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451]"
+              }`}
+            >
+              <span>{prefs.musicMuted ? "♪ OFF" : "♪ ON"}</span>
             </button>
             <button
               type="button"
@@ -596,20 +622,38 @@ export function GameShell({
       >
         {!remote && runMode && (runMode.kind === "daily" || runMode.kind === "duel") && (
           <div className="border border-[#854d0e] bg-[#0a0a0a] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] tracking-wider tabular-nums">
-            {runMode.kind === "daily" ? (
-              <>
-                <span className="text-[#f5c451] font-bold inline-flex items-center gap-1.5">
-                  <UiIcon kind="star-filled" className="w-3 h-3" />
-                  <span>DAILY CHALLENGE · {runMode.dateKey} · SEED: {runMode.seed}</span>
-                </span>
-                <span className="text-[#d4d4d4]">
-                  {dailyStats.currentStreak > 0 ? `STREAK ${dailyStats.currentStreak}D · ` : ""}
-                  {currentDailyAttempt?.bestScore !== null && currentDailyAttempt?.bestScore !== undefined
-                    ? `TODAY BEST: ${currentDailyAttempt.bestScore} PTS`
-                    : "FIRST RUN TODAY"}
-                </span>
-              </>
-            ) : (
+            {runMode.kind === "daily" ? (() => {
+              const st = getDailyStreakState(dailyStats, runMode.dateKey);
+              return (
+                <>
+                  <span className="text-[#f5c451] font-bold inline-flex items-center gap-1.5">
+                    <UiIcon kind="star-filled" className="w-3 h-3" />
+                    <span>DAILY CHALLENGE · {runMode.dateKey} · SEED: {runMode.seed}</span>
+                  </span>
+                  <span className="inline-flex flex-wrap items-center gap-2 text-[#d4d4d4]">
+                    {st.displayStreak > 0 && <span>STREAK {st.displayStreak}D</span>}
+                    {st.savedActiveGap ? (
+                      <span className="px-1.5 py-0.5 border border-[#854d0e] bg-[#422006]/40 text-[#f5c451]">
+                        [ ◈ SHIELD SAVING STREAK ]
+                      </span>
+                    ) : st.shieldReady && st.displayStreak > 0 ? (
+                      <span className="px-1.5 py-0.5 border border-[#14532d] bg-[#052e16]/40 text-[#4ade80]">
+                        [ ◈ 1/WK SHIELD ]
+                      </span>
+                    ) : !st.shieldReady ? (
+                      <span className="px-1.5 py-0.5 border border-[#242424] text-[#858585]">
+                        [ ◈ SHIELD {st.shieldCooldownDays}D ]
+                      </span>
+                    ) : null}
+                    <span>
+                      {currentDailyAttempt?.bestScore !== null && currentDailyAttempt?.bestScore !== undefined
+                        ? `TODAY BEST: ${currentDailyAttempt.bestScore} PTS`
+                        : "FIRST RUN TODAY"}
+                    </span>
+                  </span>
+                </>
+              );
+            })() : (
               <>
                 <span className="text-[#f5c451] font-bold inline-flex items-center gap-1.5">
                   <UiIcon kind="duel" className="w-3 h-3" />
@@ -681,7 +725,12 @@ export function GameShell({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                {!remote.errorMsg && (remote.chatMessages?.length ?? 0) > 0 && (
+                {remote.lastReaction && (
+                  <span className="text-[#f5c451] font-bold border border-[#f5c451]/60 bg-[#422006]/35 px-2 py-0.5 animate-tile-pop">
+                    P{remote.lastReaction.fromSeat} @{remote.lastReaction.fromName}: {remote.lastReaction.tag}
+                  </span>
+                )}
+                {!remote.lastReaction && !remote.errorMsg && (remote.chatMessages?.length ?? 0) > 0 && (
                   <span className="text-[#d4d4d4] border border-[#1f1f1f] bg-[#070707] px-2 py-0.5 max-w-[220px] truncate">
                     <strong className="text-[#f5c451]">
                       @{remote.chatMessages![remote.chatMessages!.length - 1].fromName}:
@@ -691,6 +740,35 @@ export function GameShell({
                 )}
                 {remote.errorMsg && (
                   <span className="text-[#fbbf24] font-bold">{remote.errorMsg}</span>
+                )}
+                {remote.reconnect && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sfx.click();
+                      remote.reconnect?.();
+                    }}
+                    className="px-2 py-0.5 border border-[#f5c451] text-[#f5c451] hover:bg-[#f5c451]/15 font-bold cursor-pointer"
+                  >
+                    [ ↻ RECONNECT ]
+                  </button>
+                )}
+                {remote.sendReaction && (
+                  <div className="hidden sm:inline-flex items-center gap-1">
+                    {QUICK_REACTION_TAGS.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => {
+                          sfx.click();
+                          remote.sendReaction?.(tag);
+                        }}
+                        className="px-1.5 py-0.5 text-[10px] border border-[#242424] text-[#a3a3a3] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer"
+                      >
+                        {tag}
+                      </button>
+                    ))}
+                  </div>
                 )}
                 {(remote.partyScores?.length ?? 0) > 0 && (
                   <button

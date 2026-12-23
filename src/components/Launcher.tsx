@@ -14,6 +14,7 @@ import { getDailyGameId, getDailySeed, getUtcDateKey, isSoloChallengeGame, SOLO_
 import { GAMES, getGameMeta } from "@/lib/games/registry";
 import type { PeerRoomController } from "@/lib/net/peerSession";
 import {
+  getDailyStreakState,
   setMusicPref,
   setSfxPref,
   toggleFavoriteGame,
@@ -31,6 +32,7 @@ import { DownloadsModal } from "@/components/DownloadsModal";
 import { RulesModal } from "@/components/RulesModal";
 import { SettingsModal } from "@/components/SettingsModal";
 import { LegalModal, type LegalTab } from "@/components/LegalModal";
+import { audioBus } from "@/lib/sound/audioBus";
 import { music } from "@/lib/sound/music";
 import { sfx } from "@/lib/sound/sfx";
 
@@ -177,6 +179,10 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
   const dailyMeta = useMemo(() => getGameMeta(dailyGameId), [dailyGameId]);
   const dailySeed = dailyDateKey ? getDailySeed(dailyDateKey) : "DAILY-TODAY";
   const featuredDailyAttempt = dailyDateKey ? dailyStats.history[`${dailyDateKey}:${dailyGameId}`] : undefined;
+  const dailyStreakState = dailyDateKey ? getDailyStreakState(dailyStats, dailyDateKey) : null;
+  const resumeId = prefs.recent[0] ?? "wingbeat";
+  const resumeMeta = useMemo(() => getGameMeta(resumeId), [resumeId]);
+  const hasRecent = prefs.recent.length > 0;
 
   const triggerLaunch = useCallback(
     (id: GameId) => {
@@ -223,9 +229,6 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                 <span className="text-[10px] px-2 py-0.5 border border-[#2e2e2e] text-[#a3a3a3] tracking-widest">
                   ASCII ARCADE v1.2
                 </span>
-                <span className="inline-block text-[10px] px-2 py-0.5 border border-[#242424] text-[#858585] tracking-wider">
-                  Still in Production
-                </span>
                 {aggregateStats.played > 0 && (
                   <span className="text-[10px] px-2 py-0.5 border border-[#1e3a2e] text-[#4ade80] tabular-nums">
                     {aggregateStats.wins}W / {aggregateStats.played} PLAYED
@@ -260,16 +263,39 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
             <button
               type="button"
               onClick={() => {
-                const nextMuted = !(prefs.sfxMuted && prefs.musicMuted);
-                setSfxPref(nextMuted);
-                setMusicPref(nextMuted);
-                if (!nextMuted) sfx.click();
+                audioBus.unlock();
+                const next = !prefs.sfxMuted;
+                setSfxPref(next);
+                if (!next) sfx.click();
               }}
-              title="Quick mute/unmute audio"
-              className="whitespace-nowrap shrink-0 px-2.5 py-1.5 text-xs border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed] cursor-pointer inline-flex items-center gap-1.5"
+              aria-pressed={!prefs.sfxMuted}
+              title="Toggle sound effects (SFX)"
+              className={`whitespace-nowrap shrink-0 px-2.5 py-1.5 text-xs border cursor-pointer inline-flex items-center gap-1 ${
+                prefs.sfxMuted
+                  ? "border-[#242424] text-[#707070]"
+                  : "border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451]"
+              }`}
             >
-              <UiIcon kind={prefs.sfxMuted && prefs.musicMuted ? "sound-off" : "sound-on"} className="w-3 h-3" />
-              <span>{prefs.sfxMuted && prefs.musicMuted ? "OFF" : "ON"}</span>
+              <UiIcon kind={prefs.sfxMuted ? "sound-off" : "sound-on"} className="w-3 h-3" />
+              <span>SFX</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                audioBus.unlock();
+                const next = !prefs.musicMuted;
+                setMusicPref(next);
+                sfx.click();
+              }}
+              aria-pressed={!prefs.musicMuted}
+              title="Toggle background synth music"
+              className={`whitespace-nowrap shrink-0 px-2.5 py-1.5 text-xs border cursor-pointer inline-flex items-center gap-1 ${
+                prefs.musicMuted
+                  ? "border-[#242424] text-[#707070]"
+                  : "border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451]"
+              }`}
+            >
+              <span>{prefs.musicMuted ? "♪ OFF" : "♪ ON"}</span>
             </button>
             <button
               type="button"
@@ -410,70 +436,152 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
       )}
 
       <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-3 sm:px-4 py-3 sm:py-5">
-        {/* Featured UTC Daily Seed Strip */}
-        {onLaunchDaily && (
-          <div className="mb-4 border border-[#2e2e2e] bg-[#0a0a0a]/95 px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
-              <span className="text-[10px] font-bold tracking-widest px-1.5 py-0.5 border border-[#f5c451]/60 bg-[#f5c451]/10 text-[#f5c451] shrink-0 inline-flex items-center gap-1">
-                <UiIcon kind="star-filled" className="w-2.5 h-2.5" />
-                <span>DAILY CHALLENGE</span>
+        {/* Rule of 3 Quick-Start Hero (beats 59-game Hick's Law paralysis on first visit) */}
+        <section
+          aria-label="Quick start actions"
+          className="grid grid-cols-1 md:grid-cols-3 gap-2.5 mb-4"
+        >
+          {/* 1. Resume Last or Quick 2-Min Pick */}
+          <button
+            type="button"
+            disabled={
+              config.opponent === "remote" &&
+              (!isRemoteDuelSupported(resumeMeta.id) ||
+                peerRoom.status !== "connected" ||
+                peerRoom.role === "guest")
+            }
+            onClick={() => {
+              audioBus.unlock();
+              sfx.click();
+              triggerLaunch(resumeMeta.id);
+            }}
+            className="text-left border border-[#2e2e2e] bg-[#0a0a0a]/95 hover:border-[#ededed] p-3 flex flex-col justify-between gap-2 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-1 focus-visible:outline-[#f5c451]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold tracking-[0.16em] text-[#a3a3a3]">
+                {hasRecent ? "01 · RESUME LAST" : "01 · QUICK 2-MIN PICK"}
               </span>
-              <span className="text-[#858585] text-[11px] tabular-nums">{dailyDateKey || "UTC"}</span>
-              <span className="font-bold inline-flex items-center gap-1.5" style={{ color: dailyMeta.palette.primary }}>
-                <GameGlyph id={dailyMeta.id} className="w-3.5 h-3.5" />
-                <span>{dailyMeta.title}</span>
-              </span>
-              <span className="text-[10px] text-[#858585] border border-[#1f1f1f] px-1.5 py-0.5 tabular-nums">
-                SEED: {dailySeed}
-              </span>
-              {dailyStats.currentStreak > 0 && (
-                <span className="text-[10px] px-1.5 py-0.5 border border-[#14532d] bg-[#052e16]/40 text-[#4ade80] tabular-nums">
-                  {dailyStats.currentStreak}D STREAK
-                </span>
-              )}
-              {featuredDailyAttempt?.bestScore !== null && featuredDailyAttempt?.bestScore !== undefined && (
-                <span className="text-[10px] px-1.5 py-0.5 border border-[#242424] text-[#ededed] tabular-nums">
-                  TODAY BEST: {featuredDailyAttempt.bestScore}
-                </span>
-              )}
+              <span className="text-[10px] text-[#858585] tabular-nums">#{resumeMeta.code}</span>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 font-bold text-sm" style={{ color: resumeMeta.palette.primary }}>
+              <GameGlyph id={resumeMeta.id} className="w-4 h-4 shrink-0" />
+              <span className="truncate">{resumeMeta.title}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[10px] text-[#858585] tabular-nums">
+              <span className="truncate">
+                {stats[resumeMeta.id]?.bestScore !== null && stats[resumeMeta.id]?.bestScore !== undefined
+                  ? `BEST ${stats[resumeMeta.id]!.bestScore} PTS`
+                  : resumeMeta.subtitle}
+              </span>
+              <span className="text-[#ededed] shrink-0 font-bold">[ PLAY → ]</span>
+            </div>
+          </button>
+
+          {/* 2. Today's UTC Daily Challenge + Streak Shield */}
+          {onLaunchDaily && (
+            <div className="border border-[#854d0e]/80 bg-[#0a0a0a]/95 p-3 flex flex-col justify-between gap-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[10px] font-bold tracking-[0.16em] text-[#f5c451] inline-flex items-center gap-1">
+                  <UiIcon kind="star-filled" className="w-2.5 h-2.5" />
+                  <span>02 · TODAY&apos;S DAILY</span>
+                </span>
+                <span className="text-[10px] text-[#858585] tabular-nums">{dailyDateKey || "UTC"}</span>
+              </div>
               <button
                 type="button"
                 onClick={() => {
-                  sfx.click();
-                  setDailyModeActive((v) => !v);
-                }}
-                aria-pressed={dailyModeActive}
-                title={`Apply today's Daily Seed to all ${SOLO_CHALLENGE_GAMES.length} solo challenge games`}
-                className={`px-2.5 py-1 text-[11px] border transition-colors cursor-pointer focus-visible:outline-1 focus-visible:outline-[#f5c451] ${
-                  dailyModeActive
-                    ? "border-[#4ade80] bg-[#052e16]/40 text-[#4ade80] font-bold"
-                    : "border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#404040]"
-                }`}
-              >
-                {dailyModeActive ? `[ ◈ ${SOLO_CHALLENGE_GAMES.length}-SOLO DAILY: ON ]` : `[ ◈ ${SOLO_CHALLENGE_GAMES.length}-SOLO DAILY: OFF ]`}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
+                  audioBus.unlock();
                   sfx.click();
                   onLaunchDaily(dailyGameId);
                 }}
-                className="px-3 py-1 text-[11px] font-bold border border-[#f5c451] bg-[#f5c451]/10 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] transition-colors cursor-pointer focus-visible:outline-1 focus-visible:outline-[#f5c451] inline-flex items-center gap-1.5"
+                className="text-left flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-1 focus-visible:outline-[#f5c451]"
               >
-                <UiIcon kind="play" className="w-2.5 h-2.5" />
-                <span>PLAY TODAY&apos;S DAILY</span>
+                <span className="font-bold text-sm inline-flex items-center gap-2 min-w-0" style={{ color: dailyMeta.palette.primary }}>
+                  <GameGlyph id={dailyMeta.id} className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{dailyMeta.title}</span>
+                </span>
+                <span className="text-[10px] font-bold text-[#f5c451] shrink-0">
+                  {featuredDailyAttempt?.bestScore !== null && featuredDailyAttempt?.bestScore !== undefined
+                    ? `${featuredDailyAttempt.bestScore} PTS`
+                    : "[ PLAY → ]"}
+                </span>
               </button>
+              <div className="flex items-center justify-between gap-1.5 flex-wrap text-[10px] tabular-nums">
+                <span className="text-[#858585] truncate">
+                  {dailyStreakState && dailyStreakState.displayStreak > 0
+                    ? `${dailyStreakState.displayStreak}D STREAK`
+                    : `SEED ${dailySeed}`}
+                  {dailyStreakState?.savedActiveGap
+                    ? " · ◈ SAVE TODAY"
+                    : dailyStreakState?.shieldReady && dailyStreakState.displayStreak > 0
+                      ? " · ◈ 1/WK SHIELD"
+                      : dailyStreakState && !dailyStreakState.shieldReady
+                        ? ` · ◈ ${dailyStreakState.shieldCooldownDays}D`
+                        : ""}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    setDailyModeActive((v) => !v);
+                  }}
+                  aria-pressed={dailyModeActive}
+                  title={`Apply today's Daily Seed to all ${SOLO_CHALLENGE_GAMES.length} solo challenge games`}
+                  className={`px-1.5 py-0.5 border cursor-pointer ${
+                    dailyModeActive
+                      ? "border-[#4ade80] text-[#4ade80]"
+                      : "border-[#242424] text-[#858585] hover:text-[#ededed]"
+                  }`}
+                >
+                  {dailyModeActive ? "SEED ALL: ON" : "SEED ALL: OFF"}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Recent strip */}
-        {prefs.recent.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 mb-4 pb-3 border-b border-[#1a1a1a]">
+          {/* 3. Quick Duel / 2-4P Party Room */}
+          <button
+            type="button"
+            onClick={() => {
+              audioBus.unlock();
+              sfx.click();
+              if (peerRoom.status === "connected") {
+                onChangeConfig({ ...config, opponent: "remote" });
+                setScopeFilter("ONLINE");
+                return;
+              }
+              onChangeConfig({ ...config, opponent: "remote" });
+              void peerRoom.hostRoom({ maxSeats: 4 });
+            }}
+            className="text-left border border-[#14532d]/90 bg-[#0a0a0a]/95 hover:border-[#4ade80] p-3 flex flex-col justify-between gap-2 transition-colors cursor-pointer focus-visible:outline-1 focus-visible:outline-[#f5c451]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold tracking-[0.16em] text-[#4ade80]">
+                03 · QUICK DUEL / PARTY
+              </span>
+              <span className="text-[10px] text-[#858585] tabular-nums">2–4P</span>
+            </div>
+            <div className="font-bold text-sm text-[#ededed] truncate">
+              {peerRoom.status === "connected"
+                ? `ROOM ${peerRoom.roomCode} · ${peerRoom.seats.filter((s) => s.connected).length}/${peerRoom.maxSeats} SEATED`
+                : "Host Instant Room"}
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[10px] text-[#858585]">
+              <span className="truncate">
+                {peerRoom.status === "connected" ? "Filter online-ready titles" : "1-click invite link · zero signup"}
+              </span>
+              <span className="text-[#4ade80] shrink-0 font-bold">
+                {peerRoom.status === "connected" ? "[ FILTER → ]" : "[ HOST → ]"}
+              </span>
+            </div>
+          </button>
+        </section>
+
+        {/* Remaining recent quick links */}
+        {prefs.recent.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5 mb-3 pb-2.5 border-b border-[#1a1a1a]">
             <span className="text-[10px] tracking-widest text-[#858585]">RECENT:</span>
-            {prefs.recent.map((id) => {
+            {prefs.recent.slice(1).map((id) => {
               const g = getGameMeta(id);
               const blockedRemote =
                 config.opponent === "remote" &&

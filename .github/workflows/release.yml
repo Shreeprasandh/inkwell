@@ -25,6 +25,9 @@ jobs:
       - run: npm ci
       - name: Verify types, lint & unit tests
         run: npx tsc --noEmit && npm run lint && npm test
+      - name: Build & run Playwright E2E suite (59 games + multiplayer)
+        if: runner.os == 'macOS'
+        run: npm run build && npx playwright install chromium && npm run test:e2e
       - name: Build macOS DMG & ZIP
         if: runner.os == 'macOS'
         env:

@@ -24,7 +24,7 @@ interface RoomMeta {
   bannedPids: string[];
 }
 
-const CORS_HEADERS = {
+const HEALTH_CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Upgrade, Connection",
@@ -33,23 +33,29 @@ const CORS_HEADERS = {
 const MAX_PACKET_BYTES = 16_384;
 const RATE_LIMIT_WINDOW_MS = 1000;
 const RATE_LIMIT_MAX_MSGS = 45;
+const RATE_LIMIT_STRIKE_LIMIT = 3;
+const UPGRADE_WINDOW_MS = 10_000;
+const UPGRADE_MAX_PER_PID = 8;
+const MAX_BANNED_PIDS = 64;
 const HOST_GRACE_TTL_MS = 120_000;
 const ROOM_IDLE_TTL_MS = 1_800_000;
+const PREVIEW_HOST_RE = /^inkwell(-[a-z0-9-]+)?\.vercel\.app$/i;
+const encoder = new TextEncoder();
 
-function isAllowedOrigin(origin: string | null, extraOriginsCsv?: string): boolean {
+export function isAllowedOrigin(origin: string | null, extraOriginsCsv?: string): boolean {
   if (!origin) return true;
-  if (origin === "null") return true;
+  if (origin === "null") return false;
   try {
     const u = new URL(origin);
-    if (u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "::1") {
+    const host = u.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1") {
       return true;
     }
     if (
-      u.hostname === "playinkwell.vercel.app" ||
-      u.hostname.endsWith(".vercel.app") ||
-      u.hostname === "vanguardz.in" ||
-      u.hostname.endsWith(".vanguardz.in") ||
-      u.hostname.endsWith(".workers.dev")
+      host === "playinkwell.vercel.app" ||
+      PREVIEW_HOST_RE.test(host) ||
+      host === "vanguardz.in" ||
+      host.endsWith(".vanguardz.in")
     ) {
       return true;
     }
@@ -58,7 +64,6 @@ function isAllowedOrigin(origin: string | null, extraOriginsCsv?: string): boole
         .split(",")
         .map((s) => s.trim().toLowerCase())
         .filter(Boolean);
-      const host = u.hostname.toLowerCase();
       if (extras.some((entry) => host === entry || host.endsWith(`.${entry}`))) {
         return true;
       }
@@ -69,6 +74,18 @@ function isAllowedOrigin(origin: string | null, extraOriginsCsv?: string): boole
   }
 }
 
+function buildRoomCorsHeaders(origin: string | null): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Access-Control-Allow-Methods": "GET, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Upgrade, Connection",
+    Vary: "Origin",
+  };
+  if (origin) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
+}
+
 /**
  * Global WebSocket room relay using Cloudflare Durable Objects + Hibernation API.
  * Enforces DO-stored hostToken auth, 4004 missing-room rejection, 4003 kick/ban,
@@ -76,7 +93,8 @@ function isAllowedOrigin(origin: string | null, extraOriginsCsv?: string): boole
  * server-stamped sender attribution, and per-seat unicast delivery.
  */
 export class InkwellRoom extends DurableObject<Env> {
-  private rateMap = new WeakMap<WebSocket, { winStart: number; count: number }>();
+  private rateMap = new WeakMap<WebSocket, { winStart: number; count: number; strikes: number }>();
+  private upgradeMap = new Map<string, number[]>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -120,7 +138,7 @@ export class InkwellRoom extends DurableObject<Env> {
 
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
-      return new Response("Expected WebSocket upgrade", { status: 426, headers: CORS_HEADERS });
+      return new Response("Expected WebSocket upgrade", { status: 426 });
     }
 
     const url = new URL(request.url);
@@ -137,19 +155,26 @@ export class InkwellRoom extends DurableObject<Env> {
     const requestedMaxSeats: 2 | 3 | 4 = reqMax === 2 ? 2 : reqMax === 3 ? 3 : 4;
 
     const now = Date.now();
+    // Guard against per-playerId reconnect/upgrade floods
+    const recentUpgrades = (this.upgradeMap.get(playerId) ?? []).filter((ts) => now - ts <= UPGRADE_WINDOW_MS);
+    if (recentUpgrades.length >= UPGRADE_MAX_PER_PID) {
+      return this.acceptRejected(4008, "RATE_LIMITED");
+    }
+    recentUpgrades.push(now);
+    this.upgradeMap.set(playerId, recentUpgrades);
+    if (this.upgradeMap.size > 64) {
+      const oldestKey = this.upgradeMap.keys().next().value;
+      if (oldestKey) this.upgradeMap.delete(oldestKey);
+    }
+
     let roomMeta = await this.getRoomMeta();
     let assignedSeat: 1 | 2 | 3 | 4 | null = null;
     let maxSeats: 2 | 3 | 4 = requestedMaxSeats;
 
     if (reqRole === "host") {
-      if (hostToken.length > 0 && hostToken.length < 8) {
-        return this.acceptRejected(4000, "MISSING_HOST_TOKEN");
-      }
-      const effectiveHostToken = hostToken.length >= 8 ? hostToken : `legacy:${playerId}`;
-
       const activeExisting = roomMeta && this.isWithinHostGrace(roomMeta, now);
       if (activeExisting && roomMeta) {
-        if (roomMeta.hostToken !== effectiveHostToken) {
+        if (hostToken.length < 8 || roomMeta.hostToken !== hostToken) {
           return this.acceptRejected(4006, "HOST_AUTH_FAILED");
         }
         roomMeta.hostDisconnectedAt = null;
@@ -158,11 +183,14 @@ export class InkwellRoom extends DurableObject<Env> {
         await this.putRoomMeta(roomMeta);
         await this.ctx.storage.setAlarm(now + ROOM_IDLE_TTL_MS);
       } else {
+        if (hostToken.length < 8) {
+          return this.acceptRejected(4000, "MISSING_HOST_TOKEN");
+        }
         if (roomMeta) {
           this.closeAllGuests(4004, "ROOM_NOT_FOUND");
         }
         roomMeta = {
-          hostToken: effectiveHostToken,
+          hostToken,
           hostPlayerId: playerId,
           maxSeats: requestedMaxSeats,
           createdAt: now,
@@ -284,15 +312,29 @@ export class InkwellRoom extends DurableObject<Env> {
       ws.send("__PONG");
       return;
     }
-    if (message.length > MAX_PACKET_BYTES) return;
+    if (message.length > MAX_PACKET_BYTES || encoder.encode(message).byteLength > MAX_PACKET_BYTES) return;
 
     const now = Date.now();
     const rl = this.rateMap.get(ws);
     if (!rl || now - rl.winStart > RATE_LIMIT_WINDOW_MS) {
-      this.rateMap.set(ws, { winStart: now, count: 1 });
+      // Decay strikes only after a calm period (> 3s without opening a new burst window)
+      const prevStrikes = rl ? (now - rl.winStart > RATE_LIMIT_WINDOW_MS * 3 ? Math.max(0, rl.strikes - 1) : rl.strikes) : 0;
+      this.rateMap.set(ws, { winStart: now, count: 1, strikes: prevStrikes });
     } else {
       rl.count += 1;
-      if (rl.count > RATE_LIMIT_MAX_MSGS) return;
+      if (rl.count > RATE_LIMIT_MAX_MSGS) {
+        if (rl.count === RATE_LIMIT_MAX_MSGS + 1) {
+          rl.strikes += 1;
+        }
+        if (rl.strikes >= RATE_LIMIT_STRIKE_LIMIT) {
+          try {
+            ws.close(4008, "RATE_LIMITED");
+          } catch {
+            // Ignore close failure
+          }
+        }
+        return;
+      }
     }
 
     const sender = ws.deserializeAttachment() as SocketMeta | null;
@@ -317,6 +359,9 @@ export class InkwellRoom extends DurableObject<Env> {
             delete meta.seatByPid[guestMeta.playerId];
             if (!meta.bannedPids.includes(guestMeta.playerId)) {
               meta.bannedPids.push(guestMeta.playerId);
+              if (meta.bannedPids.length > MAX_BANNED_PIDS) {
+                meta.bannedPids.splice(0, meta.bannedPids.length - MAX_BANNED_PIDS);
+              }
             }
           }
           try {
@@ -402,7 +447,8 @@ export class InkwellRoom extends DurableObject<Env> {
       code === 4003 ||
       code === 4004 ||
       code === 4005 ||
-      code === 4006
+      code === 4006 ||
+      code === 4008
     ) {
       return;
     }
@@ -507,25 +553,43 @@ export class InkwellRoom extends DurableObject<Env> {
 
 const worker = {
   async fetch(request: Request, env: Env): Promise<Response> {
-    if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: CORS_HEADERS });
-    }
     const url = new URL(request.url);
+    const origin = request.headers.get("Origin");
+
+    if (request.method === "OPTIONS") {
+      if (url.pathname === "/health" || url.pathname === "/") {
+        return new Response(null, { status: 204, headers: HEALTH_CORS_HEADERS });
+      }
+      if (!isAllowedOrigin(origin, env.ALLOWED_ORIGINS)) {
+        return new Response("Forbidden origin", { status: 403, headers: { Vary: "Origin" } });
+      }
+      return new Response(null, { status: 204, headers: buildRoomCorsHeaders(origin) });
+    }
+
     if (url.pathname === "/health" || url.pathname === "/") {
       return Response.json(
         { ok: true, service: "inkwell-relay", edge: "cloudflare-durable-objects", maxSeats: 4 },
-        { headers: CORS_HEADERS },
+        { headers: HEALTH_CORS_HEADERS },
       );
     }
 
-    const origin = request.headers.get("Origin");
     if (!isAllowedOrigin(origin, env.ALLOWED_ORIGINS)) {
-      return new Response("Forbidden origin", { status: 403, headers: CORS_HEADERS });
+      return new Response("Forbidden origin", { status: 403, headers: { Vary: "Origin" } });
     }
 
+    const roomCors = buildRoomCorsHeaders(origin);
     const match = url.pathname.match(/^\/room\/([A-Z0-9-]{4,16})$/i);
     if (!match) {
-      return new Response("Not found", { status: 404, headers: CORS_HEADERS });
+      return new Response("Not found", { status: 404, headers: roomCors });
+    }
+
+    // Reject non-WebSocket HTTP scans and invalid roles at edge before waking any Durable Object
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      return new Response("Expected WebSocket upgrade", { status: 426, headers: roomCors });
+    }
+    const role = url.searchParams.get("role");
+    if (role !== "host" && role !== "guest") {
+      return new Response("Invalid role", { status: 400, headers: roomCors });
     }
 
     const roomCode = match[1].toUpperCase();

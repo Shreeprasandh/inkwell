@@ -4,9 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DataConnection, Peer } from "peerjs";
 import {
   getMaxRemoteSeats,
+  QUICK_REACTION_TAGS,
   type ChatMessage,
   type GameId,
   type PartyScoreEntry,
+  type QuickReactionEvent,
+  type QuickReactionTag,
   type RemotePacket,
   type RemoteSeat,
   type RemoteSession,
@@ -94,6 +97,12 @@ export interface PeerRoomController {
   partyScores: PartyScoreEntry[];
   chatMessages: ChatMessage[];
   sendChat: (text: string, preset?: boolean) => void;
+  lastReaction: QuickReactionEvent | null;
+  sendReaction: (tag: QuickReactionTag) => void;
+  canReconnect: boolean;
+  reconnectRoomCode: string | null;
+  reconnectRoom: () => Promise<void>;
+  dismissReconnect: () => void;
   recordPartyResult: (matchKeyId: string, winnerSeat: SeatNumber | "DRAW", gameId: GameId) => void;
 }
 
@@ -130,6 +139,9 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
   const [transportMode, setTransportMode] = useState<"relay" | "webrtc" | "loopback" | null>(null);
   const [partyScores, setPartyScores] = useState<PartyScoreEntry[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [lastReaction, setLastReaction] = useState<QuickReactionEvent | null>(null);
+  const reactionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const localReactionAtRef = useRef<number>(0);
 
   const peerRef = useRef<Peer | null>(null);
   const connRef = useRef<DataConnection | null>(null);
@@ -163,6 +175,15 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
   useEffect(() => {
     externalCbRef.current = onPacketExternal;
   }, [onPacketExternal]);
+
+  const showReaction = useCallback((ev: QuickReactionEvent) => {
+    setLastReaction(ev);
+    if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
+    reactionTimerRef.current = setTimeout(() => {
+      setLastReaction(null);
+      reactionTimerRef.current = null;
+    }, 2800);
+  }, []);
 
   const syncSeatsState = useCallback((nextSeats: RemoteSeat[]) => {
     seatsRef.current = nextSeats;
@@ -664,6 +685,39 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         return;
       }
 
+      if (pkt.kind === "REACTION") {
+        if (!(QUICK_REACTION_TAGS as readonly string[]).includes(pkt.tag)) return;
+        const senderSeat = pkt.fromSeat ?? 1;
+        const now = Date.now();
+        if (roleRef.current === "host" && senderSeat >= 2) {
+          const lastAt = chatRateRef.current.get(senderSeat) ?? 0;
+          if (now - lastAt < 500) return;
+          chatRateRef.current.set(senderSeat, now);
+          const seatEntry = seatsRef.current.find((s) => s.seat === senderSeat);
+          const fromName = seatEntry?.name || `P${senderSeat}`;
+          const verified: RemotePacket = {
+            kind: "REACTION",
+            tag: pkt.tag,
+            fromSeat: senderSeat,
+            fromName,
+            ts: now,
+          };
+          seatsRef.current.forEach((s) => {
+            if (s.seat >= 2 && s.seat !== senderSeat && s.connected) {
+              sendPacketToSeat(s.seat, verified);
+            }
+          });
+          showReaction({ id: `${now}-${senderSeat}`, tag: pkt.tag, fromSeat: senderSeat, fromName, ts: now });
+          return;
+        }
+        const fromName =
+          pkt.fromName ||
+          seatsRef.current.find((s) => s.seat === senderSeat)?.name ||
+          (senderSeat === 1 ? "HOST" : `P${senderSeat}`);
+        showReaction({ id: `${now}-${senderSeat}`, tag: pkt.tag, fromSeat: senderSeat, fromName, ts: now });
+        return;
+      }
+
       if (pkt.kind === "CHAT") {
         const cleanText = String(pkt.text || "")
           .replace(/[^\x20-\x7E]/g, "")
@@ -781,6 +835,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
       removeHostSeatAndBroadcast,
       sendPacket,
       sendPacketToSeat,
+      showReaction,
       syncPartyScoresState,
       syncSeatsState,
       updateStatus,
@@ -1542,6 +1597,63 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     [appendChatMessage, sendPacket],
   );
 
+  const sendReaction = useCallback(
+    (tag: QuickReactionTag) => {
+      if (statusRef.current !== "connected" && statusRef.current !== "hosting") return;
+      if (!(QUICK_REACTION_TAGS as readonly string[]).includes(tag)) return;
+      const now = Date.now();
+      if (now - localReactionAtRef.current < 450) return;
+      localReactionAtRef.current = now;
+      const myName = getPrefsSnapshot().playerName;
+      const mySeat = localSeatRef.current;
+      showReaction({ id: `${now}-${mySeat}`, tag, fromSeat: mySeat, fromName: myName, ts: now });
+      sendPacket({ kind: "REACTION", tag, fromSeat: mySeat, fromName: myName, ts: now });
+    },
+    [sendPacket, showReaction],
+  );
+
+  const persistedForReconnect =
+    (status === "disconnected" || status === "error") && typeof window !== "undefined"
+      ? readPersistedRoomSession()
+      : null;
+  const reconnectRoomCode =
+    persistedForReconnect?.roomCode ||
+    ((status === "disconnected" || status === "error") && roomCode ? roomCode : null);
+  const canReconnect = Boolean(reconnectRoomCode && (status === "disconnected" || status === "error"));
+
+  const reconnectRoom = useCallback(async () => {
+    const saved = readPersistedRoomSession();
+    if (saved) {
+      if (saved.role === "host" && saved.hostToken) {
+        await hostRoom({
+          fixedCode: saved.roomCode,
+          maxSeats: saved.maxSeats,
+          hostToken: saved.hostToken,
+          localLoopback: saved.transportMode === "loopback",
+        });
+      } else {
+        await joinRoom(saved.roomCode);
+      }
+      return;
+    }
+    if (roomCodeRef.current) {
+      if (roleRef.current === "host" && hostTokenRef.current) {
+        await hostRoom({
+          fixedCode: roomCodeRef.current,
+          maxSeats: maxSeatsRef.current,
+          hostToken: hostTokenRef.current,
+        });
+      } else {
+        await joinRoom(roomCodeRef.current);
+      }
+    }
+  }, [hostRoom, joinRoom]);
+
+  const dismissReconnect = useCallback(() => {
+    clearPersistedRoomSession();
+    disconnect();
+  }, [disconnect]);
+
   const recordPartyResult = useCallback(
     (matchKeyId: string, winnerSeat: SeatNumber | "DRAW", gameId: GameId) => {
       if (roleRef.current !== "host" || !matchKeyId) return;
@@ -1626,6 +1738,9 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
       partyScores,
       chatMessages,
       sendChat,
+      lastReaction,
+      sendReaction,
+      reconnect: canReconnect ? () => { void reconnectRoom(); } : undefined,
     };
   }, [
     role,
@@ -1645,6 +1760,10 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     partyScores,
     chatMessages,
     sendChat,
+    lastReaction,
+    sendReaction,
+    canReconnect,
+    reconnectRoom,
   ]);
 
   return {
@@ -1666,6 +1785,12 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     partyScores,
     chatMessages,
     sendChat,
+    lastReaction,
+    sendReaction,
+    canReconnect,
+    reconnectRoomCode,
+    reconnectRoom,
+    dismissReconnect,
     recordPartyResult,
   };
 }

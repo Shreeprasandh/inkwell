@@ -31,6 +31,7 @@ import {
 import { useWakeLock } from "@/lib/platform/device";
 import { Launcher } from "@/components/Launcher";
 import { GameShell } from "@/components/GameShell";
+import { GameErrorBoundary } from "@/components/GameErrorBoundary";
 
 function StageLoading() {
   return (
@@ -539,18 +540,37 @@ export default function Home() {
         setExplicitScore(null);
       }}
     >
-      <GameComponent
-        key={matchKey}
-        config={config}
-        remote={remoteForGame}
-        roundIndex={roundIndex}
-        onStatusChange={setStatusLine}
-        onCommentary={(msg) => {
-          if (msg) setCommentary(msg);
+      <GameErrorBoundary
+        gameId={meta.id}
+        gameTitle={meta.title}
+        resetKey={matchKey}
+        onReboot={() => {
+          setMatchKey((k) => k + 1);
+          setStatusLine("READY");
+          setExplicitOutcome(null);
+          setExplicitScore(null);
         }}
-        onMatchEnd={handleGameMatchEnd}
-        onScoreChange={setExplicitScore}
-      />
+        onBack={() => {
+          if (typeof window !== "undefined" && window.history.state?.inkwellGame) {
+            window.history.back();
+            return;
+          }
+          handleBackToLauncher();
+        }}
+      >
+        <GameComponent
+          key={matchKey}
+          config={config}
+          remote={remoteForGame}
+          roundIndex={roundIndex}
+          onStatusChange={setStatusLine}
+          onCommentary={(msg) => {
+            if (msg) setCommentary(msg);
+          }}
+          onMatchEnd={handleGameMatchEnd}
+          onScoreChange={setExplicitScore}
+        />
+      </GameErrorBoundary>
     </GameShell>
   );
 }

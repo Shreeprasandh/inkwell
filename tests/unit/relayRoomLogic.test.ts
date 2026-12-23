@@ -81,7 +81,7 @@ vi.stubGlobal("WebSocketPair", function MockWebSocketPair(this: { 0: unknown; 1:
 
 vi.stubGlobal("Response", hoisted.MockResponse);
 
-import { InkwellRoom } from "@inkwell/relay-worker";
+import worker, { InkwellRoom, isAllowedOrigin } from "@inkwell/relay-worker";
 import { getMaxRemoteSeats } from "@/lib/ai/types";
 import { GAMES } from "@/lib/games/registry";
 
@@ -280,5 +280,57 @@ describe("Cloudflare InkwellRoom relay lifecycle & security", () => {
     expect(getMaxRemoteSeats("bingo")).toBe(4);
     expect(getMaxRemoteSeats("ludo")).toBe(4);
     expect(getMaxRemoteSeats("carrom")).toBe(4);
+  });
+
+  it("enforces strict origin allowlist, rejects un-tokenized new rooms (4000), pre-DO scans, and flood bursts (4008)", async () => {
+    expect(isAllowedOrigin("https://playinkwell.vercel.app")).toBe(true);
+    expect(isAllowedOrigin("https://inkwell-git-feat-abc.vercel.app")).toBe(true);
+    expect(isAllowedOrigin("https://vanguardz.in")).toBe(true);
+    expect(isAllowedOrigin("http://127.0.0.1:49211")).toBe(true);
+    expect(isAllowedOrigin("http://localhost:3000")).toBe(true);
+    expect(isAllowedOrigin("null")).toBe(false);
+    expect(isAllowedOrigin("https://evil-app.vercel.app")).toBe(false);
+    expect(isAllowedOrigin("https://other.workers.dev")).toBe(false);
+    expect(isAllowedOrigin("https://custom.example.com", "custom.example.com")).toBe(true);
+
+    // Pre-DO scan protection: non-WebSocket HTTP GET to /room/ABCD returns 426 without invoking DO
+    const getRoom = vi.fn();
+    const scanRes = (await worker.fetch(
+      new Request("https://relay.test/room/ABCD?role=host", {
+        headers: { Origin: "https://playinkwell.vercel.app" },
+      }),
+      { INKWELL_ROOM: { idFromName: vi.fn(), get: getRoom } } as never,
+    )) as unknown as { status: number; headers: Map<string, string> };
+    expect(scanRes.status).toBe(426);
+    expect(getRoom).not.toHaveBeenCalled();
+
+    // New host without hostToken is rejected cleanly (no legacy fallback)
+    const { room, connect } = createMockRoom();
+    const noTok = await connect({ role: "host", playerId: "INK-H-NEW", name: "HOST" });
+    expect(noTok.server.closed).toEqual({ code: 4000, reason: "MISSING_HOST_TOKEN" });
+
+    // Flood burst across 3 rate windows closes abusive socket with 4008 RATE_LIMITED
+    const host = await connect({
+      role: "host",
+      playerId: "INK-H-OK",
+      name: "HOST",
+      hostToken: "token-host-flood",
+      maxSeats: "2",
+    });
+    const guest = await connect({ role: "guest", playerId: "INK-G-SPAM", name: "SPAM" });
+    const fakeNow = vi.spyOn(Date, "now");
+    let t = 1_000_000;
+    for (let win = 0; win < 3; win++) {
+      fakeNow.mockReturnValue(t);
+      for (let i = 0; i < 47; i++) {
+        await room.webSocketMessage(
+          guest.server as never,
+          JSON.stringify({ kind: "CHAT", text: "x", ts: i }),
+        );
+      }
+      t += 1500;
+    }
+    expect(guest.server.closed).toEqual({ code: 4008, reason: "RATE_LIMITED" });
+    expect(host.server.closed).toBeNull();
   });
 });

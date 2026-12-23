@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { GAMES } from "@/lib/games/registry";
 import { sfx } from "@/lib/sound/sfx";
 
 export type LegalTab = "privacy" | "terms";
@@ -154,8 +155,8 @@ export function LegalModal({ tab, onChangeTab, onClose }: LegalModalProps) {
                 </p>
                 <p className="font-bold text-[#f2f2f2]">3. Original Implementation &amp; Non-Affiliation</p>
                 <p>
-                  The INKWELL ASCII Cell Engine, procedural audio engine, UI components, and all 34
-                  game implementations are original code by Shreeprasandh K. Classic public-domain
+                  The INKWELL ASCII Cell Engine, procedural audio engine, UI components, and all {GAMES.length}
+                  {" "}game implementations are original code by Shreeprasandh K. Classic public-domain
                   and tabletop mechanics are implemented independently without third-party assets or
                   endorsement from any board-game or video-game trademark holder.
                 </p>
