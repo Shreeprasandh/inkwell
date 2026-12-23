@@ -66,7 +66,7 @@ const nextConfig: NextConfig = {
             key: "Permissions-Policy",
             value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
           },
-          { key: "Content-Security-Policy-Report-Only", value: cspDirectives },
+          { key: "Content-Security-Policy", value: cspDirectives },
         ],
       },
       {
