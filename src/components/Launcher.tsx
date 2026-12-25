@@ -947,7 +947,20 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
       {showDownloads && <DownloadsModal onClose={() => setShowDownloads(false)} />}
       {showRules && <RulesModal onClose={() => setShowRules(false)} />}
       {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
-      {passportTab && <PassportModal initialTab={passportTab} onClose={() => setPassportTab(null)} />}
+      {passportTab && (
+        <PassportModal
+          initialTab={passportTab}
+          onClose={() => setPassportTab(null)}
+          onLaunchDaily={() => {
+            setPassportTab(null);
+            if (onLaunchDaily) {
+              onLaunchDaily(dailyGameId);
+            } else {
+              onLaunch(dailyGameId);
+            }
+          }}
+        />
+      )}
       {legalTab && (
         <LegalModal
           tab={legalTab}

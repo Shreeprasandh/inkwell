@@ -4,7 +4,10 @@ import { useEffect, useState } from "react";
 import {
   formatFramedHandle,
   FREE_FELT_THEMES,
+  FREE_SOUND_PACKS,
+  getCollectorSetProgress,
   getEloTierLabel,
+  resolveFeltStageStyle,
   SEASON_MAX_TIER,
   SEASON_MILESTONES,
   SEASON_XP_PER_TIER,
@@ -14,6 +17,7 @@ import {
   type FxSkinId,
   type ProfileFrameId,
   type ShopCatalogItem,
+  type SoundPackId,
 } from "@/lib/economy/catalog";
 import {
   addFriendByCode,
@@ -41,9 +45,12 @@ export type PassportTab = "PASSPORT" | "SHOP" | "BOUNTIES" | "SEASON" | "FRIENDS
 interface PassportModalProps {
   initialTab?: PassportTab;
   onClose: () => void;
+  onLaunchDaily?: () => void;
 }
 
-export function PassportModal({ initialTab = "PASSPORT", onClose }: PassportModalProps) {
+type ShopFilter = "ALL" | "FELTS" | "AUDIO" | "FX_FRAMES" | "SETS" | "PACKS";
+
+export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily }: PassportModalProps) {
   const passport = useCloudPassport();
   const prefs = useInkwellPrefs();
   const localStats = useGameStats();
@@ -52,7 +59,8 @@ export function PassportModal({ initialTab = "PASSPORT", onClose }: PassportModa
   const dailyStreak = getDailyStreakState(dailyStats, getUtcDateKey());
 
   const [tab, setTab] = useState<PassportTab>(initialTab);
-  const [shopFilter, setShopFilter] = useState<"ALL" | "COSMETICS" | "PACKS">("ALL");
+  const [shopFilter, setShopFilter] = useState<ShopFilter>("ALL");
+  const [previewItem, setPreviewItem] = useState<ShopCatalogItem | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [draftHandle, setDraftHandle] = useState<string | null>(null);
@@ -128,12 +136,14 @@ export function PassportModal({ initialTab = "PASSPORT", onClose }: PassportModa
     if (item.category === "frame") return prefs.profileFrame === item.cosmeticKey;
     if (item.category === "signet") return prefs.signet === item.cosmeticKey;
     if (item.category === "title") return prefs.profileTitle === item.cosmeticKey;
+    if (item.category === "sound") return prefs.soundPack === item.cosmeticKey;
     return false;
   };
 
   const handleEquipItem = async (item: ShopCatalogItem) => {
     sfx.click();
     if (!passport.signedIn) return;
+    setPreviewItem(null);
     setBusyKey(`equip:${item.sku}`);
     const patch: Parameters<typeof equipPassportLoadout>[0] = {};
     if (item.category === "felt") patch.felt = item.cosmeticKey as ExtendedFeltTheme;
@@ -141,13 +151,34 @@ export function PassportModal({ initialTab = "PASSPORT", onClose }: PassportModa
     if (item.category === "frame") patch.frame = item.cosmeticKey as ProfileFrameId;
     if (item.category === "signet") patch.signet = item.cosmeticKey;
     if (item.category === "title") patch.title = item.cosmeticKey ?? null;
+    if (item.category === "sound") patch.soundPack = item.cosmeticKey as SoundPackId;
     const res = await equipPassportLoadout(patch);
     setBusyKey(null);
+    if (res.ok && item.category === "sound") {
+      sfx.previewPack(item.cosmeticKey as SoundPackId);
+    }
     setNotice(
       res.ok
         ? { kind: "ok", text: `Equipped ${item.title} across all 59 games.` }
         : { kind: "err", text: res.error ?? "Equip failed." },
     );
+  };
+
+  const handleEquipStandard = async (
+    label: string,
+    patch: Parameters<typeof equipPassportLoadout>[0],
+    previewAudio?: SoundPackId,
+  ) => {
+    sfx.click();
+    setPreviewItem(null);
+    setNotice({ kind: "ok", text: `Applied ${label} across all 59 games.` });
+    if (previewAudio) {
+      sfx.previewPack(previewAudio);
+    }
+    const res = await equipPassportLoadout(patch);
+    if (!res.ok) {
+      setNotice({ kind: "err", text: res.error ?? `Could not sync ${label}.` });
+    }
   };
 
   const handleClaimBounty = async (bountyId: string) => {
@@ -169,7 +200,38 @@ export function PassportModal({ initialTab = "PASSPORT", onClose }: PassportModa
 
   const eloInfo = getEloTierLabel(profile?.elo_rating ?? 1200);
   const cosmeticItems = SHOP_CATALOG.filter((i) => !i.isComingSoon && i.category !== "gem_pack");
+  const filteredCosmetics = cosmeticItems.filter((item) => {
+    if (shopFilter === "FELTS") return item.category === "felt";
+    if (shopFilter === "AUDIO") return item.category === "sound";
+    if (shopFilter === "FX_FRAMES")
+      return item.category === "fx" || item.category === "frame" || item.category === "signet" || item.category === "title" || item.category === "utility";
+    return true;
+  });
   const packItems = SHOP_CATALOG.filter((i) => i.category === "gem_pack");
+  const collectorSets = getCollectorSetProgress(passport.inventory);
+
+  const activeHandle = profile?.handle ?? prefs.playerName;
+  const previewFelt =
+    previewItem?.category === "felt" && previewItem.cosmeticKey
+      ? previewItem.cosmeticKey
+      : prefs.feltTheme;
+  const previewFrame =
+    previewItem?.category === "frame" && previewItem.cosmeticKey
+      ? previewItem.cosmeticKey
+      : prefs.profileFrame;
+  const previewSignet =
+    previewItem?.category === "signet" && previewItem.cosmeticKey
+      ? previewItem.cosmeticKey
+      : prefs.signet;
+  const previewTitle =
+    previewItem?.category === "title" && previewItem.cosmeticKey
+      ? previewItem.cosmeticKey
+      : prefs.profileTitle;
+  const previewSound =
+    previewItem?.category === "sound" && previewItem.cosmeticKey
+      ? (previewItem.cosmeticKey as SoundPackId)
+      : prefs.soundPack;
+  const previewStage = resolveFeltStageStyle(previewFelt, "#090909");
 
   return (
     <div
@@ -217,6 +279,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose }: PassportModa
               type="button"
               onClick={() => {
                 sfx.click();
+                setPreviewItem(null);
                 setTab(t);
               }}
               className={`px-2.5 py-1.5 text-[11px] font-bold tracking-wider border-b-2 transition-colors cursor-pointer ${
@@ -437,43 +500,145 @@ export function PassportModal({ initialTab = "PASSPORT", onClose }: PassportModa
                 )}
               </section>
 
-              {/* Standard Issue Quick Reset */}
-              {passport.signedIn && (
-                <section className="border border-[#1f1f1f] bg-[#0d0d0d] p-3.5 space-y-2">
-                  <div className="text-[10px] tracking-[0.18em] text-[#858585] font-bold">
-                    STANDARD ISSUE LOADOUT (FREE DEFAULTS)
+              {/* Standard Issue Quick Reset (Instant Optimistic for Guests & Cloud Passports) */}
+              <section className="border border-[#242424] bg-[#0d0d0d] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] tracking-[0.18em] text-[#f5c451] font-bold">
+                      STANDARD ISSUE LOADOUT (FREE · INSTANT)
+                    </div>
+                    <p className="text-[10px] text-[#858585]">
+                      Applies immediately across all 59 stages{passport.signedIn ? " & syncs to Cloud Passport" : " (local guest mode)"}.
+                    </p>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {FREE_FELT_THEMES.map((ft) => (
-                      <button
-                        key={ft.id}
-                        type="button"
-                        onClick={async () => {
-                          sfx.click();
-                          await equipPassportLoadout({ felt: ft.id });
-                        }}
-                        className={`px-2.5 py-1 text-[10px] border cursor-pointer ${
-                          prefs.feltTheme === ft.id
-                            ? "border-[#f5c451] text-[#f5c451] font-bold"
-                            : "border-[#2a2a2a] text-[#a3a3a3] hover:text-[#ededed]"
-                        }`}
-                      >
-                        {ft.label}
-                      </button>
-                    ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleEquipStandard(
+                        "Standard Issue Defaults",
+                        {
+                          felt: "obsidian",
+                          fx: "default",
+                          frame: "default",
+                          soundPack: "standard",
+                          signet: "◈",
+                          title: null,
+                        },
+                        "standard",
+                      )
+                    }
+                    className="px-2.5 py-1 text-[10px] font-bold border border-[#2e2e2e] text-[#d4d4d4] hover:border-[#f5c451] hover:text-[#f5c451] active:scale-[0.97] cursor-pointer"
+                  >
+                    [ ↺ RESET ALL TO STANDARD ]
+                  </button>
+                </div>
+
+                {/* Live Mini Stage Preview */}
+                <div
+                  className="border p-3 flex flex-wrap items-center justify-between gap-2 transition-colors"
+                  style={{
+                    backgroundColor: previewStage.backgroundColor,
+                    backgroundImage: previewStage.backgroundImage,
+                    backgroundSize: "100% 100%, 20px 20px, 20px 20px",
+                    borderColor: previewStage.borderTint ?? "#2e2e2e",
+                  }}
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-[9px] tracking-[0.16em] text-[#a3a3a3]">
+                      LIVE TABLE PREVIEW · {previewStage.label}
+                    </div>
+                    <div className="text-xs font-bold text-[#f5c451] truncate">
+                      {previewSignet} {formatFramedHandle(activeHandle, previewFrame)}
+                      {previewTitle ? (
+                        <span className="ml-2 text-[10px] text-[#d4d4d4] font-normal">
+                          · {previewTitle}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[10px]">
+                    <span className="px-2 py-0.5 border border-[#2e2e2e] bg-[#070707]/85 text-[#ededed]">
+                      ♪ {previewSound.replace(/_/g, " ").toUpperCase()}
+                    </span>
                     <button
                       type="button"
-                      onClick={async () => {
-                        sfx.click();
-                        await equipPassportLoadout({ fx: "default", frame: "default", title: null });
-                      }}
-                      className="px-2.5 py-1 text-[10px] border border-[#2a2a2a] text-[#858585] hover:text-[#ededed] cursor-pointer"
+                      onClick={() => sfx.previewPack(previewSound)}
+                      className="px-2 py-0.5 border border-[#f5c451]/60 bg-[#070707]/85 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] active:scale-[0.97] cursor-pointer font-bold"
                     >
-                      [ RESET FX / FRAME ]
+                      [ ▶ TEST SFX ]
                     </button>
                   </div>
-                </section>
-              )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-[10px] text-[#858585] font-bold tracking-wider">FREE TABLE FELTS</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FREE_FELT_THEMES.map((ft) => {
+                      const active = prefs.feltTheme === ft.id;
+                      return (
+                        <button
+                          key={ft.id}
+                          type="button"
+                          onClick={() => void handleEquipStandard(ft.label, { felt: ft.id })}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[10px] border active:scale-[0.97] transition-all cursor-pointer ${
+                            active
+                              ? "border-[#f5c451] bg-[#f5c451]/15 text-[#f5c451] font-bold"
+                              : "border-[#2a2a2a] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#404040]"
+                          }`}
+                        >
+                          <span
+                            className="inline-block w-2 h-2 border border-white/20"
+                            style={{ backgroundColor: ft.accent }}
+                          />
+                          <span>{active ? `✓ ${ft.label}` : ft.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-[10px] text-[#858585] font-bold tracking-wider">FREE AUDIO PROFILE</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FREE_SOUND_PACKS.map((sp) => {
+                      const active = prefs.soundPack === sp.id;
+                      return (
+                        <button
+                          key={sp.id}
+                          type="button"
+                          onClick={() =>
+                            void handleEquipStandard(sp.label, { soundPack: sp.id }, sp.id)
+                          }
+                          className={`px-2.5 py-1.5 text-[10px] border active:scale-[0.97] transition-all cursor-pointer ${
+                            active
+                              ? "border-[#f5c451] bg-[#f5c451]/15 text-[#f5c451] font-bold"
+                              : "border-[#2a2a2a] text-[#a3a3a3] hover:text-[#ededed]"
+                          }`}
+                        >
+                          {active ? `✓ ♪ ${sp.label}` : `♪ ${sp.label}`}
+                        </button>
+                      );
+                    })}
+                    {(prefs.fxSkin !== "default" ||
+                      prefs.profileFrame !== "default" ||
+                      prefs.profileTitle !== null) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleEquipStandard("Default Frame & FX", {
+                            fx: "default",
+                            frame: "default",
+                            title: null,
+                          })
+                        }
+                        className="px-2.5 py-1.5 text-[10px] border border-[#2a2a2a] text-[#a3a3a3] hover:text-[#ededed] active:scale-[0.97] cursor-pointer"
+                      >
+                        [ CLEAR FRAME / FX ]
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </section>
             </>
           )}
 
@@ -553,61 +718,169 @@ export function PassportModal({ initialTab = "PASSPORT", onClose }: PassportModa
               <div className="flex flex-wrap items-center justify-between gap-2 border border-[#1f1f1f] bg-[#0d0d0d] px-3.5 py-2.5">
                 <div>
                   <div className="text-[10px] tracking-[0.18em] text-[#f5c451] font-bold">
-                    OBSIDIAN EXCHANGE · COSMETICS ONLY
+                    OBSIDIAN EXCHANGE · LIVE PREVIEW &amp; AUDIO SHOP
                   </div>
                   <p className="text-[11px] text-[#858585]">
-                    Zero Pay-to-Win guarantee: Gems unlock live felt themes, FX bursts, frames & shields — never gameplay power.
+                    Zero Pay-to-Win: Unlock live Felt tables, playable Web Audio SFX packs, frames, FX &amp; collector sets.
                   </p>
                 </div>
-                <div className="flex items-center gap-1">
-                  {(["ALL", "COSMETICS", "PACKS"] as const).map((f) => (
+                <div className="flex flex-wrap items-center gap-1">
+                  {(
+                    [
+                      { id: "ALL", label: "ALL" },
+                      { id: "AUDIO", label: "AUDIO" },
+                      { id: "FELTS", label: "FELTS" },
+                      { id: "FX_FRAMES", label: "FX & FRAMES" },
+                      { id: "SETS", label: "SETS" },
+                      { id: "PACKS", label: "PACKS" },
+                    ] as const
+                  ).map((f) => (
                     <button
-                      key={f}
+                      key={f.id}
                       type="button"
                       onClick={() => {
                         sfx.click();
-                        setShopFilter(f);
+                        setShopFilter(f.id);
                       }}
-                      className={`px-2 py-1 text-[10px] border cursor-pointer ${
-                        shopFilter === f
-                          ? "border-[#f5c451] text-[#f5c451] font-bold"
-                          : "border-[#242424] text-[#858585]"
+                      className={`px-2 py-1 text-[10px] border active:scale-[0.97] cursor-pointer ${
+                        shopFilter === f.id
+                          ? "border-[#f5c451] bg-[#f5c451]/12 text-[#f5c451] font-bold"
+                          : "border-[#242424] text-[#858585] hover:text-[#ededed]"
                       }`}
                     >
-                      {f}
+                      {f.label}
                     </button>
                   ))}
                 </div>
               </div>
 
-              {shopFilter !== "PACKS" && (
+              {/* Interactive Live Shop Preview Bar */}
+              <div
+                className="border p-3 flex flex-wrap items-center justify-between gap-2 transition-colors"
+                style={{
+                  backgroundColor: previewStage.backgroundColor,
+                  backgroundImage: previewStage.backgroundImage,
+                  backgroundSize: "100% 100%, 20px 20px, 20px 20px",
+                  borderColor: previewStage.borderTint ?? "#2e2e2e",
+                }}
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <div className="text-[9px] tracking-[0.16em] text-[#a3a3a3]">
+                    {previewItem ? `PREVIEWING: ${previewItem.title}` : `EQUIPPED STAGE: ${previewStage.label}`}
+                  </div>
+                  <div className="text-xs font-bold text-[#f5c451] truncate">
+                    {previewSignet} {formatFramedHandle(activeHandle, previewFrame)}
+                    {previewTitle ? (
+                      <span className="ml-2 text-[10px] text-[#d4d4d4] font-normal">
+                        · {previewTitle}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => sfx.previewPack(previewSound)}
+                    className="px-2 py-1 text-[10px] font-bold border border-[#f5c451]/60 bg-[#070707]/85 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] active:scale-[0.97] cursor-pointer"
+                  >
+                    [ ▶ TEST {previewSound.replace(/_/g, " ").toUpperCase()} ]
+                  </button>
+                  {previewItem && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.click();
+                        setPreviewItem(null);
+                      }}
+                      className="px-2 py-1 text-[10px] border border-[#2e2e2e] bg-[#070707]/85 text-[#a3a3a3] hover:text-white cursor-pointer"
+                    >
+                      [ CLEAR PREVIEW ]
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {(shopFilter === "SETS" || shopFilter === "ALL") && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {collectorSets.map((setDef) => (
+                    <div
+                      key={setDef.id}
+                      className="border border-[#242424] bg-[#0b0b0b] p-2.5 space-y-1.5"
+                      style={setDef.complete ? { borderColor: `${setDef.accent}99` } : undefined}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-bold truncate" style={{ color: setDef.accent }}>
+                          {setDef.title}
+                        </span>
+                        <span className="text-[10px] font-bold tabular-nums text-[#ededed] shrink-0">
+                          {setDef.ownedCount}/{setDef.total}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-[#858585] leading-snug">{setDef.subtitle}</p>
+                      <div className="w-full h-1 bg-[#161616] overflow-hidden">
+                        <div
+                          className="h-full transition-all duration-300"
+                          style={{
+                            width: `${Math.round((setDef.ownedCount / setDef.total) * 100)}%`,
+                            backgroundColor: setDef.complete ? "#4ade80" : setDef.accent,
+                          }}
+                        />
+                      </div>
+                      <div className="text-[9px] tracking-wider font-bold text-[#a3a3a3]">
+                        {setDef.complete ? `✓ UNLOCKED: ${setDef.rewardBadge}` : `SET REWARD: ${setDef.rewardBadge}`}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {shopFilter !== "PACKS" && shopFilter !== "SETS" && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {cosmeticItems.map((item) => {
+                  {filteredCosmetics.map((item) => {
                     const owned = item.category !== "utility" && ownedSet.has(item.sku);
                     const equipped = owned && isEquipped(item);
-                    const canAfford = Boolean(profile && item.gemPrice !== null && profile.gems_balance >= item.gemPrice);
+                    const isPreviewing = previewItem?.sku === item.sku;
+                    const deficit =
+                      profile && item.gemPrice !== null
+                        ? Math.max(0, item.gemPrice - profile.gems_balance)
+                        : 0;
+                    const canAfford = Boolean(
+                      profile && item.gemPrice !== null && profile.gems_balance >= item.gemPrice,
+                    );
+                    const previewable =
+                      item.category === "felt" ||
+                      item.category === "frame" ||
+                      item.category === "signet" ||
+                      item.category === "title" ||
+                      item.category === "sound";
                     return (
                       <div
                         key={item.sku}
-                        className="border border-[#242424] bg-[#0d0d0d] p-3 flex flex-col justify-between gap-2.5 hover:border-[#3c3c3c] transition-colors"
+                        className={`border bg-[#0d0d0d] p-3 flex flex-col justify-between gap-2.5 transition-colors ${
+                          equipped
+                            ? "border-[#14532d] bg-[#052e16]/15"
+                            : isPreviewing
+                              ? "border-[#f5c451]"
+                              : "border-[#242424] hover:border-[#3c3c3c]"
+                        }`}
                       >
                         <div className="space-y-1">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-[#f2f2f2] flex items-center gap-1.5">
+                            <span className="font-bold text-[#f2f2f2] flex items-center gap-1.5 min-w-0">
                               <span
                                 className="inline-block w-2.5 h-2.5 shrink-0"
                                 style={{ backgroundColor: item.previewSwatch }}
                               />
-                              <span>{item.title}</span>
+                              <span className="truncate">{item.title}</span>
                             </span>
-                            <span className="text-[10px] px-1.5 py-0.5 border border-[#242424] text-[#858585] uppercase">
+                            <span className="text-[10px] px-1.5 py-0.5 border border-[#242424] text-[#858585] uppercase shrink-0">
                               {item.category}
                             </span>
                           </div>
                           <p className="text-[11px] text-[#858585] leading-relaxed">{item.description}</p>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#181818]">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-[#181818]">
                           <span className="text-[11px] font-bold text-[#f5c451] tabular-nums">
                             {owned
                               ? item.category === "utility"
@@ -616,37 +889,80 @@ export function PassportModal({ initialTab = "PASSPORT", onClose }: PassportModa
                               : `◈ ${item.gemPrice} GEMS`}
                           </span>
 
-                          {owned && item.category !== "utility" ? (
-                            <button
-                              type="button"
-                              disabled={equipped || busyKey === `equip:${item.sku}`}
-                              onClick={() => void handleEquipItem(item)}
-                              className={`px-2.5 py-1 text-[10px] font-bold border cursor-pointer ${
-                                equipped
-                                  ? "border-[#14532d] bg-[#052e16]/40 text-[#4ade80] cursor-default"
-                                  : "border-[#f5c451]/70 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707]"
-                              }`}
-                            >
-                              {equipped ? "[ ✓ EQUIPPED ]" : "[ EQUIP ]"}
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={busyKey === item.sku}
-                              onClick={() => void handleBuyItem(item)}
-                              className={`px-2.5 py-1 text-[10px] font-bold border cursor-pointer ${
-                                !passport.signedIn || canAfford
-                                  ? "border-[#f5c451] bg-[#f5c451]/12 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707]"
-                                  : "border-[#2e2e2e] text-[#707070] hover:border-[#7f1d1d]"
-                              }`}
-                            >
-                              {busyKey === item.sku
-                                ? "[ BUYING... ]"
-                                : item.category === "utility" && profile && profile.extra_shields > 0
-                                  ? `[ BUY +1 (${profile.extra_shields} HELD) ]`
-                                  : `[ BUY ${item.gemPrice} ◈ ]`}
-                            </button>
-                          )}
+                          <div className="flex items-center gap-1">
+                            {item.category === "sound" && item.cosmeticKey && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPreviewItem(item);
+                                  sfx.previewPack(item.cosmeticKey as SoundPackId);
+                                }}
+                                className="px-2 py-1 text-[10px] font-bold border border-[#2e2e2e] text-[#38bdf8] hover:border-[#38bdf8] active:scale-[0.97] cursor-pointer"
+                              >
+                                [ ▶ HEAR ]
+                              </button>
+                            )}
+                            {previewable && item.category !== "sound" && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  sfx.click();
+                                  setPreviewItem(isPreviewing ? null : item);
+                                }}
+                                className={`px-2 py-1 text-[10px] border active:scale-[0.97] cursor-pointer ${
+                                  isPreviewing
+                                    ? "border-[#f5c451] text-[#f5c451] font-bold"
+                                    : "border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed]"
+                                }`}
+                              >
+                                {isPreviewing ? "[ VIEWING ]" : "[ PREVIEW ]"}
+                              </button>
+                            )}
+
+                            {owned && item.category !== "utility" ? (
+                              <button
+                                type="button"
+                                disabled={equipped || busyKey === `equip:${item.sku}`}
+                                onClick={() => void handleEquipItem(item)}
+                                className={`px-2.5 py-1 text-[10px] font-bold border active:scale-[0.97] cursor-pointer ${
+                                  equipped
+                                    ? "border-[#14532d] bg-[#052e16]/40 text-[#4ade80] cursor-default"
+                                    : "border-[#f5c451]/70 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707]"
+                                }`}
+                              >
+                                {equipped ? "[ ✓ EQUIPPED ]" : "[ EQUIP ]"}
+                              </button>
+                            ) : passport.signedIn && !canAfford && deficit > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  sfx.click();
+                                  if (onLaunchDaily) {
+                                    onLaunchDaily();
+                                  } else {
+                                    setTab("BOUNTIES");
+                                  }
+                                }}
+                                title="Short on Gems — jump to Daily (+35 ◈) or Bounties"
+                                className="px-2 py-1 text-[10px] font-bold border border-[#854d0e] bg-[#422006]/25 text-[#fde68a] hover:border-[#f5c451] hover:text-[#f5c451] active:scale-[0.97] cursor-pointer"
+                              >
+                                {onLaunchDaily ? `[ NEED +${deficit} ◈ · PLAY DAILY ]` : `[ NEED +${deficit} ◈ ]`}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busyKey === item.sku}
+                                onClick={() => void handleBuyItem(item)}
+                                className="px-2.5 py-1 text-[10px] font-bold border border-[#f5c451] bg-[#f5c451]/12 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] active:scale-[0.97] cursor-pointer"
+                              >
+                                {busyKey === item.sku
+                                  ? "[ BUYING... ]"
+                                  : item.category === "utility" && profile && profile.extra_shields > 0
+                                    ? `[ BUY +1 (${profile.extra_shields} HELD) ]`
+                                    : `[ BUY ${item.gemPrice} ◈ ]`}
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -654,7 +970,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose }: PassportModa
                 </div>
               )}
 
-              {shopFilter !== "COSMETICS" && (
+              {(shopFilter === "PACKS" || shopFilter === "ALL") && (
                 <div className="space-y-2 pt-1">
                   <div className="flex items-center justify-between text-[10px] tracking-[0.16em] text-[#858585] font-bold">
                     <span>REAL-MONEY GEM PACKS</span>

@@ -544,6 +544,7 @@ export function GameShell({
   const frame = FRAME_CONFIG[game.category];
   const feltStyle = resolveFeltStageStyle(prefs.feltTheme, frame.surfaceBg);
   const stageAccent = feltStyle.borderTint ?? game.palette.primary;
+  const trimAccent = feltStyle.borderTint ?? game.palette.accent;
   const isSoloArcade = game.capabilities.mode === "solo-arcade";
   const showDialogueBox = game.capabilities.mode !== "solo-arcade" || Boolean(commentary);
 
@@ -1100,19 +1101,21 @@ export function GameShell({
           }`}
           style={{
             backgroundColor: feltStyle.backgroundColor,
+            backgroundImage: feltStyle.backgroundImage,
+            backgroundSize: "100% 100%, 24px 24px, 24px 24px",
             borderColor:
               fxPulse?.kind === "damage" || fxPulse?.kind === "explosion" || fxPulse?.kind === "bust"
                 ? "#f43f5e"
                 : fxPulse
                   ? stageAccent
-                  : `${stageAccent}62`,
+                  : `${stageAccent}88`,
             boxShadow: fxPulse
               ? `0 0 28px -6px ${
                   fxPulse.kind === "damage" || fxPulse.kind === "explosion" || fxPulse.kind === "bust"
                     ? "#f43f5e"
                     : stageAccent
                 }77`
-              : `0 0 36px -18px ${stageAccent}38`,
+              : `inset 0 0 42px ${feltStyle.glowColor}, 0 0 36px -18px ${stageAccent}48`,
           }}
         >
           {fxPulse?.label && (
@@ -1141,7 +1144,7 @@ export function GameShell({
             style={{
               borderWidth: frame.innerBorderStyle === "double" ? 3 : 1,
               borderStyle: frame.innerBorderStyle,
-              borderColor: `${game.palette.primary}26`,
+              borderColor: `${stageAccent}38`,
             }}
           />
 
@@ -1150,12 +1153,20 @@ export function GameShell({
             aria-hidden="true"
             className="pointer-events-none absolute top-2 inset-x-5 flex items-center justify-between text-[10px] tracking-[0.14em] select-none"
           >
-            <span className="truncate pr-2" style={{ color: `${game.palette.primary}cc` }}>
+            <span className="truncate pr-2" style={{ color: `${trimAccent}dd` }}>
               {frame.ruleGlyph} {frame.badge} · {GAME_CABINET_LABEL[game.id]}
             </span>
             <span className="flex items-center gap-1.5 shrink-0">
-              <span style={{ color: game.palette.primary }}>●</span>
-              <span style={{ color: game.palette.accent }}>●</span>
+              {prefs.feltTheme !== "obsidian" && (
+                <span
+                  className="hidden sm:inline text-[9px] px-1 border"
+                  style={{ borderColor: `${trimAccent}55`, color: trimAccent }}
+                >
+                  {feltStyle.label}
+                </span>
+              )}
+              <span style={{ color: stageAccent }}>●</span>
+              <span style={{ color: trimAccent }}>●</span>
               <span className="text-[#858585]">#{game.code}</span>
             </span>
           </div>
@@ -1164,28 +1175,28 @@ export function GameShell({
           <span
             aria-hidden="true"
             className="absolute top-1 left-1.5 text-xs font-bold leading-none select-none pointer-events-none"
-            style={{ color: game.palette.accent }}
+            style={{ color: trimAccent }}
           >
             {frame.corners[0]}
           </span>
           <span
             aria-hidden="true"
             className="absolute top-1 right-1.5 text-xs font-bold leading-none select-none pointer-events-none"
-            style={{ color: game.palette.accent }}
+            style={{ color: trimAccent }}
           >
             {frame.corners[1]}
           </span>
           <span
             aria-hidden="true"
             className="absolute bottom-1 left-1.5 text-xs font-bold leading-none select-none pointer-events-none"
-            style={{ color: game.palette.accent }}
+            style={{ color: trimAccent }}
           >
             {frame.corners[2]}
           </span>
           <span
             aria-hidden="true"
             className="absolute bottom-1 right-1.5 text-xs font-bold leading-none select-none pointer-events-none"
-            style={{ color: game.palette.accent }}
+            style={{ color: trimAccent }}
           >
             {frame.corners[3]}
           </span>

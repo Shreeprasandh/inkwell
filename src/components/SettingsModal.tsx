@@ -8,7 +8,6 @@ import {
   resetAllStats,
   setAudioVolumes,
   setCrtPref,
-  setFeltThemePref,
   setFxColorMode,
   setMusicPref,
   setPlayerName,
@@ -23,6 +22,7 @@ import {
   type ReducedMotionPref,
 } from "@/lib/games/stats";
 import { computeEarnedBadges } from "@/lib/games/achievements";
+import { equipPassportLoadout } from "@/lib/economy/passportStore";
 import { audioBus } from "@/lib/sound/audioBus";
 import { copyTextWithFallback } from "@/lib/platform/device";
 import { sfx } from "@/lib/sound/sfx";
@@ -365,7 +365,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                       type="button"
                       onClick={() => {
                         sfx.click();
-                        setFeltThemePref(ft.id);
+                        void equipPassportLoadout({ felt: ft.id });
                       }}
                       className={`px-2 py-0.5 text-[10px] border cursor-pointer ${
                         prefs.feltTheme === ft.id

@@ -78,9 +78,7 @@ export async function GET() {
 
   const { data: existingProfile, error: profErr } = await db
     .from("profiles")
-    .select(
-      "id, handle, public_code, signet, equipped_felt, equipped_fx, equipped_frame, equipped_title, gems_balance, elo_rating, ranked_wins, ranked_losses, ranked_draws, total_wins, total_played, daily_streak, best_daily_streak, last_daily_date, last_shield_date, extra_shields, guest_migrated_at",
-    )
+    .select("*")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -116,9 +114,7 @@ export async function GET() {
         { id: user.id, handle: cleanHandle, public_code: `INK-${suffix}` },
         { onConflict: "id" },
       )
-      .select(
-        "id, handle, public_code, signet, equipped_felt, equipped_fx, equipped_frame, equipped_title, gems_balance, elo_rating, ranked_wins, ranked_losses, ranked_draws, total_wins, total_played, daily_streak, best_daily_streak, last_daily_date, last_shield_date, extra_shields, guest_migrated_at",
-      )
+      .select("*")
       .single();
     profile = created ?? null;
   }

@@ -2,9 +2,10 @@
 
 import { useSyncExternalStore } from "react";
 import type { GameId, MatchEndOutcome } from "@/lib/ai/types";
-import type { ExtendedFeltTheme, FxSkinId, ProfileFrameId } from "@/lib/economy/catalog";
+import type { ExtendedFeltTheme, FxSkinId, ProfileFrameId, SoundPackId } from "@/lib/economy/catalog";
 import { getBrowserSupabaseClient } from "@/lib/supabase/client";
 import {
+  getPrefsSnapshot,
   getStatsSnapshot,
   setFeltThemePref,
   setFxSkinPref,
@@ -12,6 +13,7 @@ import {
   setProfileFramePref,
   setProfileTitlePref,
   setSignetPref,
+  setSoundPackPref,
 } from "@/lib/games/stats";
 
 export interface CloudProfile {
@@ -23,6 +25,7 @@ export interface CloudProfile {
   equipped_fx: FxSkinId;
   equipped_frame: ProfileFrameId;
   equipped_title: string | null;
+  equipped_sound_pack?: SoundPackId;
   gems_balance: number;
   elo_rating: number;
   ranked_wins: number;
@@ -122,6 +125,9 @@ function applyCloudLoadoutLocally(profile: CloudProfile | null) {
   setFxSkinPref(profile.equipped_fx);
   setProfileFramePref(profile.equipped_frame);
   setProfileTitlePref(profile.equipped_title ?? null);
+  if (profile.equipped_sound_pack) {
+    setSoundPackPref(profile.equipped_sound_pack);
+  }
 }
 
 export async function refreshCloudPassport(): Promise<CloudPassportState> {
@@ -276,7 +282,23 @@ export async function purchaseShopItem(
   if (!res.ok) {
     return { ok: false, error: body.error?.message ?? "Purchase failed." };
   }
-  await refreshCloudPassport();
+  // Apply updated balance & inventory immediately without blocking on a 7-query reload
+  const nextInventory =
+    sku === "utility_streak_shield" || state.inventory.includes(sku)
+      ? state.inventory
+      : [...state.inventory, sku];
+  setState({
+    inventory: nextInventory,
+    profile: state.profile
+      ? {
+          ...state.profile,
+          gems_balance: typeof body.gemsBalance === "number" ? body.gemsBalance : state.profile.gems_balance,
+          extra_shields:
+            typeof body.extraShields === "number" ? body.extraShields : state.profile.extra_shields,
+        }
+      : state.profile,
+  });
+  void refreshCloudPassport();
   return { ok: true, gemsBalance: body.gemsBalance };
 }
 
@@ -287,7 +309,43 @@ export async function equipPassportLoadout(patch: {
   fx?: FxSkinId;
   frame?: ProfileFrameId;
   title?: string | null;
+  soundPack?: SoundPackId;
 }): Promise<{ ok: boolean; error?: string }> {
+  const prevPrefs = getPrefsSnapshot();
+  const prevProfile = state.profile;
+
+  // 1. Frame-0 optimistic local & store update (works identically for guests + Instant UI)
+  if (patch.handle !== undefined && patch.handle.trim().length >= 3) {
+    setPlayerName(patch.handle.trim().toUpperCase().slice(0, 18));
+  }
+  if (patch.signet !== undefined) setSignetPref(patch.signet);
+  if (patch.felt !== undefined) setFeltThemePref(patch.felt);
+  if (patch.fx !== undefined) setFxSkinPref(patch.fx);
+  if (patch.frame !== undefined) setProfileFramePref(patch.frame);
+  if (patch.title !== undefined) setProfileTitlePref(patch.title);
+  if (patch.soundPack !== undefined) setSoundPackPref(patch.soundPack);
+
+  if (prevProfile) {
+    setState({
+      profile: {
+        ...prevProfile,
+        handle: patch.handle ? patch.handle.trim().toUpperCase().slice(0, 18) : prevProfile.handle,
+        signet: patch.signet ?? prevProfile.signet,
+        equipped_felt: patch.felt ?? prevProfile.equipped_felt,
+        equipped_fx: patch.fx ?? prevProfile.equipped_fx,
+        equipped_frame: patch.frame ?? prevProfile.equipped_frame,
+        equipped_title: patch.title === undefined ? prevProfile.equipped_title : patch.title,
+        equipped_sound_pack: patch.soundPack ?? prevProfile.equipped_sound_pack,
+      },
+    });
+  }
+
+  // Guests update local preferences immediately with zero network wait
+  if (!state.signedIn) {
+    return { ok: true };
+  }
+
+  // 2. Sync to Supabase in a single roundtrip (no redundant 7-query refresh!)
   const res = await fetch("/api/passport/equip", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -298,13 +356,47 @@ export async function equipPassportLoadout(patch: {
       fx: patch.fx,
       frame: patch.frame,
       title: patch.title === null ? "" : patch.title,
+      soundPack: patch.soundPack,
     }),
   });
-  const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+  const body = (await res.json().catch(() => ({}))) as {
+    handle?: string;
+    signet?: string;
+    felt?: ExtendedFeltTheme;
+    fx?: FxSkinId;
+    frame?: ProfileFrameId;
+    title?: string | null;
+    soundPack?: SoundPackId;
+    error?: { message?: string };
+  };
+
   if (!res.ok) {
+    // Automatic rollback on server rejection
+    setPlayerName(prevPrefs.playerName);
+    setSignetPref(prevPrefs.signet);
+    setFeltThemePref(prevPrefs.feltTheme);
+    setFxSkinPref(prevPrefs.fxSkin);
+    setProfileFramePref(prevPrefs.profileFrame);
+    setProfileTitlePref(prevPrefs.profileTitle);
+    setSoundPackPref(prevPrefs.soundPack);
+    setState({ profile: prevProfile });
     return { ok: false, error: body.error?.message ?? "Failed to update loadout." };
   }
-  await refreshCloudPassport();
+
+  if (state.profile) {
+    const synced: CloudProfile = {
+      ...state.profile,
+      handle: body.handle ?? state.profile.handle,
+      signet: body.signet ?? state.profile.signet,
+      equipped_felt: body.felt ?? state.profile.equipped_felt,
+      equipped_fx: body.fx ?? state.profile.equipped_fx,
+      equipped_frame: body.frame ?? state.profile.equipped_frame,
+      equipped_title: body.title === undefined ? state.profile.equipped_title : body.title,
+      equipped_sound_pack: body.soundPack ?? patch.soundPack ?? state.profile.equipped_sound_pack,
+    };
+    setState({ profile: synced });
+    applyCloudLoadoutLocally(synced);
+  }
   return { ok: true };
 }
 
@@ -318,12 +410,27 @@ export async function claimWeeklyBounty(
   });
   const body = (await res.json().catch(() => ({}))) as {
     gemsAwarded?: number;
+    gemsBalance?: number;
     error?: { message?: string };
   };
   if (!res.ok) {
     return { ok: false, error: body.error?.message ?? "Bounty claim failed." };
   }
-  await refreshCloudPassport();
+  setState({
+    claimedBounties: state.claimedBounties.includes(bountyId)
+      ? state.claimedBounties
+      : [...state.claimedBounties, bountyId],
+    profile: state.profile
+      ? {
+          ...state.profile,
+          gems_balance:
+            typeof body.gemsBalance === "number"
+              ? body.gemsBalance
+              : state.profile.gems_balance + (body.gemsAwarded ?? 0),
+        }
+      : state.profile,
+  });
+  void refreshCloudPassport();
   return { ok: true, gemsAwarded: body.gemsAwarded ?? 0 };
 }
 
@@ -337,12 +444,27 @@ export async function claimSeasonMilestone(
   });
   const body = (await res.json().catch(() => ({}))) as {
     gemsAwarded?: number;
+    gemsBalance?: number;
     error?: { message?: string };
   };
   if (!res.ok) {
     return { ok: false, error: body.error?.message ?? "Season claim failed." };
   }
-  await refreshCloudPassport();
+  setState({
+    claimedSeasonTiers: state.claimedSeasonTiers.includes(milestoneId)
+      ? state.claimedSeasonTiers
+      : [...state.claimedSeasonTiers, milestoneId],
+    profile: state.profile
+      ? {
+          ...state.profile,
+          gems_balance:
+            typeof body.gemsBalance === "number"
+              ? body.gemsBalance
+              : state.profile.gems_balance + (body.gemsAwarded ?? 0),
+        }
+      : state.profile,
+  });
+  void refreshCloudPassport();
   return { ok: true, gemsAwarded: body.gemsAwarded ?? 0 };
 }
 
@@ -363,6 +485,8 @@ export async function addFriendByCode(
 }
 
 export async function removeFriend(friendId: string): Promise<{ ok: boolean; error?: string }> {
+  const prevFriends = state.friends;
+  setState({ friends: prevFriends.filter((f) => f.friendId !== friendId) });
   const res = await fetch("/api/friends", {
     method: "DELETE",
     headers: { "Content-Type": "application/json" },
@@ -370,9 +494,9 @@ export async function removeFriend(friendId: string): Promise<{ ok: boolean; err
   });
   const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
   if (!res.ok) {
+    setState({ friends: prevFriends });
     return { ok: false, error: body.error?.message ?? "Could not remove friend." };
   }
-  await refreshCloudPassport();
   return { ok: true };
 }
 

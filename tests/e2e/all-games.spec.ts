@@ -44,7 +44,12 @@ for (const category of CATEGORIES) {
 
       // 1 safe keyboard pulse (does not crash idle/ready games)
       await page.keyboard.press("Space");
-      await page.getByRole("button", { name: /INKWELL/i }).first().click();
+      const outcomeBack = page.getByRole("button", { name: "[ ← ARCADE ]" });
+      if (await outcomeBack.isVisible().catch(() => false)) {
+        await outcomeBack.click();
+      } else {
+        await page.getByRole("button", { name: /INKWELL/i }).first().click();
+      }
       await expect(page.locator("main")).toBeVisible();
     }
 

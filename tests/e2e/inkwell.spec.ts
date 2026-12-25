@@ -339,6 +339,11 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText("CRIMSON VELVET")).toBeVisible();
     await expect(dialog.getByText("SOLAR FLARE FX")).toBeVisible();
+    await expect(dialog.getByText("TACTILE KEYSWITCH SFX")).toBeVisible();
+    await expect(dialog.getByText("PARLOR ROYALE COLLECTION")).toBeVisible();
+
+    await dialog.getByRole("button", { name: "[ PREVIEW ]" }).first().click();
+    await expect(dialog.getByText(/PREVIEWING:/i)).toBeVisible();
 
     const comingSoonBtns = dialog.getByRole("button", { name: /COMING SOON/i });
     await expect(comingSoonBtns).toHaveCount(3);
@@ -358,6 +363,13 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
 
     await dialog.getByRole("button", { name: "PASSPORT", exact: true }).click();
     await expect(dialog.getByRole("button", { name: /CONTINUE WITH GOOGLE/i })).toBeVisible();
+
+    // Standard Issue Loadout works instantaneously for both Guest and Signed-In sessions
+    await dialog.getByRole("button", { name: "EMERALD FELT", exact: true }).click();
+    await expect(dialog.getByText(/LIVE TABLE PREVIEW · EMERALD FELT/i)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /✓ EMERALD FELT/i })).toBeVisible();
+    await dialog.getByRole("button", { name: /RESET ALL TO STANDARD/i }).click();
+    await expect(dialog.getByText(/LIVE TABLE PREVIEW · OBSIDIAN/i)).toBeVisible();
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();

@@ -4,6 +4,7 @@ import {
   computeMatchGemReward,
   computeSeasonXpFromReceipts,
   formatFramedHandle,
+  getCollectorSetProgress,
   getEloTierLabel,
   resolveFeltStageStyle,
   resolveFxPalette,
@@ -117,7 +118,14 @@ describe("Phase 6: Shop Catalog, Live Cosmetics & Economy Invariants", () => {
   });
 
   it("resolves live cosmetics, frames, rewards, ELO tiers, and bounties cleanly", () => {
-    expect(resolveFeltStageStyle("crimson_velvet", "#070707").backgroundColor).toBe("#140609");
+    expect(resolveFeltStageStyle("crimson_velvet", "#070707").backgroundColor).toBe("#19070b");
+    expect(resolveFeltStageStyle("crimson_velvet", "#070707").backgroundImage).toContain("radial-gradient");
+    expect(formatFramedHandle("SHREE", "arcade_crt")).toBe("░[ SHREE ]░");
+    const partialSets = getCollectorSetProgress(["felt_crimson_velvet", "sound_parlor_wood"]);
+    expect(partialSets[0].ownedCount).toBe(2);
+    expect(partialSets[0].complete).toBe(false);
+    const fullSets = getCollectorSetProgress(["felt_crimson_velvet", "frame_double_gold", "sound_parlor_wood"]);
+    expect(fullSets[0].complete).toBe(true);
     expect(resolveFxPalette("solar_flare")).toBe("solar");
     expect(formatFramedHandle("SHREE", "crown_sigil")).toBe("♛ SHREE ♛");
     expect(getEloTierLabel(1850).label).toBe("OBSIDIAN");

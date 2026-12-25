@@ -2,7 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 import type { GameId } from "@/lib/ai/types";
-import type { ExtendedFeltTheme, FxSkinId, ProfileFrameId } from "@/lib/economy/catalog";
+import type { ExtendedFeltTheme, FxSkinId, ProfileFrameId, SoundPackId } from "@/lib/economy/catalog";
+import { resolveFeltStageStyle } from "@/lib/economy/catalog";
 
 export type MatchOutcome = "win" | "loss" | "draw";
 
@@ -58,6 +59,7 @@ export interface InkwellPrefs {
   fxSkin: FxSkinId;
   profileFrame: ProfileFrameId;
   profileTitle: string | null;
+  soundPack: SoundPackId;
   signet: string;
   crtScanlines: boolean;
   screenShake: boolean;
@@ -155,6 +157,7 @@ const DEFAULT_PREFS: InkwellPrefs = {
   fxSkin: "default",
   profileFrame: "default",
   profileTitle: null,
+  soundPack: "standard",
   signet: "◈",
   crtScanlines: true,
   screenShake: true,
@@ -347,13 +350,21 @@ function safeReadPrefs(): { prefs: InkwellPrefs; needsSave: boolean } {
         ? parsed.fxSkin
         : "default";
     const profileFrame: ProfileFrameId =
-      parsed.profileFrame === "double_gold" || parsed.profileFrame === "crown_sigil"
+      parsed.profileFrame === "double_gold" ||
+      parsed.profileFrame === "crown_sigil" ||
+      parsed.profileFrame === "arcade_crt"
         ? parsed.profileFrame
         : "default";
     const profileTitle =
       typeof parsed.profileTitle === "string" && parsed.profileTitle.trim().length > 0
         ? parsed.profileTitle.trim().slice(0, 24)
         : null;
+    const soundPack: SoundPackId =
+      parsed.soundPack === "mechanical" ||
+      parsed.soundPack === "parlor_wood" ||
+      parsed.soundPack === "chiptune_8bit"
+        ? parsed.soundPack
+        : "standard";
     const signet =
       typeof parsed.signet === "string" && parsed.signet.trim().length > 0
         ? parsed.signet.trim().slice(0, 2)
@@ -374,6 +385,7 @@ function safeReadPrefs(): { prefs: InkwellPrefs; needsSave: boolean } {
         fxSkin,
         profileFrame,
         profileTitle,
+        soundPack,
         signet,
         crtScanlines: parsed.crtScanlines !== false,
         screenShake: parsed.screenShake !== false,
@@ -406,6 +418,13 @@ function syncDocumentMotionAttr(pref: ReducedMotionPref) {
   }
 }
 
+function syncDocumentFeltAttrs(feltTheme: FeltTheme) {
+  if (typeof document === "undefined") return;
+  const resolved = resolveFeltStageStyle(feltTheme, "#070707");
+  document.documentElement.style.setProperty("--ink-felt-bg", resolved.backgroundColor);
+  document.documentElement.style.setProperty("--ink-felt-accent", resolved.borderTint ?? "#f5c451");
+}
+
 function ensureInit() {
   if (initializedFromStorage || typeof window === "undefined") return;
   initializedFromStorage = true;
@@ -414,6 +433,7 @@ function ensureInit() {
   const { prefs, needsSave } = safeReadPrefs();
   cachedPrefs = prefs;
   syncDocumentMotionAttr(prefs.reducedMotion);
+  syncDocumentFeltAttrs(prefs.feltTheme);
   if (needsSave) {
     writePersistedRaw(PREFS_KEY, JSON.stringify(prefs));
   }
@@ -434,6 +454,7 @@ function persistDaily(next: DailyStats) {
 function persistPrefs(next: InkwellPrefs) {
   cachedPrefs = next;
   syncDocumentMotionAttr(next.reducedMotion);
+  syncDocumentFeltAttrs(next.feltTheme);
   writePersistedRaw(PREFS_KEY, JSON.stringify(next));
   notify();
 }
@@ -795,6 +816,12 @@ export function setProfileTitlePref(profileTitle: string | null): void {
   ensureInit();
   if (cachedPrefs.profileTitle === profileTitle) return;
   persistPrefs({ ...cachedPrefs, profileTitle });
+}
+
+export function setSoundPackPref(soundPack: SoundPackId): void {
+  ensureInit();
+  if (cachedPrefs.soundPack === soundPack) return;
+  persistPrefs({ ...cachedPrefs, soundPack });
 }
 
 export function setSignetPref(signet: string): void {

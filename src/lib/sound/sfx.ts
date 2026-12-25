@@ -1,5 +1,6 @@
 "use client";
 
+import type { SoundPackId } from "@/lib/economy/catalog";
 import { getPrefsSnapshot, setSfxPref } from "@/lib/games/stats";
 import { audioBus } from "@/lib/sound/audioBus";
 
@@ -40,6 +41,11 @@ const CAPTURE_VARIANTS: readonly [number, number][] = [
 
 class RetroSfx {
   private lastIndices: Record<string, number> = {};
+  private packOverride: SoundPackId | null = null;
+
+  private activePack(): SoundPackId {
+    return this.packOverride ?? getPrefsSnapshot().soundPack ?? "standard";
+  }
 
   get muted(): boolean {
     return getPrefsSnapshot().sfxMuted;
@@ -151,7 +157,24 @@ class RetroSfx {
   }
 
   click() {
+    const pack = this.activePack();
     const base = CLICK_SCALE[this.nextRoundRobin("click", CLICK_SCALE.length)];
+    if (pack === "mechanical") {
+      // Crisp Cherry-style switch transient + low keycap bottom-out
+      this.playVoice({ freq: 1420, dur: 0.016, type: "square", gain: 0.036, slideTo: 780, centsJitter: 18 });
+      this.playVoice({ freq: 210, dur: 0.028, type: "triangle", gain: 0.055, slideTo: 120, offset: 0.008, centsJitter: 15 });
+      this.playNoise({ dur: 0.015, filterFreq: 3400, filterType: "bandpass", q: 2.0, gain: 0.038 });
+      return;
+    }
+    if (pack === "parlor_wood") {
+      this.playVoice({ freq: base * 0.62, dur: 0.036, type: "sine", gain: 0.065, slideTo: base * 0.34, centsJitter: 20 });
+      this.playNoise({ dur: 0.018, filterFreq: 1350, filterType: "bandpass", q: 1.6, gain: 0.028 });
+      return;
+    }
+    if (pack === "chiptune_8bit") {
+      this.playVoice({ freq: base * 1.35, dur: 0.03, type: "square", gain: 0.042, slideTo: base * 1.8, centsJitter: 10 });
+      return;
+    }
     this.playVoice({ freq: base, dur: 0.044, type: "triangle", gain: 0.05, slideTo: base * 0.62, centsJitter: 30 });
   }
 
@@ -167,21 +190,72 @@ class RetroSfx {
   }
 
   coin() {
+    const pack = this.activePack();
     const [f1, f2] = COIN_PAIRS[this.nextRoundRobin("coin", COIN_PAIRS.length)];
+    if (pack === "parlor_wood") {
+      this.playVoice({ freq: f1 * 0.75, dur: 0.075, type: "sine", gain: 0.07, centsJitter: 10 });
+      this.playVoice({ freq: f2 * 0.75, dur: 0.17, type: "triangle", gain: 0.068, offset: 0.058, centsJitter: 10 });
+      return;
+    }
+    if (pack === "chiptune_8bit") {
+      this.playVoice({ freq: f1, dur: 0.055, type: "square", gain: 0.05, centsJitter: 6 });
+      this.playVoice({ freq: f2, dur: 0.18, type: "square", gain: 0.048, offset: 0.048, centsJitter: 6 });
+      return;
+    }
+    if (pack === "mechanical") {
+      this.playNoise({ dur: 0.015, filterFreq: 3200, filterType: "highpass", gain: 0.032 });
+      this.playVoice({ freq: f1, dur: 0.06, type: "triangle", gain: 0.055, centsJitter: 10 });
+      this.playVoice({ freq: f2, dur: 0.14, type: "sine", gain: 0.062, offset: 0.046, centsJitter: 8 });
+      return;
+    }
     this.playVoice({ freq: f1, dur: 0.058, type: "square", gain: 0.046, centsJitter: 12 });
     this.playVoice({ freq: f2, dur: 0.16, type: "triangle", gain: 0.06, offset: 0.052, centsJitter: 12 });
   }
 
   clear() {
+    const pack = this.activePack();
     const chords = [
       [523.25, 659.25, 783.99],
       [587.33, 739.99, 880],
       [440, 554.37, 659.25],
     ];
     const pick = chords[this.nextRoundRobin("clear", chords.length)];
+    const voiceType: OscillatorType =
+      pack === "chiptune_8bit" ? "square" : pack === "parlor_wood" ? "sine" : "triangle";
     pick.forEach((n, idx) => {
-      this.playVoice({ freq: n, dur: 0.12, type: "triangle", gain: 0.06, offset: idx * 0.064, centsJitter: 10 });
+      this.playVoice({
+        freq: pack === "parlor_wood" ? n * 0.75 : n,
+        dur: 0.12,
+        type: voiceType,
+        gain: pack === "chiptune_8bit" ? 0.046 : 0.06,
+        offset: idx * 0.064,
+        centsJitter: 10,
+      });
     });
+  }
+
+  /** Play an instant 3-cue shop sampler for any Sound Pack before equipping/buying */
+  previewPack(pack: SoundPackId) {
+    audioBus.unlock();
+    const prev = this.packOverride;
+    this.packOverride = pack;
+    try {
+      this.click();
+      setTimeout(() => {
+        const prevInner = this.packOverride;
+        this.packOverride = pack;
+        this.coin();
+        this.packOverride = prevInner;
+      }, 95);
+      setTimeout(() => {
+        const prevInner = this.packOverride;
+        this.packOverride = pack;
+        this.clear();
+        this.packOverride = prevInner;
+      }, 240);
+    } finally {
+      this.packOverride = prev;
+    }
   }
 
   error() {
@@ -285,9 +359,18 @@ class RetroSfx {
   }
 
   win() {
+    const pack = this.activePack();
     const notes = [523.25, 659.25, 783.99, 1046.5];
+    const type: OscillatorType = pack === "chiptune_8bit" ? "square" : pack === "parlor_wood" ? "sine" : "triangle";
     notes.forEach((n, idx) => {
-      this.playVoice({ freq: n, dur: 0.15, type: "triangle", gain: 0.072, offset: idx * 0.085, centsJitter: 8 });
+      this.playVoice({
+        freq: pack === "parlor_wood" ? n * 0.75 : n,
+        dur: 0.15,
+        type,
+        gain: pack === "chiptune_8bit" ? 0.052 : 0.072,
+        offset: idx * 0.085,
+        centsJitter: 8,
+      });
     });
   }
 
