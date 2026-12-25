@@ -65,7 +65,8 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
 
     // Cleanly end room from Host
     await host.getByRole("button", { name: "[ × END ROOM ]" }).click();
-    await expect(host.getByText(/HOST ROOM/i)).toBeVisible();
+    await expect(host.getByRole("button", { name: "[ HOST ROOM ]" })).toBeVisible();
+    await expect(host.getByRole("button", { name: /QUICK MATCH/i }).first()).toBeVisible();
     await context.close();
   });
 
@@ -345,6 +346,12 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
 
     await dialog.getByRole("button", { name: "BOUNTIES", exact: true }).click();
     await expect(dialog.getByText("TRIPLE VICTORY")).toBeVisible();
+
+    await dialog.getByRole("button", { name: "SEASON", exact: true }).click();
+    await expect(dialog.getByText(/MONTHLY INKWELL PASS/i)).toBeVisible();
+
+    await dialog.getByRole("button", { name: "FRIENDS", exact: true }).click();
+    await expect(dialog.getByText(/FRIENDS & RIVALS ROSTER/i)).toBeVisible();
 
     await dialog.getByRole("button", { name: "LEADERBOARD", exact: true }).click();
     await expect(dialog.getByText(/GLOBAL STANDINGS/i)).toBeVisible();

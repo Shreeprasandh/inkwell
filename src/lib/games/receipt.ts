@@ -11,6 +11,33 @@ export interface MatchReceiptPayload {
   accentColor: string;
 }
 
+export interface DailyShareCardPayload {
+  dateKey: string;
+  gameCode: string;
+  gameTitle: string;
+  outcome: "win" | "lose" | "draw";
+  score?: number | null;
+  streak: number;
+  shieldReady?: boolean;
+  playerName: string;
+  playerSignet: string;
+  eloRating?: number;
+}
+
+export function buildDailyAsciiCard(p: DailyShareCardPayload): string {
+  const verdict = p.outcome === "win" ? "CLEARED" : p.outcome === "draw" ? "TIED" : "ATTEMPTED";
+  const filled = p.outcome === "win" ? 10 : Math.min(9, Math.max(3, Math.round(((p.score ?? 0) % 1000) / 100)));
+  const meter = `[${"█".repeat(filled)}${"░".repeat(10 - filled)}]`;
+  const lines = [
+    `INKWELL DAILY · ${p.dateKey}`,
+    `#${p.gameCode.padStart(2, "0")} ${p.gameTitle} · ${verdict}${typeof p.score === "number" ? ` · ${p.score} PTS` : ""}`,
+    `${meter} ${p.playerSignet} @${p.playerName}${typeof p.eloRating === "number" ? ` · ${p.eloRating} ELO` : ""}`,
+    `STREAK ${Math.max(1, p.streak)}D · ${p.shieldReady ? "SHIELD READY" : "SHIELD USED"}`,
+    "playinkwell.vercel.app",
+  ];
+  return lines.join("\n");
+}
+
 export function buildAsciiMatchReceipt(p: MatchReceiptPayload): string {
   const verdict = p.kind === "win" ? "MATCH WON" : p.kind === "lose" ? "DEFEATED" : "STALEMATE";
   const lines = [

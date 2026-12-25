@@ -180,6 +180,11 @@ export type RemotePacket =
       lastWinnerSeat?: SeatNumber | "DRAW";
       fromSeat?: SeatNumber;
     }
+  | {
+      kind: "SERIES_STATE";
+      series: PartySeriesState | null;
+      fromSeat?: SeatNumber;
+    }
   | { kind: "PING"; ts: number; fromSeat?: SeatNumber; toSeat?: SeatNumber }
   | { kind: "PONG"; ts: number; fromSeat?: SeatNumber; toSeat?: SeatNumber }
   | {
@@ -238,6 +243,15 @@ export interface PartyScoreEntry {
   points: number;
 }
 
+export interface PartySeriesState {
+  active: boolean;
+  bestOf: 3 | 5;
+  games: GameId[];
+  currentIdx: number;
+  championSeat: SeatNumber | null;
+  completedRounds: number;
+}
+
 export interface ChatMessage {
   id: string;
   text: string;
@@ -263,6 +277,7 @@ export interface RemoteSession {
   kickSeat?: (seat: SeatNumber) => void;
   endRoom?: () => void;
   partyScores?: PartyScoreEntry[];
+  partySeries?: PartySeriesState | null;
   chatMessages?: ChatMessage[];
   sendChat?: (text: string, preset?: boolean) => void;
   lastReaction?: QuickReactionEvent | null;

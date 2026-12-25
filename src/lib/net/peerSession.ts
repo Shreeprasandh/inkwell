@@ -8,6 +8,7 @@ import {
   type ChatMessage,
   type GameId,
   type PartyScoreEntry,
+  type PartySeriesState,
   type QuickReactionEvent,
   type QuickReactionTag,
   type RemotePacket,
@@ -46,6 +47,16 @@ function generateHostToken(): string {
 }
 
 const PEER_PREFIX = "inkwell-arcade-v2-";
+const CUP_POOL_GAMES: readonly GameId[] = [
+  "carrom",
+  "five-dice",
+  "ludo",
+  "uno",
+  "bluff",
+  "bingo",
+  "liars-dice",
+  "metro-business",
+];
 const DEFAULT_RELAY_URL = process.env.NEXT_PUBLIC_RELAY_URL?.trim() || "";
 const TURN_URLS = process.env.NEXT_PUBLIC_TURN_URLS?.trim() || "";
 const TURN_USER = process.env.NEXT_PUBLIC_TURN_USERNAME?.trim() || "";
@@ -73,6 +84,8 @@ function buildIceServers(): RTCIceServer[] {
   return servers;
 }
 
+export type QuickMatchStatus = "idle" | "searching" | "matched" | "error";
+
 export interface PeerRoomController {
   session: RemoteSession | null;
   status: RemoteStatus;
@@ -84,6 +97,13 @@ export interface PeerRoomController {
   peerName: string;
   errorMsg: string | null;
   transportMode: "relay" | "webrtc" | "loopback" | null;
+  quickMatchStatus: QuickMatchStatus;
+  quickMatchGame: GameId | "ANY" | null;
+  quickMatchError: string | null;
+  pendingQuickLaunch: { roomCode: string; gameId: GameId } | null;
+  clearPendingQuickLaunch: () => void;
+  findQuickMatch: (gameId?: GameId | "ANY") => void;
+  cancelQuickMatch: () => void;
   hostRoom: (opts?: {
     localLoopback?: boolean;
     fixedCode?: string;
@@ -95,6 +115,10 @@ export interface PeerRoomController {
   kickSeat: (seat: SeatNumber) => void;
   endRoom: () => void;
   partyScores: PartyScoreEntry[];
+  partySeries: PartySeriesState | null;
+  startPartySeries: (bestOf?: 3 | 5) => void;
+  advancePartySeries: () => GameId | null;
+  endPartySeries: () => void;
   chatMessages: ChatMessage[];
   sendChat: (text: string, preset?: boolean) => void;
   lastReaction: QuickReactionEvent | null;
@@ -138,8 +162,15 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [transportMode, setTransportMode] = useState<"relay" | "webrtc" | "loopback" | null>(null);
   const [partyScores, setPartyScores] = useState<PartyScoreEntry[]>([]);
+  const [partySeries, setPartySeries] = useState<PartySeriesState | null>(null);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [lastReaction, setLastReaction] = useState<QuickReactionEvent | null>(null);
+  const [quickMatchStatus, setQuickMatchStatus] = useState<QuickMatchStatus>("idle");
+  const [quickMatchGame, setQuickMatchGame] = useState<GameId | "ANY" | null>(null);
+  const [quickMatchError, setQuickMatchError] = useState<string | null>(null);
+  const [pendingQuickLaunch, setPendingQuickLaunch] = useState<{ roomCode: string; gameId: GameId } | null>(null);
+  const queueWsRef = useRef<WebSocket | null>(null);
+  const queuePingRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const reactionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const localReactionAtRef = useRef<number>(0);
 
@@ -165,6 +196,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
   const chatRateRef = useRef<Map<SeatNumber, number>>(new Map());
   const localChatAtRef = useRef<number>(0);
   const partyScoresRef = useRef<PartyScoreEntry[]>([]);
+  const partySeriesRef = useRef<PartySeriesState | null>(null);
   const recordedPartyKeysRef = useRef<Set<string>>(new Set());
   const manualCloseRef = useRef(false);
   const lastSeenRef = useRef<number>(0);
@@ -283,6 +315,11 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     if (roleRef.current === "host" && roomCodeRef.current) {
       patchPersistedRoomSession({ partyScores: next });
     }
+  }, []);
+
+  const syncPartySeriesState = useCallback((next: PartySeriesState | null) => {
+    partySeriesRef.current = next;
+    setPartySeries(next);
   }, []);
 
   const removeHostSeatAndBroadcast = useCallback(
@@ -580,6 +617,13 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
               fromSeat: 1,
             });
           }
+          if (partySeriesRef.current) {
+            sendPacketToSeat(assigned, {
+              kind: "SERIES_STATE",
+              series: partySeriesRef.current,
+              fromSeat: 1,
+            });
+          }
           const enriched: RemotePacket = { ...pkt, fromSeat: assigned, seat: assigned };
           packetListeners.current.forEach((cb) => cb(enriched));
           externalCbRef.current?.(enriched);
@@ -681,6 +725,13 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
       if (pkt.kind === "PARTY_SCORES") {
         if (roleRef.current === "guest" && Array.isArray(pkt.scores)) {
           syncPartyScoresState(pkt.scores);
+        }
+        return;
+      }
+
+      if (pkt.kind === "SERIES_STATE") {
+        if (roleRef.current === "guest") {
+          syncPartySeriesState(pkt.series ?? null);
         }
         return;
       }
@@ -837,6 +888,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
       sendPacketToSeat,
       showReaction,
       syncPartyScoresState,
+      syncPartySeriesState,
       syncSeatsState,
       updateStatus,
       upsertHostRosterAndBroadcast,
@@ -1649,6 +1701,129 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     }
   }, [hostRoom, joinRoom]);
 
+  const cancelQuickMatch = useCallback(() => {
+    if (queuePingRef.current) {
+      clearInterval(queuePingRef.current);
+      queuePingRef.current = null;
+    }
+    if (queueWsRef.current) {
+      try {
+        if (queueWsRef.current.readyState === WebSocket.OPEN) {
+          queueWsRef.current.send("__CANCEL");
+        }
+        queueWsRef.current.close(1000, "CANCELLED");
+      } catch {
+        // Ignore close errors
+      }
+      queueWsRef.current = null;
+    }
+    setQuickMatchStatus("idle");
+    setQuickMatchGame(null);
+    setQuickMatchError(null);
+  }, []);
+
+  const findQuickMatch = useCallback(
+    (requestedGame: GameId | "ANY" = "ANY") => {
+      if (!DEFAULT_RELAY_URL) {
+        setQuickMatchStatus("error");
+        setQuickMatchError("Global relay unavailable in this build. Use Host Room instead.");
+        return;
+      }
+      cancelQuickMatch();
+      setPendingQuickLaunch(null);
+      setQuickMatchStatus("searching");
+      setQuickMatchGame(requestedGame);
+      setQuickMatchError(null);
+
+      const base = DEFAULT_RELAY_URL.replace(/\/$/, "");
+      const wsBase = base.startsWith("https://")
+        ? base.replace(/^https:\/\//, "wss://")
+        : base.startsWith("http://")
+          ? base.replace(/^http:\/\//, "ws://")
+          : base;
+
+      const prefs = getPrefsSnapshot();
+      const qs = new URLSearchParams({
+        game: requestedGame === "ANY" ? "any" : requestedGame,
+        playerId: getTabPlayerId(),
+        name: prefs.playerName,
+      });
+
+      const ws = new WebSocket(`${wsBase}/queue?${qs.toString()}`);
+      queueWsRef.current = ws;
+
+      ws.onopen = () => {
+        if (queueWsRef.current !== ws) return;
+        queuePingRef.current = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) ws.send("__PING");
+        }, 18_000);
+      };
+
+      ws.onmessage = (ev) => {
+        if (ev.data === "__PONG" || queueWsRef.current !== ws) return;
+        try {
+          const msg = JSON.parse(String(ev.data)) as {
+            kind?: string;
+            roomCode?: string;
+            gameId?: string;
+            role?: "host" | "guest";
+            hostToken?: string;
+          };
+          if (msg.kind === "MATCHED" && msg.roomCode && msg.gameId && msg.role) {
+            if (queuePingRef.current) {
+              clearInterval(queuePingRef.current);
+              queuePingRef.current = null;
+            }
+            queueWsRef.current = null;
+            setQuickMatchStatus("matched");
+            const matchedRoom = msg.roomCode;
+            const matchedGame = msg.gameId as GameId;
+            if (msg.role === "host") {
+              setPendingQuickLaunch({ roomCode: matchedRoom, gameId: matchedGame });
+              void hostRoom({
+                fixedCode: matchedRoom,
+                maxSeats: 2,
+                hostToken: msg.hostToken || generateHostToken(),
+              });
+            } else {
+              setTimeout(() => {
+                void joinRoom(matchedRoom);
+              }, 300);
+            }
+          }
+        } catch {
+          // Ignore malformed frame
+        }
+      };
+
+      ws.onerror = () => {
+        if (queueWsRef.current !== ws) return;
+        cancelQuickMatch();
+        setQuickMatchStatus("error");
+        setQuickMatchError("Could not reach global matchmaker.");
+      };
+
+      ws.onclose = (ev) => {
+        if (queueWsRef.current !== ws) return;
+        if (queuePingRef.current) {
+          clearInterval(queuePingRef.current);
+          queuePingRef.current = null;
+        }
+        queueWsRef.current = null;
+        if (ev.code !== 1000 || ev.reason !== "MATCHED") {
+          setQuickMatchStatus("idle");
+          setQuickMatchGame(null);
+        }
+      };
+    },
+    [cancelQuickMatch, hostRoom, joinRoom],
+  );
+
+  const clearPendingQuickLaunch = useCallback(() => {
+    setPendingQuickLaunch(null);
+    setQuickMatchStatus("idle");
+  }, []);
+
   const dismissReconnect = useCallback(() => {
     clearPersistedRoomSession();
     disconnect();
@@ -1707,9 +1882,61 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         lastWinnerSeat: winnerSeat,
         fromSeat: 1,
       });
+
+      const curSeries = partySeriesRef.current;
+      if (curSeries && curSeries.active) {
+        const nextCompleted = curSeries.completedRounds + 1;
+        const finished = nextCompleted >= curSeries.games.length;
+        const nextSeries: PartySeriesState = {
+          ...curSeries,
+          completedRounds: nextCompleted,
+          currentIdx: Math.min(curSeries.games.length - 1, nextCompleted),
+          championSeat: finished && nextScores.length > 0 ? nextScores[0].seat : null,
+        };
+        syncPartySeriesState(nextSeries);
+        sendPacket({
+          kind: "SERIES_STATE",
+          series: nextSeries,
+          fromSeat: 1,
+        });
+      }
     },
-    [sendPacket, syncPartyScoresState],
+    [sendPacket, syncPartyScoresState, syncPartySeriesState],
   );
+
+  const startPartySeries = useCallback(
+    (bestOf: 3 | 5 = 3) => {
+      if (roleRef.current !== "host") return;
+      const picked = [...CUP_POOL_GAMES]
+        .sort(() => Math.random() - 0.5)
+        .slice(0, bestOf);
+      const next: PartySeriesState = {
+        active: true,
+        bestOf,
+        games: picked,
+        currentIdx: 0,
+        championSeat: null,
+        completedRounds: 0,
+      };
+      syncPartyScoresState([]);
+      syncPartySeriesState(next);
+      sendPacket({ kind: "SERIES_STATE", series: next, fromSeat: 1 });
+      sendPacket({ kind: "PARTY_SCORES", scores: [], fromSeat: 1 });
+    },
+    [sendPacket, syncPartyScoresState, syncPartySeriesState],
+  );
+
+  const advancePartySeries = useCallback((): GameId | null => {
+    const cur = partySeriesRef.current;
+    if (!cur || !cur.active || roleRef.current !== "host") return null;
+    return cur.games[cur.currentIdx] ?? null;
+  }, []);
+
+  const endPartySeries = useCallback(() => {
+    if (roleRef.current !== "host") return;
+    syncPartySeriesState(null);
+    sendPacket({ kind: "SERIES_STATE", series: null, fromSeat: 1 });
+  }, [sendPacket, syncPartySeriesState]);
 
   const subscribePackets = useCallback((cb: (pkt: RemotePacket) => void) => {
     packetListeners.current.add(cb);
@@ -1736,6 +1963,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
       kickSeat: role === "host" ? kickSeat : undefined,
       endRoom: role === "host" ? endRoom : undefined,
       partyScores,
+      partySeries,
       chatMessages,
       sendChat,
       lastReaction,
@@ -1758,6 +1986,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     kickSeat,
     endRoom,
     partyScores,
+    partySeries,
     chatMessages,
     sendChat,
     lastReaction,
@@ -1777,12 +2006,23 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
     peerName,
     errorMsg,
     transportMode,
+    quickMatchStatus,
+    quickMatchGame,
+    quickMatchError,
+    pendingQuickLaunch,
+    clearPendingQuickLaunch,
+    findQuickMatch,
+    cancelQuickMatch,
     hostRoom,
     joinRoom,
     disconnect,
     kickSeat,
     endRoom,
     partyScores,
+    partySeries,
+    startPartySeries,
+    advancePartySeries,
+    endPartySeries,
     chatMessages,
     sendChat,
     lastReaction,

@@ -1,4 +1,4 @@
-import { computeMatchGemReward } from "@/lib/economy/catalog";
+import { computeDuelEloDelta, computeMatchGemReward } from "@/lib/economy/catalog";
 import { getDailyGameId, getUtcDateKey } from "@/lib/games/daily";
 import { assessBotRisk, sanitizeTelemetry } from "@/lib/security/antiBot";
 import { verifyMatchTicket } from "@/lib/security/matchTicket";
@@ -61,11 +61,16 @@ export async function POST(req: Request) {
   const isDailyValid = payload.mode === "daily" && payload.gameId === getDailyGameId(todayKey);
 
   const rewardMode = payload.mode === "daily" && !isDailyValid ? "solo" : payload.mode;
+  const parsedOutcome = outcome as "win" | "loss" | "draw";
   const gemReward = computeMatchGemReward({
     mode: rewardMode,
-    outcome: outcome as "win" | "loss" | "draw",
+    outcome: parsedOutcome,
     score: cleanScore,
     gameId: payload.gameId,
+  });
+  const eloDelta = computeDuelEloDelta({
+    mode: rewardMode,
+    outcome: parsedOutcome,
   });
 
   const { data, error } = await admin.rpc("rpc_settle_verified_match", {
@@ -78,7 +83,7 @@ export async function POST(req: Request) {
     p_seed: payload.seed || null,
     p_duration_sec: elapsedSec,
     p_gems_reward: gemReward,
-    p_elo_delta: 0,
+    p_elo_delta: eloDelta,
     p_daily_date: rewardMode === "daily" ? todayKey : null,
   });
 
@@ -86,5 +91,5 @@ export async function POST(req: Request) {
     return apiError(400, "SETTLEMENT_FAILED", error.message);
   }
 
-  return apiPrivateJson(data ?? { ok: true });
+  return apiPrivateJson({ ...(data as Record<string, unknown> | null), eloDelta, ok: true });
 }

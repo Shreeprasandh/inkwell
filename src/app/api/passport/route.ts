@@ -1,4 +1,9 @@
-import { getUtcWeekKey, WEEKLY_BOUNTIES } from "@/lib/economy/catalog";
+import {
+  computeSeasonXpFromReceipts,
+  getUtcMonthKey,
+  getUtcWeekKey,
+  WEEKLY_BOUNTIES,
+} from "@/lib/economy/catalog";
 import type { GameMeta } from "@/lib/ai/types";
 import { GAMES } from "@/lib/games/registry";
 import { apiError, apiPrivateJson } from "@/lib/security/requestGuard";
@@ -14,18 +19,28 @@ export function getUtcWeekStartIso(date: Date = new Date()): string {
   return d.toISOString();
 }
 
+export function getUtcMonthStartIso(date: Date = new Date()): string {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)).toISOString();
+}
+
 export async function GET() {
   const weekKey = getUtcWeekKey();
+  const monthKey = getUtcMonthKey();
   if (!isSupabaseConfigured()) {
     return apiPrivateJson({
       configured: false,
       signedIn: false,
       schemaReady: false,
       weekKey,
+      monthKey,
       profile: null,
       inventory: [],
       claimedBounties: [],
       bountyProgress: {},
+      seasonXp: 0,
+      seasonTier: 1,
+      claimedSeasonTiers: [],
+      friends: [],
       ledger: [],
     });
   }
@@ -45,10 +60,15 @@ export async function GET() {
       signedIn: false,
       schemaReady: true,
       weekKey,
+      monthKey,
       profile: null,
       inventory: [],
       claimedBounties: [],
       bountyProgress: {},
+      seasonXp: 0,
+      seasonTier: 1,
+      claimedSeasonTiers: [],
+      friends: [],
       ledger: [],
     });
   }
@@ -104,21 +124,32 @@ export async function GET() {
   }
 
   const weekStartIso = getUtcWeekStartIso();
-  const [invRes, claimRes, receiptRes, ledgerRes] = await Promise.all([
+  const monthStartIso = getUtcMonthStartIso();
+  const seasonClaimKey = `SEASON-${monthKey}`;
+  const [invRes, claimRes, seasonClaimRes, receiptRes, monthReceiptRes, ledgerRes, friendsRes] = await Promise.all([
     db.from("user_inventory").select("sku").eq("user_id", user.id),
     db.from("bounty_claims").select("bounty_id").eq("user_id", user.id).eq("week_key", weekKey),
+    db.from("bounty_claims").select("bounty_id").eq("user_id", user.id).eq("week_key", seasonClaimKey),
     db
       .from("match_receipts")
       .select("game_id, mode, outcome, score")
       .eq("user_id", user.id)
       .gte("settled_at", weekStartIso),
     db
+      .from("match_receipts")
+      .select("mode, outcome, score")
+      .eq("user_id", user.id)
+      .gte("settled_at", monthStartIso),
+    db
       .from("gem_ledger")
       .select("id, delta, balance_after, reason, created_at")
       .eq("user_id", user.id)
       .order("created_at", { ascending: false })
       .limit(12),
+    db.rpc("rpc_list_friends", { p_user_id: user.id }),
   ]);
+
+  const season = computeSeasonXpFromReceipts(monthReceiptRes.data ?? []);
 
   const receipts = receiptRes.data ?? [];
   const bountyProgress: Record<string, number> = {};
@@ -147,11 +178,16 @@ export async function GET() {
     signedIn: true,
     schemaReady: true,
     weekKey,
+    monthKey,
     userEmail: user.email ?? null,
     profile,
     inventory: (invRes.data ?? []).map((r) => r.sku as string),
     claimedBounties: (claimRes.data ?? []).map((r) => r.bounty_id as string),
     bountyProgress,
+    seasonXp: season.xp,
+    seasonTier: season.tier,
+    claimedSeasonTiers: (seasonClaimRes.data ?? []).map((r) => r.bounty_id as string),
+    friends: friendsRes.error ? [] : (friendsRes.data ?? []),
     ledger: ledgerRes.data ?? [],
   });
 }

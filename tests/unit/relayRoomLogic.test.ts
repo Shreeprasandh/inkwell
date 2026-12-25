@@ -81,7 +81,7 @@ vi.stubGlobal("WebSocketPair", function MockWebSocketPair(this: { 0: unknown; 1:
 
 vi.stubGlobal("Response", hoisted.MockResponse);
 
-import worker, { InkwellRoom, isAllowedOrigin } from "@inkwell/relay-worker";
+import worker, { InkwellRoom, isAllowedOrigin, MatchmakerQueue } from "@inkwell/relay-worker";
 import { getMaxRemoteSeats } from "@/lib/ai/types";
 import { GAMES } from "@/lib/games/registry";
 
@@ -332,5 +332,45 @@ describe("Cloudflare InkwellRoom relay lifecycle & security", () => {
     }
     expect(guest.server.closed).toEqual({ code: 4008, reason: "RATE_LIMITED" });
     expect(host.server.closed).toBeNull();
+  });
+
+  it("pairs two distinct players in MatchmakerQueue DO into a tokenized QM room and cleans queue sockets", async () => {
+    const sockets: Array<{ ws: InstanceType<typeof hoisted.MockSocket>; tags: string[] }> = [];
+    const ctx = {
+      setWebSocketAutoResponse: vi.fn(),
+      acceptWebSocket: vi.fn((ws: InstanceType<typeof hoisted.MockSocket>, tags: string[]) => {
+        ws.tags = tags;
+        sockets.push({ ws, tags });
+      }),
+      getWebSockets: vi.fn(() => sockets.filter((s) => !s.ws.closed).map((s) => s.ws)),
+    };
+    const q = new MatchmakerQueue(ctx as never, {} as never);
+
+    const r1 = (await q.fetch(
+      new Request("https://relay.test/queue?game=chess&playerId=INK-P1&name=ALPHA", {
+        headers: { Upgrade: "websocket" },
+      }),
+    )) as unknown as { status: number; webSocket: InstanceType<typeof hoisted.MockSocket> };
+    expect(r1.status).toBe(101);
+    const s1 = r1.webSocket.peer!;
+    expect(JSON.parse(s1.sent[0])).toMatchObject({ kind: "QUEUED", gameId: "chess" });
+
+    // Second player queues with game=any -> pairs immediately into QMxxxx room on chess
+    const r2 = (await q.fetch(
+      new Request("https://relay.test/queue?game=any&playerId=INK-P2&name=BETA", {
+        headers: { Upgrade: "websocket" },
+      }),
+    )) as unknown as { status: number; webSocket: InstanceType<typeof hoisted.MockSocket> };
+    expect(r2.status).toBe(101);
+    const s2 = r2.webSocket.peer!;
+
+    const msg1 = JSON.parse(s1.sent.at(-1)!);
+    const msg2 = JSON.parse(s2.sent.at(-1)!);
+    expect(msg1).toMatchObject({ kind: "MATCHED", gameId: "chess", role: "host", peerName: "BETA" });
+    expect(msg1.roomCode).toMatch(/^QM[A-Z2-9]{4}$/);
+    expect(typeof msg1.hostToken).toBe("string");
+    expect(msg2).toMatchObject({ kind: "MATCHED", roomCode: msg1.roomCode, gameId: "chess", role: "guest", peerName: "ALPHA" });
+    expect(s1.closed).toEqual({ code: 1000, reason: "MATCHED" });
+    expect(s2.closed).toEqual({ code: 1000, reason: "MATCHED" });
   });
 });

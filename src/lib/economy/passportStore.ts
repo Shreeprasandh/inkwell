@@ -46,6 +46,18 @@ export interface GemLedgerRow {
   created_at: string;
 }
 
+export interface CloudFriend {
+  friendId: string;
+  handle: string;
+  publicCode: string;
+  signet: string;
+  equippedFrame: string;
+  equippedTitle: string | null;
+  eloRating: number;
+  rankedWins: number;
+  dailyStreak: number;
+}
+
 export interface CloudPassportState {
   loaded: boolean;
   loading: boolean;
@@ -53,11 +65,16 @@ export interface CloudPassportState {
   signedIn: boolean;
   schemaReady: boolean;
   weekKey: string;
+  monthKey: string;
   userEmail: string | null;
   profile: CloudProfile | null;
   inventory: string[];
   claimedBounties: string[];
   bountyProgress: Record<string, number>;
+  seasonXp: number;
+  seasonTier: number;
+  claimedSeasonTiers: string[];
+  friends: CloudFriend[];
   ledger: GemLedgerRow[];
   lastError: string | null;
 }
@@ -69,11 +86,16 @@ const INITIAL_STATE: CloudPassportState = {
   signedIn: false,
   schemaReady: false,
   weekKey: "",
+  monthKey: "",
   userEmail: null,
   profile: null,
   inventory: [],
   claimedBounties: [],
   bountyProgress: {},
+  seasonXp: 0,
+  seasonTier: 1,
+  claimedSeasonTiers: [],
+  friends: [],
   ledger: [],
   lastError: null,
 };
@@ -120,11 +142,16 @@ export async function refreshCloudPassport(): Promise<CloudPassportState> {
       signedIn: Boolean(data.signedIn),
       schemaReady: Boolean(data.schemaReady),
       weekKey: data.weekKey ?? "",
+      monthKey: data.monthKey ?? "",
       userEmail: data.userEmail ?? null,
       profile,
       inventory: Array.isArray(data.inventory) ? data.inventory : [],
       claimedBounties: Array.isArray(data.claimedBounties) ? data.claimedBounties : [],
       bountyProgress: data.bountyProgress ?? {},
+      seasonXp: typeof data.seasonXp === "number" ? data.seasonXp : 0,
+      seasonTier: typeof data.seasonTier === "number" ? data.seasonTier : 1,
+      claimedSeasonTiers: Array.isArray(data.claimedSeasonTiers) ? data.claimedSeasonTiers : [],
+      friends: Array.isArray(data.friends) ? data.friends : [],
       ledger: Array.isArray(data.ledger) ? data.ledger : [],
     });
 
@@ -300,6 +327,55 @@ export async function claimWeeklyBounty(
   return { ok: true, gemsAwarded: body.gemsAwarded ?? 0 };
 }
 
+export async function claimSeasonMilestone(
+  milestoneId: string,
+): Promise<{ ok: boolean; gemsAwarded?: number; error?: string }> {
+  const res = await fetch("/api/seasons/claim", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ milestoneId }),
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    gemsAwarded?: number;
+    error?: { message?: string };
+  };
+  if (!res.ok) {
+    return { ok: false, error: body.error?.message ?? "Season claim failed." };
+  }
+  await refreshCloudPassport();
+  return { ok: true, gemsAwarded: body.gemsAwarded ?? 0 };
+}
+
+export async function addFriendByCode(
+  code: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await fetch("/api/friends", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+  if (!res.ok) {
+    return { ok: false, error: body.error?.message ?? "Could not add friend." };
+  }
+  await refreshCloudPassport();
+  return { ok: true };
+}
+
+export async function removeFriend(friendId: string): Promise<{ ok: boolean; error?: string }> {
+  const res = await fetch("/api/friends", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ friendId }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+  if (!res.ok) {
+    return { ok: false, error: body.error?.message ?? "Could not remove friend." };
+  }
+  await refreshCloudPassport();
+  return { ok: true };
+}
+
 export async function startVerifiedMatchTicket(params: {
   gameId: GameId;
   mode: "solo" | "daily" | "duel_ai" | "duel_online" | "party_online";
@@ -331,7 +407,7 @@ export async function completeVerifiedMatchTicket(params: {
     webdriver: boolean;
     cadenceStdDevMs: number | null;
   };
-}): Promise<{ gemsAwarded: number } | null> {
+}): Promise<{ gemsAwarded: number; eloDelta: number } | null> {
   if (!params.ticket || !state.signedIn) return null;
   try {
     const res = await fetch("/api/match/complete", {
@@ -345,9 +421,9 @@ export async function completeVerifiedMatchTicket(params: {
       }),
     });
     if (!res.ok) return null;
-    const data = (await res.json()) as { gemsAwarded?: number; gemsBalance?: number };
+    const data = (await res.json()) as { gemsAwarded?: number; eloDelta?: number };
     await refreshCloudPassport();
-    return { gemsAwarded: data.gemsAwarded ?? 0 };
+    return { gemsAwarded: data.gemsAwarded ?? 0, eloDelta: data.eloDelta ?? 0 };
   } catch {
     return null;
   }

@@ -4,7 +4,11 @@ import { useEffect, useState } from "react";
 import type { Difficulty, GameId } from "@/lib/ai/types";
 import { buildDuelShareUrl, isSoloChallengeGame, type ActiveRunMode } from "@/lib/games/daily";
 import { formatFramedHandle } from "@/lib/economy/catalog";
-import { buildAsciiMatchReceipt, downloadMatchReceiptPng } from "@/lib/games/receipt";
+import {
+  buildAsciiMatchReceipt,
+  buildDailyAsciiCard,
+  downloadMatchReceiptPng,
+} from "@/lib/games/receipt";
 import type { GameStatEntry } from "@/lib/games/stats";
 import { copyTextWithFallback } from "@/lib/platform/device";
 import { sfx } from "@/lib/sound/sfx";
@@ -23,6 +27,9 @@ interface MatchOutcomeBannerProps {
   playerId?: string;
   profileFrame?: string;
   earnedGems?: number | null;
+  eloDelta?: number | null;
+  eloRating?: number;
+  shieldReady?: boolean;
   screenShake?: boolean;
   gameId?: GameId;
   gameCode?: string;
@@ -66,6 +73,9 @@ export function MatchOutcomeBanner({
   playerId,
   profileFrame,
   earnedGems,
+  eloDelta,
+  eloRating,
+  shieldReady = false,
   screenShake = true,
   gameId,
   gameCode = "00",
@@ -81,6 +91,7 @@ export function MatchOutcomeBanner({
 }: MatchOutcomeBannerProps) {
   const [duelCopied, setDuelCopied] = useState(false);
   const [receiptCopied, setReceiptCopied] = useState(false);
+  const [dailyCardCopied, setDailyCardCopied] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -183,9 +194,25 @@ export function MatchOutcomeBanner({
           </div>
         )}
 
-        {typeof earnedGems === "number" && earnedGems > 0 && (
-          <div className="animate-tile-pop text-[11px] font-bold tracking-widest px-3 py-1 border border-[#f5c451] bg-[#422006]/40 text-[#f5c451] tabular-nums">
-            +◈ {earnedGems} INKWELL GEMS EARNED
+        {((typeof earnedGems === "number" && earnedGems > 0) ||
+          (typeof eloDelta === "number" && eloDelta !== 0)) && (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {typeof earnedGems === "number" && earnedGems > 0 && (
+              <div className="animate-tile-pop text-[11px] font-bold tracking-widest px-3 py-1 border border-[#f5c451] bg-[#422006]/40 text-[#f5c451] tabular-nums">
+                +◈ {earnedGems} INKWELL GEMS EARNED
+              </div>
+            )}
+            {typeof eloDelta === "number" && eloDelta !== 0 && (
+              <div
+                className={`animate-tile-pop text-[11px] font-bold tracking-widest px-3 py-1 border tabular-nums ${
+                  eloDelta > 0
+                    ? "border-[#38bdf8] bg-[#082f49]/40 text-[#38bdf8]"
+                    : "border-[#7f1d1d] bg-[#450a0a]/40 text-[#fda4af]"
+                }`}
+              >
+                {eloDelta > 0 ? `+${eloDelta} ELO` : `${eloDelta} ELO`}
+              </div>
+            )}
           </div>
         )}
 
@@ -264,6 +291,33 @@ export function MatchOutcomeBanner({
                     ? "CHALLENGE BACK"
                     : "SHARE DUEL"}
               </span>
+            </button>
+          )}
+          {runMode?.kind === "daily" && (
+            <button
+              type="button"
+              onClick={async () => {
+                sfx.click();
+                const card = buildDailyAsciiCard({
+                  dateKey: runMode.dateKey,
+                  gameCode,
+                  gameTitle,
+                  outcome: kind,
+                  score: numericScore,
+                  streak: dailyStreak ?? 1,
+                  shieldReady,
+                  playerName: playerName || "PLAYER",
+                  playerSignet,
+                  eloRating,
+                });
+                if (await copyTextWithFallback(card)) {
+                  setDailyCardCopied(true);
+                  setTimeout(() => setDailyCardCopied(false), 1800);
+                }
+              }}
+              className="px-3 py-2 text-xs font-bold border border-[#4ade80]/70 bg-[#052e16]/35 text-[#4ade80] hover:bg-[#4ade80] hover:text-[#070707] transition-colors cursor-pointer"
+            >
+              {dailyCardCopied ? "[ ✓ DAILY CARD COPIED ]" : "[ COPY DAILY CARD ]"}
             </button>
           )}
           <button

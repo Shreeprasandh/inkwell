@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeDuelEloDelta,
   computeMatchGemReward,
+  computeSeasonXpFromReceipts,
   formatFramedHandle,
   getEloTierLabel,
   resolveFeltStageStyle,
   resolveFxPalette,
+  SEASON_MILESTONES,
   SHOP_CATALOG,
   WEEKLY_BOUNTIES,
 } from "@/lib/economy/catalog";
+import { buildDailyAsciiCard } from "@/lib/games/receipt";
 import { assessBotRisk, sanitizeTelemetry } from "@/lib/security/antiBot";
 import { signMatchTicket, verifyMatchTicket } from "@/lib/security/matchTicket";
 import { assertSameOriginMutation } from "@/lib/security/requestGuard";
@@ -173,5 +177,38 @@ describe("Phase 6: Shop Catalog, Live Cosmetics & Economy Invariants", () => {
         telemetry: sanitizeTelemetry({ trustedActions: 24, untrustedActions: 0, pointerMoves: 10, webdriver: false, cadenceStdDevMs: 84 }),
       }).ok,
     ).toBe(true);
+  });
+
+  it("computes ranked duel ELO deltas and Wordle-style daily ASCII cards cleanly", () => {
+    expect(computeDuelEloDelta({ mode: "duel_online", outcome: "win" })).toBe(16);
+    expect(computeDuelEloDelta({ mode: "duel_online", outcome: "loss" })).toBe(-12);
+    expect(computeDuelEloDelta({ mode: "duel_online", outcome: "draw" })).toBe(2);
+    expect(computeDuelEloDelta({ mode: "solo", outcome: "win" })).toBe(0);
+
+    const card = buildDailyAsciiCard({
+      dateKey: "2026-12-25",
+      gameCode: "28",
+      gameTitle: "TETRAD",
+      outcome: "win",
+      score: 2480,
+      streak: 4,
+      shieldReady: true,
+      playerName: "SHREE",
+      playerSignet: "♛",
+      eloRating: 1420,
+    });
+    expect(card).toContain("INKWELL DAILY · 2026-12-25");
+    expect(card).toContain("#28 TETRAD · CLEARED · 2480 PTS");
+    expect(card).toContain("STREAK 4D · SHIELD READY");
+    expect(card).toContain("playinkwell.vercel.app");
+
+    const season = computeSeasonXpFromReceipts([
+      { mode: "daily", outcome: "win", score: 1200 },
+      { mode: "duel_online", outcome: "win" },
+      { mode: "solo", outcome: "loss" },
+    ]);
+    expect(season.xp).toBe(365);
+    expect(season.tier).toBeGreaterThanOrEqual(3);
+    expect(SEASON_MILESTONES.length).toBe(4);
   });
 });

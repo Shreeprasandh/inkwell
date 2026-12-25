@@ -452,7 +452,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
 
       {config.opponent === "remote" && (
         <div className="relative z-20">
-          <OnlineLobbyBar peerRoom={peerRoom} />
+          <OnlineLobbyBar peerRoom={peerRoom} onLaunchGame={triggerLaunch} />
         </div>
       )}
 
@@ -561,41 +561,74 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
           )}
 
           {/* 3. Quick Duel / 2-4P Party Room */}
-          <button
-            type="button"
-            onClick={() => {
-              audioBus.unlock();
-              sfx.click();
-              if (peerRoom.status === "connected") {
-                onChangeConfig({ ...config, opponent: "remote" });
-                setScopeFilter("ONLINE");
-                return;
-              }
-              onChangeConfig({ ...config, opponent: "remote" });
-              void peerRoom.hostRoom({ maxSeats: 4 });
-            }}
-            className="text-left border border-[#14532d]/90 bg-[#0a0a0a]/95 hover:border-[#4ade80] p-3 flex flex-col justify-between gap-2 transition-colors cursor-pointer focus-visible:outline-1 focus-visible:outline-[#f5c451]"
-          >
+          <div className="text-left border border-[#14532d]/90 bg-[#0a0a0a]/95 hover:border-[#4ade80] p-3 flex flex-col justify-between gap-2 transition-colors">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] font-bold tracking-[0.16em] text-[#4ade80]">
                 03 · QUICK DUEL / PARTY
               </span>
-              <span className="text-[10px] text-[#858585] tabular-nums">2–4P</span>
+              <span className="text-[10px] text-[#858585] tabular-nums">GLOBAL 2–4P</span>
             </div>
-            <div className="font-bold text-sm text-[#ededed] truncate">
+            <button
+              type="button"
+              onClick={() => {
+                audioBus.unlock();
+                sfx.click();
+                if (peerRoom.status === "connected") {
+                  onChangeConfig({ ...config, opponent: "remote" });
+                  setScopeFilter("ONLINE");
+                  return;
+                }
+                if (peerRoom.quickMatchStatus === "searching") {
+                  peerRoom.cancelQuickMatch();
+                  return;
+                }
+                onChangeConfig({ ...config, opponent: "remote" });
+                peerRoom.findQuickMatch("ANY");
+              }}
+              className="text-left font-bold text-sm text-[#ededed] hover:text-[#f5c451] truncate cursor-pointer"
+            >
               {peerRoom.status === "connected"
                 ? `ROOM ${peerRoom.roomCode} · ${peerRoom.seats.filter((s) => s.connected).length}/${peerRoom.maxSeats} SEATED`
-                : "Host Instant Room"}
-            </div>
+                : peerRoom.quickMatchStatus === "searching"
+                  ? "⚡ Searching Global Queue..."
+                  : "Find Quick Duel or Host Room"}
+            </button>
             <div className="flex items-center justify-between gap-2 text-[10px] text-[#858585]">
-              <span className="truncate">
-                {peerRoom.status === "connected" ? "Filter online-ready titles" : "1-click invite link · zero signup"}
-              </span>
-              <span className="text-[#4ade80] shrink-0 font-bold">
-                {peerRoom.status === "connected" ? "[ FILTER → ]" : "[ HOST → ]"}
-              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  audioBus.unlock();
+                  sfx.click();
+                  onChangeConfig({ ...config, opponent: "remote" });
+                  if (peerRoom.quickMatchStatus === "searching") {
+                    peerRoom.cancelQuickMatch();
+                  } else {
+                    peerRoom.findQuickMatch("ANY");
+                  }
+                }}
+                className="text-[#f5c451] font-bold hover:underline cursor-pointer"
+              >
+                {peerRoom.quickMatchStatus === "searching" ? "[ CANCEL QUEUE ]" : "[ ⚡ QUICK MATCH ]"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  audioBus.unlock();
+                  sfx.click();
+                  if (peerRoom.status === "connected") {
+                    onChangeConfig({ ...config, opponent: "remote" });
+                    setScopeFilter("ONLINE");
+                    return;
+                  }
+                  onChangeConfig({ ...config, opponent: "remote" });
+                  void peerRoom.hostRoom({ maxSeats: 4 });
+                }}
+                className="text-[#4ade80] shrink-0 font-bold hover:underline cursor-pointer"
+              >
+                {peerRoom.status === "connected" ? "[ FILTER → ]" : "[ HOST ROOM → ]"}
+              </button>
             </div>
-          </button>
+          </div>
         </section>
 
         {/* Remaining recent quick links */}

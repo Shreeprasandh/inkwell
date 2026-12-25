@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import type { PartyScoreEntry } from "@/lib/ai/types";
+import type { PartyScoreEntry, PartySeriesState } from "@/lib/ai/types";
+import { copyTextWithFallback } from "@/lib/platform/device";
 import { sfx } from "@/lib/sound/sfx";
 import { UiIcon } from "@/components/InkwellIcons";
 
 interface PartyPodiumModalProps {
   standings: PartyScoreEntry[];
+  series?: PartySeriesState | null;
   roomCode: string | null;
   onClose: () => void;
 }
@@ -19,7 +21,9 @@ const MEDAL_STYLES = [
   { rank: "4TH", icon: "die" as const, border: "#334155", text: "#94a3b8", bg: "rgba(30, 41, 59, 0.2)" },
 ] as const;
 
-export function PartyPodiumModal({ standings, roomCode, onClose }: PartyPodiumModalProps) {
+export function PartyPodiumModal({ standings, series, roomCode, onClose }: PartyPodiumModalProps) {
+  const [copied, setCopied] = useState(false);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -69,6 +73,14 @@ export function PartyPodiumModal({ standings, roomCode, onClose }: PartyPodiumMo
    +-------------------------+`}
         </pre>
 
+        {series?.active && (
+          <div className="border border-[#f5c451]/60 bg-[#422006]/30 px-3 py-1.5 text-[10px] text-center font-bold tracking-widest text-[#fde047] tabular-nums">
+            {series.championSeat
+              ? `♛ INKWELL Bo${series.bestOf} CUP CHAMPION: P${series.championSeat} ♛`
+              : `INKWELL Bo${series.bestOf} CUP · ROUND ${Math.min(series.games.length, series.completedRounds + 1)} / ${series.games.length}`}
+          </div>
+        )}
+
         <div className="space-y-2">
           {sorted.map((entry, idx) => {
             const m = MEDAL_STYLES[Math.min(3, idx)];
@@ -98,9 +110,29 @@ export function PartyPodiumModal({ standings, roomCode, onClose }: PartyPodiumMo
           })}
         </div>
 
-        <p className="text-[10px] text-center text-[#737373]">
-          Points accumulate across every game played in this session room (+10 Win · +5 Draw · +2 Participation).
-        </p>
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <button
+            type="button"
+            onClick={async () => {
+              sfx.click();
+              const lines = [
+                `INKWELL PARTY CUP${roomCode ? ` (${roomCode})` : ""}`,
+                ...sorted.map((s, idx) => `#${idx + 1} P${s.seat} @${s.name} · ${s.wins}W · ${s.points} PTS`),
+                "playinkwell.vercel.app",
+              ];
+              if (await copyTextWithFallback(lines.join("\n"))) {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1800);
+              }
+            }}
+            className="px-2.5 py-1 text-[10px] font-bold border border-[#f5c451]/60 text-[#f5c451] hover:bg-[#f5c451]/15 cursor-pointer"
+          >
+            {copied ? "[ ✓ COPIED STANDINGS ]" : "[ COPY PODIUM ]"}
+          </button>
+          <p className="text-[10px] text-[#737373] text-right">
+            +100 Win · +40 Draw · +15 Participation
+          </p>
+        </div>
       </div>
     </div>
   );

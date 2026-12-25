@@ -344,6 +344,48 @@ export default function Home() {
     return () => clearTimeout(t);
   }, [peerHostRoom, peerJoinRoom]);
 
+  // Auto-launch Quick-Match target game as soon as both players connect in the matched room
+  const { pendingQuickLaunch, clearPendingQuickLaunch } = peerRoom;
+  useEffect(() => {
+    if (!pendingQuickLaunch) return;
+    if (
+      peerRoom.status === "connected" &&
+      peerRoom.role === "host" &&
+      peerRoom.roomCode === pendingQuickLaunch.roomCode &&
+      peerRoom.session
+    ) {
+      const target = pendingQuickLaunch.gameId;
+      const t = setTimeout(() => {
+        clearPendingQuickLaunch();
+        if (!isRemoteDuelSupported(target)) return;
+        setConfig((prev) => ({ ...prev, opponent: "remote" }));
+        patchPersistedRoomSession({ activeGame: target, roundIndex: 0 });
+        peerRoom.session?.sendPacket({
+          kind: "LAUNCH",
+          gameId: target,
+          roundIndex: 0,
+          fromSeat: 1,
+        });
+        recordRecentGame(target);
+        setActiveGame(target);
+        setMatchKey((k) => k + 1);
+        setRoundIndex(0);
+        setStatusLine("QUICK MATCH LINKED — GAME LIVE");
+        setCommentary("");
+        setExplicitOutcome(null);
+        setExplicitScore(null);
+      }, 0);
+      return () => clearTimeout(t);
+    }
+  }, [
+    pendingQuickLaunch,
+    clearPendingQuickLaunch,
+    peerRoom.status,
+    peerRoom.role,
+    peerRoom.roomCode,
+    peerRoom.session,
+  ]);
+
   // If remote room ends or guest is kicked mid-match, return cleanly to Launcher so error/status surfaces
   useEffect(() => {
     if (!activeGame || config.opponent !== "remote") return;

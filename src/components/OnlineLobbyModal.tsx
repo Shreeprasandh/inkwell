@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { REMOTE_DUEL_GAMES } from "@/lib/ai/types";
+import { REMOTE_DUEL_GAMES, type GameId } from "@/lib/ai/types";
 import type { PeerRoomController } from "@/lib/net/peerSession";
 import { useInkwellPrefs } from "@/lib/games/stats";
 import { copyTextWithFallback, triggerHaptic, useIsDesktopApp } from "@/lib/platform/device";
@@ -13,9 +13,10 @@ const QUICK_TAUNTS = ["GG", "GLHF", "NICE!", "OOF", "(>_<)", "REMATCH?"] as cons
 
 interface OnlineLobbyBarProps {
   peerRoom: PeerRoomController;
+  onLaunchGame?: (id: GameId) => void;
 }
 
-export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
+export function OnlineLobbyBar({ peerRoom, onLaunchGame }: OnlineLobbyBarProps) {
   const prefs = useInkwellPrefs();
   const isDesktop = useIsDesktopApp();
   const [joinInput, setJoinInput] = useState("");
@@ -24,6 +25,7 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [capacity, setCapacity] = useState<2 | 3 | 4>(4);
+  const [quickGame, setQuickGame] = useState<GameId | "ANY">("ANY");
   const [showPodium, setShowPodium] = useState(false);
 
   const copyRoomCode = async () => {
@@ -117,6 +119,16 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
               </span>
             )}
 
+            {peerRoom.quickMatchStatus === "searching" && (
+              <span className="text-[11px] text-[#f5c451] border border-[#854d0e] bg-[#422006]/40 px-2 py-0.5 font-bold">
+                ⚡ SEARCHING GLOBAL QUEUE ({(peerRoom.quickMatchGame || "ANY").toUpperCase()})...
+              </span>
+            )}
+
+            {peerRoom.quickMatchError && (
+              <span className="text-[11px] text-[#fb7185] font-bold">{peerRoom.quickMatchError}</span>
+            )}
+
             {(peerRoom.status === "error" || peerRoom.status === "disconnected") && peerRoom.errorMsg && (
               <span className="text-[11px] text-[#fb7185] font-bold">{peerRoom.errorMsg}</span>
             )}
@@ -179,6 +191,50 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
                 >
                   [ HOST ROOM ]
                 </button>
+                <div className="flex items-center border border-[#f5c451]/60 bg-[#070707]">
+                  <select
+                    aria-label="Quick match game"
+                    value={quickGame}
+                    onChange={(e) => setQuickGame(e.target.value as GameId | "ANY")}
+                    disabled={peerRoom.quickMatchStatus === "searching"}
+                    className="px-1.5 py-1 bg-[#070707] text-[10px] font-bold text-[#ededed] focus:outline-none cursor-pointer"
+                  >
+                    <option value="ANY">ANY DUEL</option>
+                    <option value="chess">CHESS</option>
+                    <option value="eight-ball">8-BALL</option>
+                    <option value="snooker">SNOOKER</option>
+                    <option value="carrom">CARROM</option>
+                    <option value="ludo">LUDO</option>
+                    <option value="metro-business">METRO</option>
+                    <option value="connect4">CONNECT 4</option>
+                    <option value="battleship">BATTLESHIP</option>
+                    <option value="uno">UNO</option>
+                    <option value="callbreak">CALLBREAK</option>
+                  </select>
+                  {peerRoom.quickMatchStatus === "searching" ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.click();
+                        peerRoom.cancelQuickMatch();
+                      }}
+                      className="px-2.5 py-1 text-[10px] font-bold border-l border-[#f5c451]/60 text-[#fb7185] hover:bg-[#7f1d1d]/25 cursor-pointer"
+                    >
+                      [ CANCEL ]
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.click();
+                        peerRoom.findQuickMatch(quickGame);
+                      }}
+                      className="px-2.5 py-1 text-[10px] font-bold border-l border-[#f5c451]/60 bg-[#f5c451]/12 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] cursor-pointer"
+                    >
+                      [ ⚡ QUICK MATCH ]
+                    </button>
+                  )}
+                </div>
                 <button
                   type="button"
                   title="Instant local multi-tab loopback test"
@@ -298,6 +354,77 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
           </div>
         )}
 
+        {(peerRoom.status === "hosting" || peerRoom.status === "connected") && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#181818] text-[10px]">
+            {peerRoom.partySeries?.active ? (
+              <>
+                <span className="text-[#f5c451] font-bold tracking-wider">
+                  ★ INKWELL Bo{peerRoom.partySeries.bestOf} CUP ·{" "}
+                  {peerRoom.partySeries.championSeat
+                    ? `CHAMPION: P${peerRoom.partySeries.championSeat}`
+                    : `ROUND ${Math.min(peerRoom.partySeries.games.length, peerRoom.partySeries.completedRounds + 1)}/${peerRoom.partySeries.games.length} (${peerRoom.partySeries.games[peerRoom.partySeries.currentIdx]?.toUpperCase()})`}
+                </span>
+                {peerRoom.role === "host" && !peerRoom.partySeries.championSeat && onLaunchGame && (
+                  <button
+                    type="button"
+                    disabled={peerRoom.status !== "connected"}
+                    onClick={() => {
+                      sfx.click();
+                      const nextGame = peerRoom.advancePartySeries();
+                      if (nextGame) onLaunchGame(nextGame);
+                    }}
+                    className={`px-2 py-0.5 border font-bold cursor-pointer ${
+                      peerRoom.status === "connected"
+                        ? "border-[#4ade80] bg-[#4ade80]/12 text-[#4ade80] hover:bg-[#4ade80] hover:text-[#070707]"
+                        : "border-[#242424] text-[#707070] cursor-not-allowed"
+                    }`}
+                  >
+                    [ ▶ LAUNCH ROUND ]
+                  </button>
+                )}
+                {peerRoom.role === "host" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sfx.click();
+                      peerRoom.endPartySeries();
+                    }}
+                    className="px-2 py-0.5 border border-[#2e2e2e] text-[#858585] hover:text-[#f87171] cursor-pointer"
+                  >
+                    [ END CUP ]
+                  </button>
+                )}
+              </>
+            ) : (
+              peerRoom.role === "host" && (
+                <>
+                  <span className="text-[#707070] tracking-wider">PARTY SERIES:</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sfx.click();
+                      peerRoom.startPartySeries(3);
+                    }}
+                    className="px-2 py-0.5 border border-[#f5c451]/60 text-[#f5c451] hover:bg-[#f5c451]/12 font-bold cursor-pointer"
+                  >
+                    [ ★ CUP Bo3 ]
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sfx.click();
+                      peerRoom.startPartySeries(5);
+                    }}
+                    className="px-2 py-0.5 border border-[#2e2e2e] text-[#a3a3a3] hover:border-[#f5c451] hover:text-[#f5c451] font-bold cursor-pointer"
+                  >
+                    [ Bo5 ]
+                  </button>
+                </>
+              )
+            )}
+          </div>
+        )}
+
         {(peerRoom.status === "hosting" || peerRoom.status === "connected") && peerRoom.partyScores.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#181818] text-[10px]">
             <span className="text-[#f5c451] mr-1 tracking-wider font-bold">PARTY STANDINGS:</span>
@@ -387,6 +514,7 @@ export function OnlineLobbyBar({ peerRoom }: OnlineLobbyBarProps) {
       {showPodium && (
         <PartyPodiumModal
           standings={peerRoom.partyScores}
+          series={peerRoom.partySeries}
           roomCode={peerRoom.roomCode}
           onClose={() => setShowPodium(false)}
         />

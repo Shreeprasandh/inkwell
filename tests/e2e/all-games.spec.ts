@@ -17,7 +17,7 @@ for (const category of CATEGORIES) {
       if (msg.type() === "error") consoleErrors.push(msg.text());
     });
 
-    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.goto("/", { waitUntil: "networkidle" });
     await page.getByText("INKWELL", { exact: true }).first().waitFor({ state: "visible" });
 
     for (const game of batch) {

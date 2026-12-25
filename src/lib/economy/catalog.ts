@@ -381,3 +381,49 @@ export function computeMatchGemReward(params: {
   if (params.outcome === "draw" && params.mode === "duel_online") return 8;
   return 0;
 }
+
+export function computeDuelEloDelta(params: {
+  mode: "solo" | "daily" | "duel_ai" | "duel_online" | "party_online";
+  outcome: "win" | "loss" | "draw";
+}): number {
+  if (params.mode !== "duel_online" && params.mode !== "party_online") return 0;
+  if (params.outcome === "win") return 16;
+  if (params.outcome === "loss") return -12;
+  return 2;
+}
+
+export interface SeasonMilestone {
+  id: string;
+  tier: number;
+  title: string;
+  xpRequired: number;
+  gemReward: number;
+}
+
+export function getUtcMonthKey(date: Date = new Date()): string {
+  return date.toISOString().slice(0, 7);
+}
+
+export const SEASON_MAX_TIER = 15;
+export const SEASON_XP_PER_TIER = 180;
+
+export const SEASON_MILESTONES: readonly SeasonMilestone[] = [
+  { id: "tier_3", tier: 3, title: "TIER 3 · INK INITIATE", xpRequired: 360, gemReward: 40 },
+  { id: "tier_6", tier: 6, title: "TIER 6 · TABLET ADEPT", xpRequired: 900, gemReward: 60 },
+  { id: "tier_10", tier: 10, title: "TIER 10 · OBSIDIAN VETERAN", xpRequired: 1620, gemReward: 90 },
+  { id: "tier_15", tier: 15, title: "TIER 15 · GRAND ARCHON", xpRequired: 2520, gemReward: 150 },
+];
+
+export function computeSeasonXpFromReceipts(
+  receipts: ReadonlyArray<{ mode: string; outcome: string; score?: number | null }>,
+): { xp: number; tier: number } {
+  let xp = 0;
+  for (const r of receipts) {
+    xp += r.outcome === "win" ? 120 : 45;
+    if (r.mode === "daily" && (r.outcome === "win" || Number(r.score ?? 0) > 0)) {
+      xp += 80;
+    }
+  }
+  const tier = Math.min(SEASON_MAX_TIER, 1 + Math.floor(xp / SEASON_XP_PER_TIER));
+  return { xp, tier };
+}

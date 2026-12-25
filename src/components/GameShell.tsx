@@ -274,6 +274,7 @@ export function GameShell({
   });
   const [dotsTick, setDotsTick] = useState(0);
   const [earnedGems, setEarnedGems] = useState<number | null>(null);
+  const [earnedEloDelta, setEarnedEloDelta] = useState<number | null>(null);
   const recordedMatchRef = useRef<string | null>(null);
   const matchTicketRef = useRef<{ token: string; matchKey: number; gameId: string } | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -509,6 +510,9 @@ export function GameShell({
         }).then((res) => {
           if (res && res.gemsAwarded > 0) {
             setEarnedGems(res.gemsAwarded);
+          }
+          if (res && res.eloDelta !== 0) {
+            setEarnedEloDelta(res.eloDelta);
           }
         });
       }
@@ -1203,6 +1207,9 @@ export function GameShell({
           playerId={prefs.playerId}
           profileFrame={prefs.profileFrame}
           earnedGems={earnedGems}
+          eloDelta={earnedEloDelta}
+          eloRating={passport.profile?.elo_rating}
+          shieldReady={getDailyStreakState(dailyStats, runMode?.kind === "daily" ? runMode.dateKey : "").shieldReady}
           screenShake={prefs.screenShake && !resolveReducedMotion(prefs.reducedMotion)}
           gameId={game.id}
           gameCode={game.code}
@@ -1213,6 +1220,7 @@ export function GameShell({
           onRetrySeed={!remote ? onRetrySeed : undefined}
           onRematch={() => {
             setEarnedGems(null);
+            setEarnedEloDelta(null);
             setDismissedForKey(null);
             onReset();
           }}

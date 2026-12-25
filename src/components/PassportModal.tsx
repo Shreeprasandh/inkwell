@@ -5,6 +5,9 @@ import {
   formatFramedHandle,
   FREE_FELT_THEMES,
   getEloTierLabel,
+  SEASON_MAX_TIER,
+  SEASON_MILESTONES,
+  SEASON_XP_PER_TIER,
   SHOP_CATALOG,
   WEEKLY_BOUNTIES,
   type ExtendedFeltTheme,
@@ -13,11 +16,14 @@ import {
   type ShopCatalogItem,
 } from "@/lib/economy/catalog";
 import {
+  addFriendByCode,
+  claimSeasonMilestone,
   claimWeeklyBounty,
   equipPassportLoadout,
   fetchGlobalLeaderboards,
   purchaseShopItem,
   refreshCloudPassport,
+  removeFriend,
   signInWithGoogle,
   signOutPassport,
   useCloudPassport,
@@ -26,11 +32,11 @@ import {
 import { getDailyStreakState, useDailyStats, useGameStats, useInkwellPrefs } from "@/lib/games/stats";
 import { getUtcDateKey } from "@/lib/games/daily";
 import { computeEarnedBadges } from "@/lib/games/achievements";
-import { isDesktopApp } from "@/lib/platform/device";
+import { copyTextWithFallback, isDesktopApp } from "@/lib/platform/device";
 import { sfx } from "@/lib/sound/sfx";
 import { UiIcon } from "@/components/InkwellIcons";
 
-export type PassportTab = "PASSPORT" | "BOUNTIES" | "SHOP" | "LEADERBOARD";
+export type PassportTab = "PASSPORT" | "SHOP" | "BOUNTIES" | "SEASON" | "FRIENDS" | "LEADERBOARD";
 
 interface PassportModalProps {
   initialTab?: PassportTab;
@@ -50,6 +56,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose }: PassportModa
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [draftHandle, setDraftHandle] = useState<string | null>(null);
+  const [friendCodeInput, setFriendCodeInput] = useState("");
   const [lbData, setLbData] = useState<LeaderboardData | null>(null);
 
   const isDesktop = typeof window !== "undefined" && isDesktopApp();
@@ -204,7 +211,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose }: PassportModa
 
         {/* Navigation Tabs */}
         <div className="px-4 pt-2.5 border-b border-[#1f1f1f] flex flex-wrap items-center gap-1.5 bg-[#070707]">
-          {(["PASSPORT", "SHOP", "BOUNTIES", "LEADERBOARD"] as const).map((t) => (
+          {(["PASSPORT", "SHOP", "BOUNTIES", "SEASON", "FRIENDS", "LEADERBOARD"] as const).map((t) => (
             <button
               key={t}
               type="button"
@@ -212,7 +219,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose }: PassportModa
                 sfx.click();
                 setTab(t);
               }}
-              className={`px-3 py-1.5 text-[11px] font-bold tracking-wider border-b-2 transition-colors cursor-pointer ${
+              className={`px-2.5 py-1.5 text-[11px] font-bold tracking-wider border-b-2 transition-colors cursor-pointer ${
                 tab === t
                   ? "border-[#f5c451] text-[#f5c451]"
                   : "border-transparent text-[#858585] hover:text-[#ededed]"
@@ -677,6 +684,190 @@ export function PassportModal({ initialTab = "PASSPORT", onClose }: PassportModa
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {tab === "SEASON" && (
+            <section className="space-y-3">
+              <div className="border border-[#1f1f1f] bg-[#0d0d0d] p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] tracking-[0.18em] text-[#f5c451] font-bold">
+                    MONTHLY INKWELL PASS · {passport.monthKey || "CURRENT SEASON"}
+                  </span>
+                  <span className="text-xs font-bold text-[#4ade80] tabular-nums">
+                    TIER {passport.seasonTier}/{SEASON_MAX_TIER} · {passport.seasonXp} XP
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#858585]">
+                  Free seasonal track earned automatically across all 59 titles (+120 XP Win · +45 XP Play · +80 XP Daily Bonus).
+                </p>
+                <div className="w-full h-2 bg-[#161616] border border-[#242424] overflow-hidden">
+                  <div
+                    className="h-full bg-[#f5c451] transition-all duration-300"
+                    style={{
+                      width: `${Math.min(100, Math.round((passport.seasonXp / (SEASON_MAX_TIER * SEASON_XP_PER_TIER)) * 100))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {SEASON_MILESTONES.map((m) => {
+                  const claimed = passport.claimedSeasonTiers.includes(m.id);
+                  const unlocked = passport.seasonXp >= m.xpRequired;
+                  return (
+                    <div
+                      key={m.id}
+                      className="border border-[#242424] bg-[#0d0d0d] p-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="font-bold text-[#f2f2f2] flex items-center gap-2">
+                          <span>{m.title}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 border border-[#854d0e] text-[#f5c451] tabular-nums">
+                            +{m.gemReward} ◈
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-[#858585] tabular-nums">
+                          Requires {m.xpRequired} XP (Current: {passport.seasonXp} XP)
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={claimed || !unlocked || busyKey === m.id}
+                        onClick={async () => {
+                          sfx.click();
+                          if (!passport.signedIn) {
+                            setNotice({ kind: "err", text: "Sign in with Google to claim Season rewards." });
+                            setTab("PASSPORT");
+                            return;
+                          }
+                          setBusyKey(m.id);
+                          const res = await claimSeasonMilestone(m.id);
+                          setBusyKey(null);
+                          setNotice(
+                            res.ok
+                              ? { kind: "ok", text: `Claimed +${res.gemsAwarded ?? m.gemReward} ◈ Season reward!` }
+                              : { kind: "err", text: res.error ?? "Season claim failed." },
+                          );
+                        }}
+                        className={`px-3 py-1.5 text-[10px] font-bold border shrink-0 cursor-pointer ${
+                          claimed
+                            ? "border-[#14532d] text-[#4ade80] bg-[#052e16]/30 cursor-default"
+                            : unlocked
+                              ? "border-[#f5c451] bg-[#f5c451]/15 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707]"
+                              : "border-[#242424] text-[#707070] cursor-not-allowed"
+                        }`}
+                      >
+                        {claimed ? "[ ✓ CLAIMED ]" : unlocked ? `[ CLAIM +${m.gemReward} ◈ ]` : "[ LOCKED ]"}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {tab === "FRIENDS" && (
+            <section className="space-y-3">
+              <div className="border border-[#1f1f1f] bg-[#0d0d0d] p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] tracking-[0.18em] text-[#f5c451] font-bold">
+                      FRIENDS &amp; RIVALS ROSTER
+                    </div>
+                    <p className="text-[11px] text-[#858585]">
+                      Add players by their #INK public tag or Cloud handle to track ELO &amp; streaks.
+                    </p>
+                  </div>
+                  {profile && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        sfx.click();
+                        if (await copyTextWithFallback(profile.public_code)) {
+                          setNotice({ kind: "ok", text: `Copied your tag ${profile.public_code}.` });
+                        }
+                      }}
+                      className="px-2.5 py-1 text-[10px] font-bold border border-[#f5c451]/60 text-[#f5c451] hover:bg-[#f5c451]/15 cursor-pointer tabular-nums"
+                    >
+                      MY TAG: {profile.public_code} [ COPY ]
+                    </button>
+                  )}
+                </div>
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    sfx.click();
+                    if (!passport.signedIn) {
+                      setNotice({ kind: "err", text: "Sign in with Google to track rivals & friends." });
+                      setTab("PASSPORT");
+                      return;
+                    }
+                    setBusyKey("add-friend");
+                    const res = await addFriendByCode(friendCodeInput);
+                    setBusyKey(null);
+                    if (res.ok) {
+                      setFriendCodeInput("");
+                      setNotice({ kind: "ok", text: "Added to your Rivals & Friends roster." });
+                    } else {
+                      setNotice({ kind: "err", text: res.error ?? "Player not found." });
+                    }
+                  }}
+                  className="flex flex-wrap items-center gap-2"
+                >
+                  <input
+                    type="text"
+                    maxLength={24}
+                    value={friendCodeInput}
+                    onChange={(e) => setFriendCodeInput(e.target.value.toUpperCase())}
+                    placeholder="ENTER #INK-CODE OR HANDLE"
+                    className="flex-1 min-w-[180px] px-2.5 py-1.5 bg-[#070707] border border-[#2e2e2e] text-base sm:text-xs font-bold text-[#f2f2f2] uppercase focus:outline-none focus:border-[#f5c451]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busyKey === "add-friend"}
+                    className="px-3 py-1.5 text-[11px] font-bold border border-[#f5c451] text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] cursor-pointer"
+                  >
+                    {busyKey === "add-friend" ? "[ ADDING... ]" : "[ + ADD RIVAL ]"}
+                  </button>
+                </form>
+              </div>
+
+              {passport.friends.length === 0 ? (
+                <div className="border border-[#1a1a1a] bg-[#080808] py-8 text-center text-[11px] text-[#707070]">
+                  No rivals saved yet. Share your {profile?.public_code ?? "#INK tag"} or add a friend above.
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {passport.friends.map((fr) => (
+                    <div
+                      key={fr.friendId}
+                      className="border border-[#242424] bg-[#0d0d0d] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="font-bold text-[#f2f2f2] truncate">
+                          {fr.signet} {formatFramedHandle(fr.handle, fr.equippedFrame)}
+                          <span className="text-[#707070] ml-2 font-normal">{fr.publicCode}</span>
+                        </div>
+                        <div className="text-[10px] text-[#858585]">
+                          {fr.eloRating} ELO · {fr.rankedWins} RANKED WINS · {fr.dailyStreak}D STREAK
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          sfx.click();
+                          await removeFriend(fr.friendId);
+                        }}
+                        className="px-2 py-1 text-[10px] border border-[#2e2e2e] text-[#858585] hover:text-[#f87171] hover:border-[#7f1d1d] cursor-pointer"
+                      >
+                        [ REMOVE ]
+                      </button>
+                    </div>
+                  ))}
                 </div>
               )}
             </section>

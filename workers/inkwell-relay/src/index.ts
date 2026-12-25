@@ -2,7 +2,9 @@ import { DurableObject } from "cloudflare:workers";
 
 export interface Env {
   INKWELL_ROOM: DurableObjectNamespace<InkwellRoom>;
+  INKWELL_QUEUE: DurableObjectNamespace<MatchmakerQueue>;
   ALLOWED_ORIGINS?: string;
+  APP_URL?: string;
 }
 
 interface SocketMeta {
@@ -551,6 +553,174 @@ export class InkwellRoom extends DurableObject<Env> {
   }
 }
 
+interface QueueAttachment {
+  playerId: string;
+  name: string;
+  game: string;
+  enqueuedAt: number;
+}
+
+const QM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function generateQuickRoomCode(): string {
+  let code = "QM";
+  const bytes = new Uint8Array(4);
+  crypto.getRandomValues(bytes);
+  for (let i = 0; i < 4; i++) {
+    code += QM_ALPHABET[bytes[i] % QM_ALPHABET.length];
+  }
+  return code;
+}
+
+/**
+ * In-memory atomic FIFO Quick-Match Queue (0 DO SQLite writes per queued player).
+ * Uses WebSocket Hibernation API + __PING/__PONG auto-response for minimal free-tier cost.
+ */
+export class MatchmakerQueue extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("__PING", "__PONG"));
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      return new Response("Expected WebSocket upgrade", { status: 426 });
+    }
+
+    const url = new URL(request.url);
+    const rawGame = (url.searchParams.get("game") || "ANY").trim().toLowerCase().slice(0, 32) || "any";
+    const playerId = (url.searchParams.get("playerId") || "").trim().slice(0, 64) || crypto.randomUUID();
+    const name = (url.searchParams.get("name") || "PLAYER").trim().slice(0, 20) || "PLAYER";
+
+    const existing = this.ctx.getWebSockets();
+    const now = Date.now();
+
+    // Purge any stale duplicate socket from the same playerId
+    for (const sock of existing) {
+      const meta = sock.deserializeAttachment() as QueueAttachment | null;
+      if (meta && meta.playerId === playerId) {
+        try {
+          sock.close(4001, "SUPERSEDED");
+        } catch {
+          // Ignore already-closed socket
+        }
+      }
+    }
+
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+
+    // Search compatible active waiter in FIFO order
+    let opponentSock: WebSocket | null = null;
+    let opponentMeta: QueueAttachment | null = null;
+    for (const candidate of this.ctx.getWebSockets()) {
+      const meta = candidate.deserializeAttachment() as QueueAttachment | null;
+      if (!meta || meta.playerId === playerId) continue;
+      if (candidate.readyState !== undefined && candidate.readyState !== 1) continue;
+      if (rawGame === "any" || meta.game === "any" || rawGame === meta.game) {
+        opponentSock = candidate;
+        opponentMeta = meta;
+        break;
+      }
+    }
+
+    this.ctx.acceptWebSocket(server, [`pid:${playerId}`]);
+    const myMeta: QueueAttachment = { playerId, name, game: rawGame, enqueuedAt: now };
+    server.serializeAttachment(myMeta);
+
+    let paired = false;
+    if (opponentSock && opponentMeta) {
+      const roomCode = generateQuickRoomCode();
+      const hostToken = crypto.randomUUID().replace(/-/g, "");
+      const resolvedGame =
+        opponentMeta.game !== "any"
+          ? opponentMeta.game
+          : rawGame !== "any"
+            ? rawGame
+            : "chess";
+
+      try {
+        opponentSock.send(
+          JSON.stringify({
+            kind: "MATCHED",
+            roomCode,
+            gameId: resolvedGame,
+            role: "host",
+            hostToken,
+            peerName: name,
+          }),
+        );
+        paired = true;
+      } catch {
+        // Stale opponent socket died before send; drop it and keep current waiter queued
+        try {
+          opponentSock.close(1001, "STALE");
+        } catch {
+          // Ignore
+        }
+      }
+
+      if (paired) {
+        try {
+          server.send(
+            JSON.stringify({
+              kind: "MATCHED",
+              roomCode,
+              gameId: resolvedGame,
+              role: "guest",
+              peerName: opponentMeta.name,
+            }),
+          );
+        } catch {
+          // Ignore transient send error
+        }
+        try {
+          opponentSock.close(1000, "MATCHED");
+        } catch {
+          // Ignore
+        }
+        try {
+          server.close(1000, "MATCHED");
+        } catch {
+          // Ignore
+        }
+      }
+    }
+
+    if (!paired) {
+      server.send(
+        JSON.stringify({
+          kind: "QUEUED",
+          gameId: rawGame,
+          waitingCount: this.ctx.getWebSockets().length,
+        }),
+      );
+    }
+
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(_ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (typeof message !== "string") return;
+    if (message === "__CANCEL") {
+      try {
+        _ws.close(1000, "CANCELLED");
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    const replyCode = code === 1005 || code === 1006 || code < 1000 ? 1000 : code;
+    try {
+      ws.close(replyCode, reason);
+    } catch {
+      // Ignore already closed
+    }
+  }
+}
+
 const worker = {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -568,7 +738,13 @@ const worker = {
 
     if (url.pathname === "/health" || url.pathname === "/") {
       return Response.json(
-        { ok: true, service: "inkwell-relay", edge: "cloudflare-durable-objects", maxSeats: 4 },
+        {
+          ok: true,
+          service: "inkwell-relay",
+          edge: "cloudflare-durable-objects",
+          maxSeats: 4,
+          quickMatch: true,
+        },
         { headers: HEALTH_CORS_HEADERS },
       );
     }
@@ -578,6 +754,15 @@ const worker = {
     }
 
     const roomCors = buildRoomCorsHeaders(origin);
+
+    if (url.pathname === "/queue") {
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+        return new Response("Expected WebSocket upgrade", { status: 426, headers: roomCors });
+      }
+      const qId = env.INKWELL_QUEUE.idFromName("global-v1");
+      return env.INKWELL_QUEUE.get(qId).fetch(request);
+    }
+
     const match = url.pathname.match(/^\/room\/([A-Z0-9-]{4,16})$/i);
     if (!match) {
       return new Response("Not found", { status: 404, headers: roomCors });
@@ -596,6 +781,11 @@ const worker = {
     const id = env.INKWELL_ROOM.idFromName(roomCode);
     const stub = env.INKWELL_ROOM.get(id);
     return stub.fetch(request);
+  },
+
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    const base = (env.APP_URL || "https://playinkwell.vercel.app").replace(/\/$/, "");
+    await fetch(`${base}/api/leaderboard`).catch(() => {});
   },
 };
 

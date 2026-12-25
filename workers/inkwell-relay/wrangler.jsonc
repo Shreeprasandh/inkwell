@@ -8,6 +8,10 @@
       {
         "name": "INKWELL_ROOM",
         "class_name": "InkwellRoom"
+      },
+      {
+        "name": "INKWELL_QUEUE",
+        "class_name": "MatchmakerQueue"
       }
     ]
   },
@@ -15,6 +19,13 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["InkwellRoom"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["MatchmakerQueue"]
     }
-  ]
+  ],
+  "triggers": {
+    "crons": ["0 4 * * *"]
+  }
 }
