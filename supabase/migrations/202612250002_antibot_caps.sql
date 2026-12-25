@@ -188,3 +188,6 @@ BEGIN
   );
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.rpc_settle_verified_match(uuid, uuid, text, text, text, bigint, text, integer, integer, integer, date) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rpc_settle_verified_match(uuid, uuid, text, text, text, bigint, text, integer, integer, integer, date) TO service_role;
