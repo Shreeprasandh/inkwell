@@ -210,5 +210,13 @@ describe("Phase 6: Shop Catalog, Live Cosmetics & Economy Invariants", () => {
     expect(season.xp).toBe(365);
     expect(season.tier).toBeGreaterThanOrEqual(3);
     expect(SEASON_MILESTONES.length).toBe(4);
+
+    // Zero-emoji invariant across Shop catalog items & ASCII previews
+    const emojiPictographs = /[\u{1F300}-\u{1FAFF}\u26A1\u2600\uFE0F]/u;
+    for (const item of SHOP_CATALOG) {
+      expect(emojiPictographs.test(item.title), `Emoji in ${item.sku}`).toBe(false);
+      expect(emojiPictographs.test(item.description), `Emoji desc in ${item.sku}`).toBe(false);
+      expect(emojiPictographs.test(item.previewGlyph ?? ""), `Emoji glyph in ${item.sku}`).toBe(false);
+    }
   });
 });

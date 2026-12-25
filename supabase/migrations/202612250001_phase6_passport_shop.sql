@@ -242,7 +242,7 @@ VALUES
   ('frame_crown_sigil', 'frame', '♛══ GRANDMASTER ══♛', 'Crowned tournament frame across match receipts and podiums.', 260, NULL, NULL, false, 90, '{"wrap":"crown"}'::jsonb),
   ('signet_crown', 'signet', '♛ CROWN SIGNET', 'Equippable sovereign crown glyph next to your handle.', 90, NULL, NULL, false, 100, '{"glyph":"♛"}'::jsonb),
   ('signet_nova', 'signet', '✦ NOVA SIGNET', 'Equippable four-point star glyph for high-streak players.', 90, NULL, NULL, false, 110, '{"glyph":"✦"}'::jsonb),
-  ('signet_bolt', 'signet', '⚡ VOLT SIGNET', 'Equippable lightning glyph for 60fps arcade regulars.', 90, NULL, NULL, false, 120, '{"glyph":"⚡"}'::jsonb),
+  ('signet_bolt', 'signet', '» VOLT SIGNET', 'Equippable twin-chevron glyph for 60fps arcade regulars.', 90, NULL, NULL, false, 120, '{"glyph":"»"}'::jsonb),
   ('title_parlor_shark', 'title', 'PARLOR SHARK', 'Equip the classic Inkwell hustler title on your Passport.', 110, NULL, NULL, false, 130, '{"label":"PARLOR SHARK"}'::jsonb),
   ('title_architect', 'title', 'THE ARCHITECT', 'Equip the Grand Obsidian strategist title on your Passport.', 350, NULL, NULL, false, 140, '{"label":"THE ARCHITECT"}'::jsonb),
 
@@ -477,7 +477,7 @@ BEGIN
       v_signet := p_signet;
     ELSIF p_signet = '✦' AND EXISTS (SELECT 1 FROM public.user_inventory WHERE user_id = v_uid AND sku = 'signet_nova') THEN
       v_signet := p_signet;
-    ELSIF p_signet = '⚡' AND EXISTS (SELECT 1 FROM public.user_inventory WHERE user_id = v_uid AND sku = 'signet_bolt') THEN
+    ELSIF p_signet = '»' AND EXISTS (SELECT 1 FROM public.user_inventory WHERE user_id = v_uid AND sku = 'signet_bolt') THEN
       v_signet := p_signet;
     ELSE
       RAISE EXCEPTION 'COSMETIC_NOT_OWNED';

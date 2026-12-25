@@ -120,8 +120,9 @@ export function OnlineLobbyBar({ peerRoom, onLaunchGame }: OnlineLobbyBarProps) 
             )}
 
             {peerRoom.quickMatchStatus === "searching" && (
-              <span className="text-[11px] text-[#f5c451] border border-[#854d0e] bg-[#422006]/40 px-2 py-0.5 font-bold">
-                ⚡ SEARCHING GLOBAL QUEUE ({(peerRoom.quickMatchGame || "ANY").toUpperCase()})...
+              <span className="text-[11px] text-[#f5c451] border border-[#854d0e] bg-[#422006]/40 px-2 py-0.5 font-bold inline-flex items-center gap-1.5">
+                <UiIcon kind="duel" className="w-3 h-3" />
+                <span>SEARCHING GLOBAL QUEUE ({(peerRoom.quickMatchGame || "ANY").toUpperCase()})...</span>
               </span>
             )}
 
@@ -229,9 +230,10 @@ export function OnlineLobbyBar({ peerRoom, onLaunchGame }: OnlineLobbyBarProps) 
                         sfx.click();
                         peerRoom.findQuickMatch(quickGame);
                       }}
-                      className="px-2.5 py-1 text-[10px] font-bold border-l border-[#f5c451]/60 bg-[#f5c451]/12 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] cursor-pointer"
+                      className="px-2.5 py-1 text-[10px] font-bold border-l border-[#f5c451]/60 bg-[#f5c451]/12 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] cursor-pointer inline-flex items-center gap-1"
                     >
-                      [ ⚡ QUICK MATCH ]
+                      <UiIcon kind="duel" className="w-3 h-3" />
+                      <span>QUICK MATCH</span>
                     </button>
                   )}
                 </div>

@@ -590,7 +590,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
               {peerRoom.status === "connected"
                 ? `ROOM ${peerRoom.roomCode} · ${peerRoom.seats.filter((s) => s.connected).length}/${peerRoom.maxSeats} SEATED`
                 : peerRoom.quickMatchStatus === "searching"
-                  ? "⚡ Searching Global Queue..."
+                  ? "» Searching Global Queue..."
                   : "Find Quick Duel or Host Room"}
             </button>
             <div className="flex items-center justify-between gap-2 text-[10px] text-[#858585]">
@@ -608,7 +608,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                 }}
                 className="text-[#f5c451] font-bold hover:underline cursor-pointer"
               >
-                {peerRoom.quickMatchStatus === "searching" ? "[ CANCEL QUEUE ]" : "[ ⚡ QUICK MATCH ]"}
+                {peerRoom.quickMatchStatus === "searching" ? "[ CANCEL QUEUE ]" : "[ » QUICK MATCH ]"}
               </button>
               <button
                 type="button"

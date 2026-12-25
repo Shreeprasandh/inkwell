@@ -103,7 +103,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     gemGrant: null,
     isComingSoon: false,
     previewSwatch: "#fbbf24",
-    previewGlyph: "☀",
+    previewGlyph: "☼",
     cosmeticKey: "solar_flare",
   },
   {
@@ -187,15 +187,15 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
   {
     sku: "signet_bolt",
     category: "signet",
-    title: "⚡ VOLT SIGNET",
-    description: "Equippable lightning signet for fast 60fps arcade challengers.",
+    title: "» VOLT SIGNET",
+    description: "Equippable twin-chevron signet for fast 60fps arcade challengers.",
     gemPrice: 90,
     fiatUsdCents: null,
     gemGrant: null,
     isComingSoon: false,
     previewSwatch: "#4ade80",
-    previewGlyph: "⚡",
-    cosmeticKey: "⚡",
+    previewGlyph: "»",
+    cosmeticKey: "»",
   },
   {
     sku: "title_parlor_shark",
@@ -231,7 +231,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     gemGrant: null,
     isComingSoon: false,
     previewSwatch: "#38bdf8",
-    previewGlyph: "🛡",
+    previewGlyph: "[+]",
   },
   {
     sku: "pack_pouch_500",
