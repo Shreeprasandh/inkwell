@@ -1,0 +1,157 @@
+import { getUtcWeekKey, WEEKLY_BOUNTIES } from "@/lib/economy/catalog";
+import type { GameMeta } from "@/lib/ai/types";
+import { GAMES } from "@/lib/games/registry";
+import { apiError, apiPrivateJson } from "@/lib/security/requestGuard";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { createAdminSupabaseClient, createServerSupabaseClient } from "@/lib/supabase/server";
+
+const CATEGORY_BY_GAME = new Map<string, GameMeta["category"]>(GAMES.map((g) => [g.id, g.category]));
+
+export function getUtcWeekStartIso(date: Date = new Date()): string {
+  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() - (day - 1));
+  return d.toISOString();
+}
+
+export async function GET() {
+  const weekKey = getUtcWeekKey();
+  if (!isSupabaseConfigured()) {
+    return apiPrivateJson({
+      configured: false,
+      signedIn: false,
+      schemaReady: false,
+      weekKey,
+      profile: null,
+      inventory: [],
+      claimedBounties: [],
+      bountyProgress: {},
+      ledger: [],
+    });
+  }
+
+  const supabase = await createServerSupabaseClient();
+  if (!supabase) {
+    return apiError(500, "AUTH_INIT_FAILED", "Could not initialize auth client.");
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return apiPrivateJson({
+      configured: true,
+      signedIn: false,
+      schemaReady: true,
+      weekKey,
+      profile: null,
+      inventory: [],
+      claimedBounties: [],
+      bountyProgress: {},
+      ledger: [],
+    });
+  }
+
+  const admin = createAdminSupabaseClient();
+  const db = admin ?? supabase;
+
+  const { data: existingProfile, error: profErr } = await db
+    .from("profiles")
+    .select(
+      "id, handle, public_code, signet, equipped_felt, equipped_fx, equipped_frame, equipped_title, gems_balance, elo_rating, ranked_wins, ranked_losses, ranked_draws, total_wins, total_played, daily_streak, best_daily_streak, last_daily_date, last_shield_date, extra_shields, guest_migrated_at",
+    )
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (profErr) {
+    // Table may not be migrated yet in Supabase
+    return apiPrivateJson({
+      configured: true,
+      signedIn: true,
+      schemaReady: false,
+      weekKey,
+      userEmail: user.email ?? null,
+      profile: null,
+      inventory: [],
+      claimedBounties: [],
+      bountyProgress: {},
+      ledger: [],
+      schemaError: profErr.message,
+    });
+  }
+
+  let profile = existingProfile;
+  if (!profile && admin) {
+    const suffix = user.id.replace(/-/g, "").slice(0, 4).toUpperCase();
+    const rawName = String(user.user_metadata?.name ?? user.user_metadata?.full_name ?? "INK-PLAYER")
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 12);
+    const cleanHandle = `${rawName.length >= 3 ? rawName : "INK-PLAYER"}-${suffix}`.slice(0, 18);
+    const { data: created } = await admin
+      .from("profiles")
+      .upsert(
+        { id: user.id, handle: cleanHandle, public_code: `INK-${suffix}` },
+        { onConflict: "id" },
+      )
+      .select(
+        "id, handle, public_code, signet, equipped_felt, equipped_fx, equipped_frame, equipped_title, gems_balance, elo_rating, ranked_wins, ranked_losses, ranked_draws, total_wins, total_played, daily_streak, best_daily_streak, last_daily_date, last_shield_date, extra_shields, guest_migrated_at",
+      )
+      .single();
+    profile = created ?? null;
+  }
+
+  const weekStartIso = getUtcWeekStartIso();
+  const [invRes, claimRes, receiptRes, ledgerRes] = await Promise.all([
+    db.from("user_inventory").select("sku").eq("user_id", user.id),
+    db.from("bounty_claims").select("bounty_id").eq("user_id", user.id).eq("week_key", weekKey),
+    db
+      .from("match_receipts")
+      .select("game_id, mode, outcome, score")
+      .eq("user_id", user.id)
+      .gte("settled_at", weekStartIso),
+    db
+      .from("gem_ledger")
+      .select("id, delta, balance_after, reason, created_at")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(12),
+  ]);
+
+  const receipts = receiptRes.data ?? [];
+  const bountyProgress: Record<string, number> = {};
+  for (const b of WEEKLY_BOUNTIES) {
+    if (b.kind === "any_wins") {
+      bountyProgress[b.id] = receipts.filter((r) => r.outcome === "win").length;
+    } else if (b.kind === "daily_clears") {
+      bountyProgress[b.id] = receipts.filter(
+        (r) => r.mode === "daily" && (r.outcome === "win" || Number(r.score ?? 0) > 0),
+      ).length;
+    } else if (b.kind === "category_wins") {
+      bountyProgress[b.id] = receipts.filter((r) => {
+        if (r.outcome !== "win") return false;
+        const cat = CATEGORY_BY_GAME.get(r.game_id);
+        return cat === "ARCADE" || cat === "BOARD";
+      }).length;
+    } else if (b.kind === "online_wins") {
+      bountyProgress[b.id] = receipts.filter(
+        (r) => r.outcome === "win" && (r.mode === "duel_online" || r.mode === "party_online"),
+      ).length;
+    }
+  }
+
+  return apiPrivateJson({
+    configured: true,
+    signedIn: true,
+    schemaReady: true,
+    weekKey,
+    userEmail: user.email ?? null,
+    profile,
+    inventory: (invRes.data ?? []).map((r) => r.sku as string),
+    claimedBounties: (claimRes.data ?? []).map((r) => r.bounty_id as string),
+    bountyProgress,
+    ledger: ledgerRes.data ?? [],
+  });
+}

@@ -327,4 +327,33 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     await expect(page.getByText(/DRAW-1/).first()).toBeVisible({ timeout: 10_000 });
     expect(consoleErrors).toEqual([]);
   });
+
+  test("opens Passport, Obsidian Shop with COMING SOON real-money packs disabled, Bounties & Leaderboard cleanly", async ({ page }) => {
+    const consoleErrors: string[] = [];
+    page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "[ ◈ SHOP ]" }).click();
+    const dialog = page.getByRole("dialog", { name: /Inkwell Passport and Obsidian Shop/i });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("CRIMSON VELVET")).toBeVisible();
+    await expect(dialog.getByText("SOLAR FLARE FX")).toBeVisible();
+
+    const comingSoonBtns = dialog.getByRole("button", { name: /COMING SOON/i });
+    await expect(comingSoonBtns).toHaveCount(3);
+    await expect(comingSoonBtns.first()).toBeDisabled();
+
+    await dialog.getByRole("button", { name: "BOUNTIES", exact: true }).click();
+    await expect(dialog.getByText("TRIPLE VICTORY")).toBeVisible();
+
+    await dialog.getByRole("button", { name: "LEADERBOARD", exact: true }).click();
+    await expect(dialog.getByText(/GLOBAL STANDINGS/i)).toBeVisible();
+
+    await dialog.getByRole("button", { name: "PASSPORT", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: /CONTINUE WITH GOOGLE/i })).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    expect(consoleErrors).toEqual([]);
+  });
 });

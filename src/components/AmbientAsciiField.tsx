@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import type { GameId, GameMeta, GamePalette } from "@/lib/ai/types";
 import {
   AsciiCanvasField,
+  FX_PALETTES,
   INK_GLOW,
   INK_LIT,
   INK_SCALE,
@@ -14,6 +15,7 @@ import {
   type RGB,
 } from "@/lib/ascii/cellEngine";
 import type { AsciiFxPayload } from "@/lib/ascii/fx";
+import { resolveFxPalette } from "@/lib/economy/catalog";
 import { getPrefsSnapshot, resolveReducedMotion } from "@/lib/games/stats";
 
 interface AmbientWalker {
@@ -449,14 +451,18 @@ export function AmbientAsciiField({
     const onFx = (ev: Event) => {
       const detail = (ev as CustomEvent<AsciiFxPayload>).detail;
       const kind = detail?.kind ?? "capture";
-      const isPrismatic = getPrefsSnapshot().fxColorMode === "prismatic";
+      const prefsNow = getPrefsSnapshot();
+      const isPrismatic = prefsNow.fxColorMode === "prismatic";
+      const customPaletteName = resolveFxPalette(prefsNow.fxSkin);
       const colors =
         detail?.colors ??
-        pickRandomFxPalette(
-          detail?.color ?? palette.rgbPrimary,
-          palette.rgbSecondary,
-          isPrismatic,
-        );
+        (customPaletteName
+          ? FX_PALETTES[customPaletteName]
+          : pickRandomFxPalette(
+              detail?.color ?? palette.rgbPrimary,
+              palette.rgbSecondary,
+              isPrismatic,
+            ));
 
       if (kind === "win") {
         for (let i = 0; i < 4; i++) {

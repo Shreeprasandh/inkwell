@@ -54,13 +54,16 @@ export function generateMatchSeed(): string {
   return Math.random().toString(36).slice(2, 8).toUpperCase() + Date.now().toString(36).slice(-3).toUpperCase();
 }
 
+const ALLOW_TEST_RNG_HOOK = process.env.NODE_ENV !== "production";
+
 /**
- * Resolves a PRNG for the current match. Uses window.__INKWELL_TEST__ queues/seeds,
- * the active match seed (Daily / Score-Duel), or ?seed= in URL; falls back to unbiased Math.random.
+ * Resolves a PRNG for the current match. Uses window.__INKWELL_TEST__ queues/seeds
+ * in non-production builds, the active match seed (Daily / Score-Duel), or ?seed= in URL;
+ * falls back to unbiased Math.random.
  */
 export function getMatchRng(salt?: string): RngFn {
   if (typeof window === "undefined") return Math.random;
-  const ctrl = window.__INKWELL_TEST__;
+  const ctrl = ALLOW_TEST_RNG_HOOK ? window.__INKWELL_TEST__ : undefined;
   const urlSeed =
     ctrl?.seed ??
     activeMatchSeed ??
@@ -107,7 +110,7 @@ export function pickOne<T>(items: readonly T[], rng: RngFn = getMatchRng()): T {
 }
 
 export function rollDieFace(rng: RngFn = getMatchRng("dice")): number {
-  if (typeof window !== "undefined") {
+  if (ALLOW_TEST_RNG_HOOK && typeof window !== "undefined") {
     const q = window.__INKWELL_TEST__?.diceQueue;
     if (q && q.length > 0) {
       const face = Math.round(q.shift()!);

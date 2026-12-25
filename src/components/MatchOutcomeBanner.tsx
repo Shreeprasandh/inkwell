@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Difficulty, GameId } from "@/lib/ai/types";
 import { buildDuelShareUrl, isSoloChallengeGame, type ActiveRunMode } from "@/lib/games/daily";
+import { formatFramedHandle } from "@/lib/economy/catalog";
 import { buildAsciiMatchReceipt, downloadMatchReceiptPng } from "@/lib/games/receipt";
 import type { GameStatEntry } from "@/lib/games/stats";
 import { copyTextWithFallback } from "@/lib/platform/device";
@@ -20,6 +21,8 @@ interface MatchOutcomeBannerProps {
   score?: number | null;
   playerName?: string;
   playerId?: string;
+  profileFrame?: string;
+  earnedGems?: number | null;
   screenShake?: boolean;
   gameId?: GameId;
   gameCode?: string;
@@ -61,6 +64,8 @@ export function MatchOutcomeBanner({
   score,
   playerName,
   playerId,
+  profileFrame,
+  earnedGems,
   screenShake = true,
   gameId,
   gameCode = "00",
@@ -170,8 +175,17 @@ export function MatchOutcomeBanner({
 
         {playerName && (
           <div className="text-[10px] tracking-[0.18em] text-[#858585] tabular-nums">
-            PLAYER: <span className="text-[#ededed] font-bold">{playerSignet} {playerName}</span>
+            PLAYER:{" "}
+            <span className="text-[#ededed] font-bold">
+              {playerSignet} {formatFramedHandle(playerName, profileFrame)}
+            </span>
             {playerId ? ` · ${playerId}` : ""}
+          </div>
+        )}
+
+        {typeof earnedGems === "number" && earnedGems > 0 && (
+          <div className="animate-tile-pop text-[11px] font-bold tracking-widest px-3 py-1 border border-[#f5c451] bg-[#422006]/40 text-[#f5c451] tabular-nums">
+            +◈ {earnedGems} INKWELL GEMS EARNED
           </div>
         )}
 

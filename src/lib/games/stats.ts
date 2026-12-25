@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { GameId } from "@/lib/ai/types";
+import type { ExtendedFeltTheme, FxSkinId, ProfileFrameId } from "@/lib/economy/catalog";
 
 export type MatchOutcome = "win" | "loss" | "draw";
 
@@ -40,7 +41,7 @@ export interface DailyStats {
 
 export type FxColorMode = "prismatic" | "theme";
 export type ReducedMotionPref = "system" | "on" | "off";
-export type FeltTheme = "obsidian" | "emerald" | "amber" | "paper";
+export type FeltTheme = ExtendedFeltTheme;
 
 export const PLAYER_SIGNETS = ["#", "A", "K", "*", "8", "O", "+", "6"] as const;
 
@@ -54,6 +55,9 @@ export interface InkwellPrefs {
   sfxVolume: number;
   fxColorMode: FxColorMode;
   feltTheme: FeltTheme;
+  fxSkin: FxSkinId;
+  profileFrame: ProfileFrameId;
+  profileTitle: string | null;
   signet: string;
   crtScanlines: boolean;
   screenShake: boolean;
@@ -148,6 +152,9 @@ const DEFAULT_PREFS: InkwellPrefs = {
   sfxVolume: 0.85,
   fxColorMode: "prismatic",
   feltTheme: "obsidian",
+  fxSkin: "default",
+  profileFrame: "default",
+  profileTitle: null,
   signet: "◈",
   crtScanlines: true,
   screenShake: true,
@@ -321,10 +328,32 @@ function safeReadPrefs(): { prefs: InkwellPrefs; needsSave: boolean } {
     const hasName = typeof parsed.playerName === "string" && parsed.playerName.trim().length > 0;
     const hasId = typeof parsed.playerId === "string" && parsed.playerId.trim().length > 0;
     const fxMode: FxColorMode = parsed.fxColorMode === "theme" ? "theme" : "prismatic";
+    const VALID_FELTS = new Set<FeltTheme>([
+      "obsidian",
+      "emerald",
+      "amber",
+      "paper",
+      "crimson_velvet",
+      "midnight_blueprint",
+      "gilded_obsidian",
+      "royal_violet",
+    ]);
     const feltTheme: FeltTheme =
-      parsed.feltTheme === "emerald" || parsed.feltTheme === "amber" || parsed.feltTheme === "paper"
-        ? parsed.feltTheme
+      typeof parsed.feltTheme === "string" && VALID_FELTS.has(parsed.feltTheme as FeltTheme)
+        ? (parsed.feltTheme as FeltTheme)
         : "obsidian";
+    const fxSkin: FxSkinId =
+      parsed.fxSkin === "solar_flare" || parsed.fxSkin === "cyber_cascade" || parsed.fxSkin === "synth_arc"
+        ? parsed.fxSkin
+        : "default";
+    const profileFrame: ProfileFrameId =
+      parsed.profileFrame === "double_gold" || parsed.profileFrame === "crown_sigil"
+        ? parsed.profileFrame
+        : "default";
+    const profileTitle =
+      typeof parsed.profileTitle === "string" && parsed.profileTitle.trim().length > 0
+        ? parsed.profileTitle.trim().slice(0, 24)
+        : null;
     const signet =
       typeof parsed.signet === "string" && parsed.signet.trim().length > 0
         ? parsed.signet.trim().slice(0, 2)
@@ -342,6 +371,9 @@ function safeReadPrefs(): { prefs: InkwellPrefs; needsSave: boolean } {
         sfxVolume: clampUnit(parsed.sfxVolume, DEFAULT_PREFS.sfxVolume),
         fxColorMode: fxMode,
         feltTheme,
+        fxSkin,
+        profileFrame,
+        profileTitle,
         signet,
         crtScanlines: parsed.crtScanlines !== false,
         screenShake: parsed.screenShake !== false,
@@ -745,6 +777,24 @@ export function setFeltThemePref(feltTheme: FeltTheme): void {
   ensureInit();
   if (cachedPrefs.feltTheme === feltTheme) return;
   persistPrefs({ ...cachedPrefs, feltTheme });
+}
+
+export function setFxSkinPref(fxSkin: FxSkinId): void {
+  ensureInit();
+  if (cachedPrefs.fxSkin === fxSkin) return;
+  persistPrefs({ ...cachedPrefs, fxSkin });
+}
+
+export function setProfileFramePref(profileFrame: ProfileFrameId): void {
+  ensureInit();
+  if (cachedPrefs.profileFrame === profileFrame) return;
+  persistPrefs({ ...cachedPrefs, profileFrame });
+}
+
+export function setProfileTitlePref(profileTitle: string | null): void {
+  ensureInit();
+  if (cachedPrefs.profileTitle === profileTitle) return;
+  persistPrefs({ ...cachedPrefs, profileTitle });
 }
 
 export function setSignetPref(signet: string): void {

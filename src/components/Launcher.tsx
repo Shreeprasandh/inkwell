@@ -29,9 +29,12 @@ import { CartridgePreview } from "@/components/CartridgePreview";
 import { LauncherBackground } from "@/components/LauncherBackground";
 import { OnlineLobbyBar } from "@/components/OnlineLobbyModal";
 import { DownloadsModal } from "@/components/DownloadsModal";
+import { PassportModal, type PassportTab } from "@/components/PassportModal";
 import { RulesModal } from "@/components/RulesModal";
 import { SettingsModal } from "@/components/SettingsModal";
 import { LegalModal, type LegalTab } from "@/components/LegalModal";
+import { formatFramedHandle } from "@/lib/economy/catalog";
+import { useCloudPassport } from "@/lib/economy/passportStore";
 import { audioBus } from "@/lib/sound/audioBus";
 import { music } from "@/lib/sound/music";
 import { sfx } from "@/lib/sound/sfx";
@@ -52,6 +55,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
   const stats = useGameStats();
   const dailyStats = useDailyStats();
   const prefs = useInkwellPrefs();
+  const passport = useCloudPassport();
   const canUseOllama = useCanUseLocalOllama();
   const dailyDateKey = useSyncExternalStore(subscribeNoop, () => getUtcDateKey(), () => "");
   const [dailyModeActive, setDailyModeActive] = useState(false);
@@ -64,6 +68,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
   const [activeId, setActiveId] = useState<GameId | null>(null);
   const [showRules, setShowRules] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [passportTab, setPassportTab] = useState<PassportTab | null>(null);
   const [showDownloads, setShowDownloads] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -84,7 +89,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (showRules || showSettings || showDownloads || legalTab) return;
+      if (showRules || showSettings || showDownloads || legalTab || passportTab) return;
       const tag = (document.activeElement?.tagName ?? "").toLowerCase();
       if (e.key === "/" && tag !== "input" && tag !== "textarea" && tag !== "select") {
         e.preventDefault();
@@ -96,7 +101,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showRules, showSettings, showDownloads, legalTab]);
+  }, [showRules, showSettings, showDownloads, legalTab, passportTab]);
 
   const checkOllama = useCallback(() => {
     setRefreshingOllama(true);
@@ -253,12 +258,28 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
               type="button"
               onClick={() => {
                 sfx.click();
-                setShowSettings(true);
+                setPassportTab("PASSPORT");
               }}
-              title="Player identity & settings"
-              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer tabular-nums"
+              title="Cloud Passport, Google Login, Bounties & Leaderboards"
+              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#f5c451]/60 bg-[#f5c451]/10 text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer tabular-nums inline-flex items-center gap-1.5"
             >
-              @{prefs.playerName}
+              <span className="text-[#f5c451] font-bold">
+                {prefs.signet} {formatFramedHandle(prefs.playerName, prefs.profileFrame)}
+              </span>
+              <span className="text-[10px] text-[#f5c451] border-l border-[#f5c451]/35 pl-1.5 font-bold">
+                {passport.signedIn && passport.profile ? `◈ ${passport.profile.gems_balance}` : "PASSPORT"}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                sfx.click();
+                setPassportTab("SHOP");
+              }}
+              title="Obsidian Shop & Weekly Bounties"
+              className="whitespace-nowrap shrink-0 px-2.5 py-1.5 text-xs border border-[#2e2e2e] text-[#f5c451] hover:border-[#f5c451] hover:bg-[#f5c451]/10 cursor-pointer font-bold"
+            >
+              [ ◈ SHOP ]
             </button>
             <button
               type="button"
@@ -893,6 +914,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
       {showDownloads && <DownloadsModal onClose={() => setShowDownloads(false)} />}
       {showRules && <RulesModal onClose={() => setShowRules(false)} />}
       {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
+      {passportTab && <PassportModal initialTab={passportTab} onClose={() => setPassportTab(null)} />}
       {legalTab && (
         <LegalModal
           tab={legalTab}

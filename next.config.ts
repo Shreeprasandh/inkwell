@@ -1,15 +1,19 @@
 import type { NextConfig } from "next";
 
 const DEFAULT_RELAY_ORIGIN = "inkwell-relay.shree-inkwell.workers.dev";
+const DEFAULT_SUPABASE_HOST = "qpnwnijjhqsqvfqkbhqo.supabase.co";
 const relayConnectOrigins = new Set<string>([
   `https://${DEFAULT_RELAY_ORIGIN}`,
   `wss://${DEFAULT_RELAY_ORIGIN}`,
+  `https://${DEFAULT_SUPABASE_HOST}`,
+  `wss://${DEFAULT_SUPABASE_HOST}`,
 ]);
 
-const customRelayUrl = process.env.NEXT_PUBLIC_RELAY_URL?.trim();
-if (customRelayUrl) {
+for (const rawUrl of [process.env.NEXT_PUBLIC_RELAY_URL, process.env.NEXT_PUBLIC_SUPABASE_URL]) {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) continue;
   try {
-    const u = new URL(customRelayUrl);
+    const u = new URL(trimmed);
     if (u.protocol === "https:" || u.protocol === "wss:") {
       relayConnectOrigins.add(`https://${u.host}`);
       relayConnectOrigins.add(`wss://${u.host}`);

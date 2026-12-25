@@ -35,7 +35,9 @@ export type BurstShape =
   | "fountain-embers"
   | "glyph-rain";
 
-export const FX_PALETTES: Record<string, readonly RGB[]> = {
+export type FxPaletteName = "prismatic" | "cyber" | "solar" | "abyssal" | "emerald" | "synthwave";
+
+export const FX_PALETTES: Record<FxPaletteName, readonly RGB[]> = {
   prismatic: [
     [245, 196, 81],
     [56, 189, 248],
@@ -84,7 +86,7 @@ const ALL_SHAPES: readonly BurstShape[] = [
   "glyph-rain",
 ];
 
-const PALETTE_KEYS = Object.keys(FX_PALETTES);
+const PALETTE_KEYS = Object.keys(FX_PALETTES) as FxPaletteName[];
 let lastPaletteIdx = -1;
 let lastShapeIdx = -1;
 

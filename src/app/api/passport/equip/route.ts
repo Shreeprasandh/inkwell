@@ -1,0 +1,39 @@
+import { apiError, apiPrivateJson, assertSameOriginMutation } from "@/lib/security/requestGuard";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+
+export async function POST(req: Request) {
+  const guard = assertSameOriginMutation(req);
+  if (guard) return guard;
+
+  const supabase = await createServerSupabaseClient();
+  if (!supabase) {
+    return apiError(503, "SUPABASE_UNAVAILABLE", "Cloud passport is not configured.");
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return apiError(401, "UNAUTHORIZED", "Sign in required.");
+  }
+
+  const raw = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!raw || typeof raw !== "object") {
+    return apiError(400, "INVALID_PAYLOAD", "Expected JSON object.");
+  }
+
+  const { data, error } = await supabase.rpc("rpc_update_passport_loadout", {
+    p_handle: typeof raw.handle === "string" ? raw.handle : null,
+    p_signet: typeof raw.signet === "string" ? raw.signet : null,
+    p_felt: typeof raw.felt === "string" ? raw.felt : null,
+    p_fx: typeof raw.fx === "string" ? raw.fx : null,
+    p_frame: typeof raw.frame === "string" ? raw.frame : null,
+    p_title: typeof raw.title === "string" ? raw.title : null,
+  });
+
+  if (error) {
+    return apiError(400, "EQUIP_FAILED", error.message);
+  }
+
+  return apiPrivateJson(data ?? { ok: true });
+}

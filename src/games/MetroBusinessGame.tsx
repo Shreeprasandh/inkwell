@@ -177,8 +177,12 @@ export function MetroBusinessGame({
   const auditCursorRef = useRef<number>(0);
 
   const nextRng = useCallback((): number => {
-    // Honor __INKWELL_TEST__ queues if present during unit/e2e test runs
-    if (typeof window !== "undefined" && window.__INKWELL_TEST__?.rngQueue?.length) {
+    // Honor __INKWELL_TEST__ queues only in non-production test/dev runs
+    if (
+      process.env.NODE_ENV !== "production" &&
+      typeof window !== "undefined" &&
+      window.__INKWELL_TEST__?.rngQueue?.length
+    ) {
       return getMatchRng("metro")();
     }
     rngStepRef.current += 1;
@@ -186,7 +190,11 @@ export function MetroBusinessGame({
   }, []);
 
   const rollSyncedDie = useCallback((): number => {
-    if (typeof window !== "undefined" && window.__INKWELL_TEST__?.diceQueue?.length) {
+    if (
+      process.env.NODE_ENV !== "production" &&
+      typeof window !== "undefined" &&
+      window.__INKWELL_TEST__?.diceQueue?.length
+    ) {
       return rollDieFace();
     }
     return 1 + Math.floor(nextRng() * 6);

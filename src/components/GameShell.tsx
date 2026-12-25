@@ -24,6 +24,12 @@ import {
   type RemoteSession,
 } from "@/lib/ai/types";
 import { clearHudState, emitAsciiFx, useGameFx, type AsciiFxKind, type AsciiFxPayload } from "@/lib/ascii/fx";
+import { resolveFeltStageStyle } from "@/lib/economy/catalog";
+import {
+  completeVerifiedMatchTicket,
+  startVerifiedMatchTicket,
+  useCloudPassport,
+} from "@/lib/economy/passportStore";
 import { AmbientAsciiField } from "@/components/AmbientAsciiField";
 import { GameGlyph, UiIcon } from "@/components/InkwellIcons";
 import { MatchOutcomeBanner, type MatchOutcomeKind } from "@/components/MatchOutcomeBanner";
@@ -245,6 +251,7 @@ export function GameShell({
   children,
 }: GameShellProps) {
   const prefs = useInkwellPrefs();
+  const passport = useCloudPassport();
   const statsMap = useGameStats();
   const dailyStats = useDailyStats();
   const hudFx = useGameFx();
@@ -266,8 +273,106 @@ export function GameShell({
     count: 0,
   });
   const [dotsTick, setDotsTick] = useState(0);
+  const [earnedGems, setEarnedGems] = useState<number | null>(null);
   const recordedMatchRef = useRef<string | null>(null);
+  const matchTicketRef = useRef<{ token: string; matchKey: number; gameId: string } | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const telemetryRef = useRef<{
+    trustedActions: number;
+    untrustedActions: number;
+    pointerMoves: number;
+    actionTimes: number[];
+    lastPointerPos: string;
+  }>({
+    trustedActions: 0,
+    untrustedActions: 0,
+    pointerMoves: 0,
+    actionTimes: [],
+    lastPointerPos: "",
+  });
+
+  // Track non-PII interaction trust & human cadence entropy for anti-bot verification
+  useEffect(() => {
+    telemetryRef.current = {
+      trustedActions: 0,
+      untrustedActions: 0,
+      pointerMoves: 0,
+      actionTimes: [],
+      lastPointerPos: "",
+    };
+    const onAction = (e: Event) => {
+      const t = telemetryRef.current;
+      if (e.isTrusted) {
+        t.trustedActions += 1;
+        if (t.actionTimes.length < 40) t.actionTimes.push(performance.now());
+      } else {
+        t.untrustedActions += 1;
+      }
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!e.isTrusted) return;
+      const key = `${Math.round(e.clientX / 8)},${Math.round(e.clientY / 8)}`;
+      const t = telemetryRef.current;
+      if (key !== t.lastPointerPos) {
+        t.lastPointerPos = key;
+        t.pointerMoves += 1;
+      }
+    };
+    window.addEventListener("pointerdown", onAction, { capture: true, passive: true });
+    window.addEventListener("keydown", onAction, { capture: true, passive: true });
+    window.addEventListener("pointermove", onMove, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", onAction, true);
+      window.removeEventListener("keydown", onAction, true);
+      window.removeEventListener("pointermove", onMove, true);
+    };
+  }, [game.id, matchKey]);
+
+  const maxRemoteSeats = getMaxRemoteSeats(game.id);
+  const isRemoteSpectator = Boolean(remote && remote.localSeat > maxRemoteSeats);
+
+  // Mint single-use server HMAC match ticket when starting a non-Pass&Play match while signed in
+  useEffect(() => {
+    if (!passport.signedIn || !passport.schemaReady || config.opponent === "friend" || isRemoteSpectator) {
+      matchTicketRef.current = null;
+      return;
+    }
+    let active = true;
+    const mode = remote
+      ? maxRemoteSeats > 2
+        ? "party_online"
+        : "duel_online"
+      : runMode?.kind === "daily"
+        ? "daily"
+        : game.capabilities.mode === "solo-arcade"
+          ? "solo"
+          : "duel_ai";
+
+    startVerifiedMatchTicket({
+      gameId: game.id,
+      mode,
+      seed: runMode?.seed ?? "",
+    }).then((ticket) => {
+      if (!active || !ticket) return;
+      matchTicketRef.current = { token: ticket, matchKey, gameId: game.id };
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    passport.signedIn,
+    passport.schemaReady,
+    game.id,
+    game.capabilities.mode,
+    matchKey,
+    config.opponent,
+    isRemoteSpectator,
+    remote,
+    maxRemoteSeats,
+    runMode?.kind,
+    runMode?.seed,
+  ]);
 
   useEffect(() => {
     sfx.syncMutedFromStorage();
@@ -281,8 +386,6 @@ export function GameShell({
     music.setIntensity(hudFx.intensity);
   }, [hudFx.intensity]);
 
-  const maxRemoteSeats = getMaxRemoteSeats(game.id);
-  const isRemoteSpectator = Boolean(remote && remote.localSeat > maxRemoteSeats);
   const outcome: MatchOutcomeKind | null =
     explicitOutcome?.kind ?? (remote ? null : detectOutcome(statusLine, config));
   const resolvedScore =
@@ -377,6 +480,38 @@ export function GameShell({
           resolvedScore,
         );
       }
+
+      const ticketInfo = matchTicketRef.current;
+      if (ticketInfo && ticketInfo.matchKey === matchKey && ticketInfo.gameId === game.id) {
+        matchTicketRef.current = null;
+        const t = telemetryRef.current;
+        let cadenceStdDevMs: number | null = null;
+        if (t.actionTimes.length >= 4) {
+          const deltas: number[] = [];
+          for (let i = 1; i < t.actionTimes.length; i++) {
+            deltas.push(t.actionTimes[i] - t.actionTimes[i - 1]);
+          }
+          const mean = deltas.reduce((a, b) => a + b, 0) / deltas.length;
+          const variance = deltas.reduce((a, b) => a + (b - mean) ** 2, 0) / deltas.length;
+          cadenceStdDevMs = Math.sqrt(variance);
+        }
+        void completeVerifiedMatchTicket({
+          ticket: ticketInfo.token,
+          outcome,
+          score: resolvedScore,
+          telemetry: {
+            trustedActions: t.trustedActions,
+            untrustedActions: t.untrustedActions,
+            pointerMoves: t.pointerMoves,
+            webdriver: typeof navigator !== "undefined" && navigator.webdriver === true,
+            cadenceStdDevMs,
+          },
+        }).then((res) => {
+          if (res && res.gemsAwarded > 0) {
+            setEarnedGems(res.gemsAwarded);
+          }
+        });
+      }
     }
   }, [outcome, game.id, matchKey, config.opponent, resolvedScore, isRemoteSpectator, runMode]);
 
@@ -403,6 +538,8 @@ export function GameShell({
   const showOutcome = Boolean(outcome && dismissedForKey !== dismissToken);
 
   const frame = FRAME_CONFIG[game.category];
+  const feltStyle = resolveFeltStageStyle(prefs.feltTheme, frame.surfaceBg);
+  const stageAccent = feltStyle.borderTint ?? game.palette.primary;
   const isSoloArcade = game.capabilities.mode === "solo-arcade";
   const showDialogueBox = game.capabilities.mode !== "solo-arcade" || Boolean(commentary);
 
@@ -958,27 +1095,20 @@ export function GameShell({
               : "pt-8 pb-2.5 px-1 sm:pt-10 sm:pb-5 sm:px-5 overflow-x-auto sm:overflow-hidden"
           }`}
           style={{
-            backgroundColor:
-              prefs.feltTheme === "emerald"
-                ? "#06140e"
-                : prefs.feltTheme === "amber"
-                  ? "#120e07"
-                  : prefs.feltTheme === "paper"
-                    ? "#121210"
-                    : frame.surfaceBg,
+            backgroundColor: feltStyle.backgroundColor,
             borderColor:
               fxPulse?.kind === "damage" || fxPulse?.kind === "explosion" || fxPulse?.kind === "bust"
                 ? "#f43f5e"
                 : fxPulse
-                  ? game.palette.primary
-                  : `${game.palette.primary}62`,
+                  ? stageAccent
+                  : `${stageAccent}62`,
             boxShadow: fxPulse
               ? `0 0 28px -6px ${
                   fxPulse.kind === "damage" || fxPulse.kind === "explosion" || fxPulse.kind === "bust"
                     ? "#f43f5e"
-                    : game.palette.primary
+                    : stageAccent
                 }77`
-              : `0 0 36px -18px ${game.palette.primary}38`,
+              : `0 0 36px -18px ${stageAccent}38`,
           }}
         >
           {fxPulse?.label && (
@@ -1071,6 +1201,8 @@ export function GameShell({
           playerName={prefs.playerName}
           playerSignet={prefs.signet}
           playerId={prefs.playerId}
+          profileFrame={prefs.profileFrame}
+          earnedGems={earnedGems}
           screenShake={prefs.screenShake && !resolveReducedMotion(prefs.reducedMotion)}
           gameId={game.id}
           gameCode={game.code}
@@ -1080,6 +1212,7 @@ export function GameShell({
           dailyStreak={dailyStats.currentStreak}
           onRetrySeed={!remote ? onRetrySeed : undefined}
           onRematch={() => {
+            setEarnedGems(null);
             setDismissedForKey(null);
             onReset();
           }}

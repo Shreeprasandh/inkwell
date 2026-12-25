@@ -1,5 +1,5 @@
-const SHELL_CACHE = "inkwell-shell-v4";
-const STATIC_CACHE = "inkwell-static-v4";
+const SHELL_CACHE = "inkwell-shell-v5";
+const STATIC_CACHE = "inkwell-static-v5";
 const KEEP_CACHES = new Set([SHELL_CACHE, STATIC_CACHE]);
 
 const PRECACHE_ASSETS = [
@@ -42,7 +42,8 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/")) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) return;
+  if (url.searchParams.has("code") || url.searchParams.has("token") || url.searchParams.has("error")) return;
   // Never cache Next.js RSC flight payloads to avoid App Router hydration skew
   if (url.searchParams.has("_rsc") || req.headers.get("RSC") === "1") return;
 
@@ -52,7 +53,8 @@ self.addEventListener("fetch", (event) => {
       (async () => {
         try {
           const res = await fetch(req, { cache: "no-store" });
-          if (res.ok && res.type === "basic") {
+          const cc = (res.headers.get("cache-control") || "").toLowerCase();
+          if (res.ok && res.type === "basic" && !cc.includes("private") && !cc.includes("no-store")) {
             const cache = await caches.open(SHELL_CACHE);
             await cache.put(req, res.clone());
             if (url.pathname === "/") {
