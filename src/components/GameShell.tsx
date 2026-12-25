@@ -592,7 +592,7 @@ export function GameShell({
       {prefs.crtScanlines && <div className="fixed inset-0 z-30 crt-scanlines" />}
 
       <header className="relative z-10 border-b border-[#242424] bg-[#070707]">
-        <div className="max-w-7xl mx-auto px-2.5 sm:px-4 py-1.5 sm:py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-4 py-2 sm:py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -600,159 +600,164 @@ export function GameShell({
                 sfx.click();
                 onBack();
               }}
-              className="px-2 sm:px-3 py-1.5 min-h-[34px] text-xs border border-[#2e2e2e] hover:border-[#ededed] text-[#a3a3a3] hover:text-[#ededed] transition-colors cursor-pointer active:scale-[0.98] shrink-0"
+              className="px-2 sm:px-2.5 py-1.5 min-h-[32px] text-[11px] sm:text-xs border border-[#2e2e2e] hover:border-[#ededed] text-[#a3a3a3] hover:text-[#ededed] transition-colors cursor-pointer active:scale-[0.98] shrink-0 whitespace-nowrap"
             >
               [ ← INKWELL ]
             </button>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                <span style={{ color: game.palette.primary }} className="inline-flex items-center gap-1.5 text-sm sm:text-base font-bold truncate">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <span style={{ color: game.palette.primary }} className="inline-flex items-center gap-1.5 text-sm sm:text-base font-bold truncate min-w-0">
                   <GameGlyph id={game.id} className="w-4 h-4 shrink-0" />
-                  <span>{game.title}</span>
+                  <span className="truncate">{game.title}</span>
                 </span>
-                <span className="text-[11px] px-1.5 py-0.5 border border-[#242424] text-[#858585] tabular-nums">
+                <span className="text-[10px] sm:text-[11px] px-1.5 py-0.5 border border-[#242424] text-[#858585] tabular-nums shrink-0">
                   #{game.code}
                 </span>
                 {currentStat && currentStat.played > 0 && (
-                  <span className="hidden sm:inline-block text-[10px] px-1.5 py-0.5 border border-[#1f1f1f] text-[#a3a3a3] tabular-nums">
+                  <span className="hidden sm:inline-block text-[10px] px-1.5 py-0.5 border border-[#1f1f1f] text-[#a3a3a3] tabular-nums shrink-0">
                     {currentStat.bestScore !== null
                       ? `BEST ${currentStat.bestScore}`
                       : `${currentStat.wins}W · ${currentStat.losses}L`}
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-[#858585] truncate">{opponentLabel}</p>
+              <p className="text-[10px] sm:text-[11px] text-[#858585] truncate">{opponentLabel}</p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            {game.controlsHint && (
+          <div className="flex flex-wrap items-center justify-between sm:justify-start lg:justify-end gap-1.5 shrink-0">
+            <div className="inline-flex flex-wrap items-center border border-[#242424] bg-[#0a0a0a] divide-x divide-[#242424] max-w-full">
+              {game.controlsHint && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    setShowKeys((v) => !v);
+                  }}
+                  className="px-2 py-1.5 text-[11px] text-[#a3a3a3] hover:bg-[#141414] hover:text-[#ededed] cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <UiIcon kind={showKeys ? "close" : "keys"} className="w-3 h-3" />
+                  <span>KEYS</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   sfx.click();
-                  setShowKeys((v) => !v);
+                  setShowRules(true);
                 }}
-                className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer inline-flex items-center gap-1"
+                className="px-2 py-1.5 text-[11px] text-[#a3a3a3] hover:bg-[#141414] hover:text-[#ededed] cursor-pointer whitespace-nowrap"
               >
-                <UiIcon kind={showKeys ? "close" : "keys"} className="w-3 h-3" />
-                <span>KEYS</span>
+                [ ? RULES ]
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                sfx.click();
-                setShowRules(true);
-              }}
-              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer"
-            >
-              [ ? RULES ]
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                audioBus.unlock();
-                const next = !prefs.sfxMuted;
-                setSfxPref(next);
-                if (!next) sfx.click();
-              }}
-              aria-pressed={!prefs.sfxMuted}
-              title="Toggle sound effects (SFX)"
-              className={`px-2 py-1.5 text-[11px] border cursor-pointer inline-flex items-center gap-1 ${
-                prefs.sfxMuted
-                  ? "border-[#242424] text-[#707070]"
-                  : "border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451]"
-              }`}
-            >
-              <UiIcon kind={prefs.sfxMuted ? "sound-off" : "sound-on"} className="w-3 h-3" />
-              <span>SFX</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                audioBus.unlock();
-                const next = !prefs.musicMuted;
-                setMusicPref(next);
-                sfx.click();
-              }}
-              aria-pressed={!prefs.musicMuted}
-              title="Toggle background synth music"
-              className={`px-2 py-1.5 text-[11px] border cursor-pointer inline-flex items-center gap-1 ${
-                prefs.musicMuted
-                  ? "border-[#242424] text-[#707070]"
-                  : "border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451]"
-              }`}
-            >
-              <span>{prefs.musicMuted ? "♪ OFF" : "♪ ON"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                sfx.click();
-                setExpandedBoard((v) => !v);
-              }}
-              aria-pressed={expandedBoard}
-              title="Toggle enlarged game board view"
-              className={`px-2 sm:px-2.5 py-1.5 text-[11px] border cursor-pointer transition-colors inline-flex items-center gap-1 ${
-                expandedBoard
-                  ? "border-[#f5c451] bg-[#f5c451]/15 text-[#f5c451] font-bold"
-                  : "border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed]"
-              }`}
-            >
-              <UiIcon kind={expandedBoard ? "compact" : "expand"} className="w-3 h-3" />
-              <span>{expandedBoard ? "COMPACT" : "ENLARGE"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                sfx.click();
-                setShowSettings(true);
-              }}
-              className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed] cursor-pointer inline-flex items-center gap-1"
-            >
-              <UiIcon kind="settings" className="w-3 h-3" />
-              <span>SETTINGS</span>
-            </button>
-            {!remote && onRetrySeed && (runMode?.kind === "daily" || runMode?.kind === "duel") && (
+              <button
+                type="button"
+                onClick={() => {
+                  audioBus.unlock();
+                  const next = !prefs.sfxMuted;
+                  setSfxPref(next);
+                  if (!next) sfx.click();
+                }}
+                aria-pressed={!prefs.sfxMuted}
+                title="Toggle sound effects (SFX)"
+                className={`px-2 py-1.5 text-[11px] cursor-pointer inline-flex items-center gap-1 whitespace-nowrap ${
+                  prefs.sfxMuted
+                    ? "text-[#707070]"
+                    : "text-[#ededed] hover:bg-[#141414] hover:text-[#f5c451]"
+                }`}
+              >
+                <UiIcon kind={prefs.sfxMuted ? "sound-off" : "sound-on"} className="w-3 h-3" />
+                <span>SFX</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  audioBus.unlock();
+                  const next = !prefs.musicMuted;
+                  setMusicPref(next);
+                  sfx.click();
+                }}
+                aria-pressed={!prefs.musicMuted}
+                title="Toggle background synth music"
+                className={`px-2 py-1.5 text-[11px] cursor-pointer inline-flex items-center gap-1 whitespace-nowrap ${
+                  prefs.musicMuted
+                    ? "text-[#707070]"
+                    : "text-[#ededed] hover:bg-[#141414] hover:text-[#f5c451]"
+                }`}
+              >
+                <span>{prefs.musicMuted ? "♪ OFF" : "♪ ON"}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
                   sfx.click();
-                  setDismissedForKey(null);
-                  onRetrySeed();
+                  setExpandedBoard((v) => !v);
                 }}
-                className="px-2 sm:px-2.5 py-1.5 text-[11px] font-bold border border-[#f5c451]/70 text-[#f5c451] hover:bg-[#f5c451]/10 cursor-pointer active:scale-[0.98]"
+                aria-pressed={expandedBoard}
+                title="Toggle enlarged game board view"
+                className={`px-2 py-1.5 text-[11px] cursor-pointer transition-colors inline-flex items-center gap-1 whitespace-nowrap ${
+                  expandedBoard
+                    ? "bg-[#f5c451]/15 text-[#f5c451] font-bold"
+                    : "text-[#a3a3a3] hover:bg-[#141414] hover:text-[#ededed]"
+                }`}
               >
-                [ ↻ RETRY SEED ]
+                <UiIcon kind={expandedBoard ? "compact" : "expand"} className="w-3 h-3" />
+                <span>{expandedBoard ? "COMPACT" : "ENLARGE"}</span>
               </button>
-            )}
-            {(!remote || remote.role === "host") && (
               <button
                 type="button"
                 onClick={() => {
                   sfx.click();
-                  setDismissedForKey(null);
-                  onReset();
+                  setShowSettings(true);
                 }}
-                className="px-2.5 sm:px-3 py-1.5 text-[11px] font-bold border transition-colors cursor-pointer hover:bg-white/5 active:scale-[0.98]"
-                style={{ borderColor: game.palette.primary, color: game.palette.primary }}
+                className="px-2 py-1.5 text-[11px] text-[#a3a3a3] hover:bg-[#141414] hover:text-[#ededed] cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
               >
-                {runMode?.kind === "duel" ? "[ ↻ NEW SEED ]" : "[ ↻ NEW MATCH ]"}
+                <UiIcon kind="settings" className="w-3 h-3" />
+                <span>SETTINGS</span>
               </button>
-            )}
-            {remote && remote.role === "host" && remote.endRoom && (
-              <button
-                type="button"
-                onClick={() => {
-                  sfx.click();
-                  remote.endRoom?.();
-                }}
-                className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#7f1d1d] text-[#f87171] hover:bg-[#7f1d1d]/20 cursor-pointer"
-              >
-                [ × END ROOM ]
-              </button>
-            )}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {!remote && onRetrySeed && (runMode?.kind === "daily" || runMode?.kind === "duel") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    setDismissedForKey(null);
+                    onRetrySeed();
+                  }}
+                  className="px-2.5 py-1.5 text-[11px] font-bold border border-[#f5c451]/70 text-[#f5c451] hover:bg-[#f5c451]/10 cursor-pointer active:scale-[0.98] whitespace-nowrap"
+                >
+                  [ ↻ RETRY SEED ]
+                </button>
+              )}
+              {(!remote || remote.role === "host") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    setDismissedForKey(null);
+                    onReset();
+                  }}
+                  className="px-2.5 sm:px-3 py-1.5 text-[11px] font-bold border transition-colors cursor-pointer hover:bg-white/5 active:scale-[0.98] whitespace-nowrap"
+                  style={{ borderColor: game.palette.primary, color: game.palette.primary }}
+                >
+                  {runMode?.kind === "duel" ? "[ ↻ NEW SEED ]" : "[ ↻ NEW MATCH ]"}
+                </button>
+              )}
+              {remote && remote.role === "host" && remote.endRoom && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    remote.endRoom?.();
+                  }}
+                  className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#7f1d1d] text-[#f87171] hover:bg-[#7f1d1d]/20 cursor-pointer whitespace-nowrap"
+                >
+                  [ × END ROOM ]
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </header>

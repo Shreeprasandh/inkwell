@@ -220,135 +220,146 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
       />
       {prefs.crtScanlines && <div className="fixed inset-0 z-30 crt-scanlines" />}
 
-      <header className="relative z-10 border-b border-[#242424] bg-[#0d0d0d]/88">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
-            <div className="hidden sm:block shrink-0">
+      <header className="relative z-10 border-b border-[#242424] bg-[#0d0d0d]/92">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-3 sm:py-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          {/* Brand & Status Identity */}
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="hidden lg:block shrink-0">
               <AsciiControllerLogo />
             </div>
-            <div>
-              <div className="flex items-center flex-wrap gap-2">
-                <h1 className="text-xl sm:text-2xl font-bold tracking-[0.18em] text-[#f5c451]">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center flex-wrap gap-x-2 gap-y-1">
+                <h1 className="text-lg sm:text-2xl font-bold tracking-[0.18em] text-[#f5c451] shrink-0">
                   INKWELL
                 </h1>
-                <span className="text-[10px] px-2 py-0.5 border border-[#2e2e2e] text-[#a3a3a3] tracking-widest">
+                <span className="text-[10px] px-1.5 py-0.5 border border-[#2e2e2e] text-[#a3a3a3] tracking-widest shrink-0">
                   ASCII ARCADE v1.2
                 </span>
                 {aggregateStats.played > 0 && (
-                  <span className="text-[10px] px-2 py-0.5 border border-[#1e3a2e] text-[#4ade80] tabular-nums">
+                  <span className="text-[10px] px-1.5 py-0.5 border border-[#1e3a2e] text-[#4ade80] tabular-nums shrink-0">
                     {aggregateStats.wins}W / {aggregateStats.played} PLAYED
                   </span>
                 )}
               </div>
-              <p className="text-xs text-[#a3a3a3] mt-1 max-w-md">
-                {GAMES.length} playable ASCII classics. Challenge <span className="text-[#ededed]">Luna</span>,{" "}
+              <p className="text-[11px] sm:text-xs text-[#a3a3a3] leading-snug truncate">
+                {GAMES.length} playable ASCII classics ·{" "}
+                <span className="text-[#ededed]">Luna</span>
                 {canUseOllama && (
                   <>
-                    local <span className="text-[#ededed]">Ollama</span>,{" "}
+                    {" · "}
+                    <span className="text-[#ededed]">Ollama</span>
                   </>
                 )}
-                a <span className="text-[#ededed]">Friend</span> locally, or duel{" "}
-                <span className="text-[#ededed]">Online</span>.
+                {" · "}
+                <span className="text-[#ededed]">Pass &amp; Play</span>
+                {" · "}
+                <span className="text-[#ededed]">Online P2P</span>
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 sm:gap-2 self-start lg:self-center shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                sfx.click();
-                setPassportTab("PASSPORT");
-              }}
-              title="Cloud Passport, Google Login, Bounties & Leaderboards"
-              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#f5c451]/60 bg-[#f5c451]/10 text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer tabular-nums inline-flex items-center gap-1.5"
-            >
-              <span className="text-[#f5c451] font-bold">
-                {prefs.signet} {formatFramedHandle(prefs.playerName, prefs.profileFrame)}
-              </span>
-              <span className="text-[10px] text-[#f5c451] border-l border-[#f5c451]/35 pl-1.5 font-bold">
-                {passport.signedIn && passport.profile ? `◈ ${passport.profile.gems_balance}` : "PASSPORT"}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                sfx.click();
-                setPassportTab("SHOP");
-              }}
-              title="Obsidian Shop & Weekly Bounties"
-              className="whitespace-nowrap shrink-0 px-2.5 py-1.5 text-xs border border-[#2e2e2e] text-[#f5c451] hover:border-[#f5c451] hover:bg-[#f5c451]/10 cursor-pointer font-bold"
-            >
-              [ ◈ SHOP ]
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                audioBus.unlock();
-                const next = !prefs.sfxMuted;
-                setSfxPref(next);
-                if (!next) sfx.click();
-              }}
-              aria-pressed={!prefs.sfxMuted}
-              title="Toggle sound effects (SFX)"
-              className={`whitespace-nowrap shrink-0 px-2.5 py-1.5 text-xs border cursor-pointer inline-flex items-center gap-1 ${
-                prefs.sfxMuted
-                  ? "border-[#242424] text-[#707070]"
-                  : "border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451]"
-              }`}
-            >
-              <UiIcon kind={prefs.sfxMuted ? "sound-off" : "sound-on"} className="w-3 h-3" />
-              <span>SFX</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                audioBus.unlock();
-                const next = !prefs.musicMuted;
-                setMusicPref(next);
-                sfx.click();
-              }}
-              aria-pressed={!prefs.musicMuted}
-              title="Toggle background synth music"
-              className={`whitespace-nowrap shrink-0 px-2.5 py-1.5 text-xs border cursor-pointer inline-flex items-center gap-1 ${
-                prefs.musicMuted
-                  ? "border-[#242424] text-[#707070]"
-                  : "border-[#2e2e2e] text-[#ededed] hover:border-[#f5c451]"
-              }`}
-            >
-              <span>{prefs.musicMuted ? "♪ OFF" : "♪ ON"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                sfx.click();
-                setShowSettings(true);
-              }}
-              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#242424] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#ededed] cursor-pointer inline-flex items-center gap-1.5"
-            >
-              <UiIcon kind="settings" className="w-3 h-3" />
-              <span>SETTINGS</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                sfx.click();
-                setShowDownloads(true);
-              }}
-              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#f5c451]/60 bg-[#f5c451]/10 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] hover:border-[#f5c451] transition-colors cursor-pointer font-bold"
-            >
-              [ ↓ DOWNLOADS ]
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                sfx.click();
-                setShowRules(true);
-              }}
-              className="whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 text-xs border border-[#242424] text-[#f5c451] hover:border-[#f5c451] cursor-pointer"
-            >
-              [ ? RULES ]
-            </button>
+          {/* Primary Actions & Segmented Utility Dock */}
+          <div className="flex flex-wrap items-center justify-between sm:justify-start xl:justify-end gap-2 min-w-0 shrink-0">
+            <div className="flex items-center gap-1.5 min-w-0 max-w-full">
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setPassportTab("PASSPORT");
+                }}
+                title="Cloud Passport, Google Login, Bounties & Leaderboards"
+                className="min-w-0 max-w-[230px] sm:max-w-[270px] px-2.5 py-1.5 text-[11px] sm:text-xs border border-[#f5c451]/60 bg-[#f5c451]/10 text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer tabular-nums inline-flex items-center gap-1.5 active:scale-[0.98]"
+              >
+                <span className="text-[#f5c451] font-bold truncate">
+                  {prefs.signet} {formatFramedHandle(prefs.playerName, prefs.profileFrame)}
+                </span>
+                <span className="text-[10px] text-[#f5c451] border-l border-[#f5c451]/35 pl-1.5 font-bold shrink-0">
+                  {passport.signedIn && passport.profile ? `◈ ${passport.profile.gems_balance}` : "PASSPORT"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setPassportTab("SHOP");
+                }}
+                title="Obsidian Shop & Weekly Bounties"
+                className="whitespace-nowrap shrink-0 px-2.5 py-1.5 text-[11px] sm:text-xs border border-[#2e2e2e] bg-[#070707] text-[#f5c451] hover:border-[#f5c451] hover:bg-[#f5c451]/10 cursor-pointer font-bold active:scale-[0.98]"
+              >
+                [ ◈ SHOP ]
+              </button>
+            </div>
+
+            <div className="inline-flex flex-wrap items-center border border-[#242424] bg-[#070707] divide-x divide-[#242424] max-w-full">
+              <button
+                type="button"
+                onClick={() => {
+                  audioBus.unlock();
+                  const next = !prefs.sfxMuted;
+                  setSfxPref(next);
+                  if (!next) sfx.click();
+                }}
+                aria-pressed={!prefs.sfxMuted}
+                title="Toggle sound effects (SFX)"
+                className={`whitespace-nowrap px-2 sm:px-2.5 py-1.5 text-[11px] cursor-pointer inline-flex items-center gap-1 transition-colors ${
+                  prefs.sfxMuted
+                    ? "text-[#707070]"
+                    : "text-[#ededed] hover:bg-[#141414] hover:text-[#f5c451]"
+                }`}
+              >
+                <UiIcon kind={prefs.sfxMuted ? "sound-off" : "sound-on"} className="w-3 h-3" />
+                <span>SFX</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  audioBus.unlock();
+                  const next = !prefs.musicMuted;
+                  setMusicPref(next);
+                  sfx.click();
+                }}
+                aria-pressed={!prefs.musicMuted}
+                title="Toggle background synth music"
+                className={`whitespace-nowrap px-2 sm:px-2.5 py-1.5 text-[11px] cursor-pointer inline-flex items-center gap-1 transition-colors ${
+                  prefs.musicMuted
+                    ? "text-[#707070]"
+                    : "text-[#ededed] hover:bg-[#141414] hover:text-[#f5c451]"
+                }`}
+              >
+                <span>{prefs.musicMuted ? "♪ OFF" : "♪ ON"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setShowSettings(true);
+                }}
+                className="whitespace-nowrap px-2 sm:px-2.5 py-1.5 text-[11px] text-[#a3a3a3] hover:bg-[#141414] hover:text-[#ededed] cursor-pointer inline-flex items-center gap-1 transition-colors"
+              >
+                <UiIcon kind="settings" className="w-3 h-3" />
+                <span>SETTINGS</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setShowDownloads(true);
+                }}
+                className="whitespace-nowrap px-2 sm:px-2.5 py-1.5 text-[11px] font-bold text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] transition-colors cursor-pointer"
+              >
+                [ ↓ DOWNLOADS ]
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setShowRules(true);
+                }}
+                className="whitespace-nowrap px-2 sm:px-2.5 py-1.5 text-[11px] text-[#d4d4d4] hover:bg-[#141414] hover:text-[#f5c451] cursor-pointer transition-colors"
+              >
+                [ ? RULES ]
+              </button>
+            </div>
           </div>
         </div>
       </header>

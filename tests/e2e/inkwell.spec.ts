@@ -375,4 +375,58 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     await expect(dialog).toBeHidden();
     expect(consoleErrors).toEqual([]);
   });
+
+  test("keeps Launcher and in-game top navbars aligned with zero horizontal overflow across 375px–1280px", async ({ page }) => {
+    const viewports = [
+      { width: 375, height: 812 },
+      { width: 768, height: 1024 },
+      { width: 1024, height: 768 },
+      { width: 1280, height: 800 },
+    ] as const;
+
+    await page.goto("/");
+    await expect(page.locator("header h1")).toBeVisible();
+
+    for (const vp of viewports) {
+      await page.setViewportSize(vp);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(overflow, `Launcher horizontal overflow at ${vp.width}px`).toBeLessThanOrEqual(0);
+
+      const clippedButtons = await page.evaluate(() => {
+        const vw = window.innerWidth;
+        return Array.from(document.querySelectorAll("header button"))
+          .map((btn) => {
+            const r = btn.getBoundingClientRect();
+            return { text: btn.textContent?.trim(), left: r.left, right: r.right, width: r.width };
+          })
+          .filter((b) => b.width > 0 && (b.left < 0 || b.right > vw + 1));
+      });
+      expect(clippedButtons, `Launcher clipped buttons at ${vp.width}px`).toEqual([]);
+    }
+
+    // Verify in-game header geometry across viewports too
+    await page.locator("main .grid").getByText("CHESS", { exact: true }).first().click();
+    await expect(page.locator("header").getByText("CHESS", { exact: true })).toBeVisible({ timeout: 10_000 });
+
+    for (const vp of viewports) {
+      await page.setViewportSize(vp);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(overflow, `GameShell horizontal overflow at ${vp.width}px`).toBeLessThanOrEqual(0);
+
+      const clippedButtons = await page.evaluate(() => {
+        const vw = window.innerWidth;
+        return Array.from(document.querySelectorAll("header button"))
+          .map((btn) => {
+            const r = btn.getBoundingClientRect();
+            return { text: btn.textContent?.trim(), left: r.left, right: r.right, width: r.width };
+          })
+          .filter((b) => b.width > 0 && (b.left < 0 || b.right > vw + 1));
+      });
+      expect(clippedButtons, `GameShell clipped buttons at ${vp.width}px`).toEqual([]);
+    }
+  });
 });
