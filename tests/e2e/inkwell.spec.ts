@@ -373,6 +373,18 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
+
+    // Verify top-bar Quests & Ranks shortcut icons open directly to Bounties & Leaderboard
+    await page.getByRole("button", { name: /QUESTS/i }).click();
+    await expect(dialog.getByText(/WEEKLY BOUNTIES/i)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    await page.getByRole("button", { name: /RANKS/i }).click();
+    await expect(dialog.getByText(/GLOBAL STANDINGS/i)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
     expect(consoleErrors).toEqual([]);
   });
 

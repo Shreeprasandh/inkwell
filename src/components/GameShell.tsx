@@ -592,7 +592,7 @@ export function GameShell({
       {prefs.crtScanlines && <div className="fixed inset-0 z-30 crt-scanlines" />}
 
       <header className="relative z-10 border-b border-[#242424] bg-[#070707]">
-        <div className="max-w-7xl mx-auto px-2.5 sm:px-4 py-2 sm:py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-4 py-2 sm:py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -625,7 +625,7 @@ export function GameShell({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between sm:justify-start lg:justify-end gap-1.5 shrink-0">
+          <div className="flex flex-wrap sm:flex-col lg:flex-row items-center sm:items-end lg:items-center justify-between sm:justify-end gap-1.5 shrink-0">
             <div className="inline-flex flex-wrap items-center border border-[#242424] bg-[#0a0a0a] divide-x divide-[#242424] max-w-full">
               {game.controlsHint && (
                 <button

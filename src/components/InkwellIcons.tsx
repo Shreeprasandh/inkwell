@@ -26,7 +26,9 @@ export type UiIconKind =
   | "note"
   | "bolt"
   | "die"
-  | "trophy";
+  | "trophy"
+  | "gem"
+  | "quest";
 
 /**
  * Monochrome geometric SVG UI icon set so no browser substitutes OS color emojis.
@@ -189,6 +191,22 @@ export function UiIcon({
           <circle cx="8" cy="8" r="0.9" fill="currentColor" />
           <circle cx="5.5" cy="10.5" r="0.9" fill="currentColor" />
           <circle cx="10.5" cy="10.5" r="0.9" fill="currentColor" />
+        </svg>
+      );
+    case "gem":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden="true">
+          <polygon points="4.5,2.5 11.5,2.5 14,6 8,13.5 2,6" />
+          <path d="M2 6h12M4.5 2.5L6 6l2 7.5L10 6l1.5-3.5" />
+        </svg>
+      );
+    case "quest":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden="true">
+          <rect x="3" y="2" width="10" height="12" />
+          <path d="M5.5 5.5h5M5.5 8.5h5M5.5 11.5h3.2" />
+          <circle cx="12" cy="12" r="2.2" fill="#070707" />
+          <path d="M11 12l.7.7 1.5-1.5" />
         </svg>
       );
   }

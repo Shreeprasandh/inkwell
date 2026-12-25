@@ -33,7 +33,7 @@ import { PassportModal, type PassportTab } from "@/components/PassportModal";
 import { RulesModal } from "@/components/RulesModal";
 import { SettingsModal } from "@/components/SettingsModal";
 import { LegalModal, type LegalTab } from "@/components/LegalModal";
-import { formatFramedHandle } from "@/lib/economy/catalog";
+import { formatFramedHandle, SEASON_MILESTONES, WEEKLY_BOUNTIES } from "@/lib/economy/catalog";
 import { useCloudPassport } from "@/lib/economy/passportStore";
 import { audioBus } from "@/lib/sound/audioBus";
 import { music } from "@/lib/sound/music";
@@ -179,6 +179,19 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
     return { wins, played };
   }, [stats]);
 
+  const claimableQuests = useMemo(() => {
+    if (!passport.signedIn) return 0;
+    const claimedBounties = new Set(passport.claimedBounties);
+    const readyBounties = WEEKLY_BOUNTIES.filter(
+      (b) => !claimedBounties.has(b.id) && (passport.bountyProgress[b.id] ?? 0) >= b.target,
+    ).length;
+    const claimedSeason = new Set(passport.claimedSeasonTiers);
+    const readySeason = SEASON_MILESTONES.filter(
+      (m) => !claimedSeason.has(m.id) && passport.seasonXp >= m.xpRequired,
+    ).length;
+    return readyBounties + readySeason;
+  }, [passport.signedIn, passport.claimedBounties, passport.bountyProgress, passport.claimedSeasonTiers, passport.seasonXp]);
+
   const hoveredGame = useMemo(() => (activeId ? getGameMeta(activeId) : null), [activeId]);
   const dailyGameId = dailyDateKey ? getDailyGameId(dailyDateKey) : "tetris";
   const dailyMeta = useMemo(() => getGameMeta(dailyGameId), [dailyGameId]);
@@ -221,13 +234,13 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
       {prefs.crtScanlines && <div className="fixed inset-0 z-30 crt-scanlines" />}
 
       <header className="relative z-10 border-b border-[#242424] bg-[#0d0d0d]/92">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-3 sm:py-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-4">
           {/* Brand & Status Identity */}
           <div className="flex items-center gap-3 min-w-0">
-            <div className="hidden lg:block shrink-0">
+            <div className="hidden xl:block shrink-0">
               <AsciiControllerLogo />
             </div>
-            <div className="min-w-0 flex-1 space-y-1">
+            <div className="min-w-0 flex-1 space-y-0.5">
               <div className="flex items-center flex-wrap gap-x-2 gap-y-1">
                 <h1 className="text-lg sm:text-2xl font-bold tracking-[0.18em] text-[#f5c451] shrink-0">
                   INKWELL
@@ -242,7 +255,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                 )}
               </div>
               <p className="text-[11px] sm:text-xs text-[#a3a3a3] leading-snug truncate">
-                {GAMES.length} playable ASCII classics ·{" "}
+                {GAMES.length} ASCII classics ·{" "}
                 <span className="text-[#ededed]">Luna</span>
                 {canUseOllama && (
                   <>
@@ -258,39 +271,98 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
             </div>
           </div>
 
-          {/* Primary Actions & Segmented Utility Dock */}
-          <div className="flex flex-wrap items-center justify-between sm:justify-start xl:justify-end gap-2 min-w-0 shrink-0">
-            <div className="flex items-center gap-1.5 min-w-0 max-w-full">
+          {/* Primary Identity, Quests, Gems & Compact Utility Dock */}
+          <div className="flex flex-col items-stretch md:items-end gap-1.5 min-w-0 shrink-0">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between md:justify-end gap-1 sm:gap-1.5 min-w-0 max-w-full">
               <button
                 type="button"
                 onClick={() => {
                   sfx.click();
                   setPassportTab("PASSPORT");
                 }}
-                title="Cloud Passport, Google Login, Bounties & Leaderboards"
-                className="min-w-0 max-w-[230px] sm:max-w-[270px] px-2.5 py-1.5 text-[11px] sm:text-xs border border-[#f5c451]/60 bg-[#f5c451]/10 text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer tabular-nums inline-flex items-center gap-1.5 active:scale-[0.98]"
+                title="Cloud Passport, Google Login & Loadout"
+                className="min-w-0 flex-1 sm:flex-initial max-w-[175px] sm:max-w-[230px] px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs border border-[#f5c451]/60 bg-[#f5c451]/10 text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer tabular-nums inline-flex items-center gap-1.5 active:scale-[0.98]"
               >
+                <span
+                  className={`inline-block w-1.5 h-1.5 shrink-0 ${
+                    passport.signedIn ? "bg-[#4ade80]" : "bg-[#f5c451]"
+                  }`}
+                />
                 <span className="text-[#f5c451] font-bold truncate">
                   {prefs.signet} {formatFramedHandle(prefs.playerName, prefs.profileFrame)}
                 </span>
-                <span className="text-[10px] text-[#f5c451] border-l border-[#f5c451]/35 pl-1.5 font-bold shrink-0">
-                  {passport.signedIn && passport.profile ? `◈ ${passport.profile.gems_balance}` : "PASSPORT"}
-                </span>
+                {!passport.signedIn && (
+                  <span className="hidden sm:inline text-[9px] text-[#a3a3a3] border-l border-[#f5c451]/30 pl-1.5 shrink-0">
+                    PASSPORT
+                  </span>
+                )}
               </button>
+
               <button
                 type="button"
                 onClick={() => {
                   sfx.click();
                   setPassportTab("SHOP");
                 }}
-                title="Obsidian Shop & Weekly Bounties"
-                className="whitespace-nowrap shrink-0 px-2.5 py-1.5 text-[11px] sm:text-xs border border-[#2e2e2e] bg-[#070707] text-[#f5c451] hover:border-[#f5c451] hover:bg-[#f5c451]/10 cursor-pointer font-bold active:scale-[0.98]"
+                title="Inkwell Gems Balance & Obsidian Shop"
+                aria-label="Gems balance and Shop"
+                className="whitespace-nowrap shrink-0 px-2 py-1.5 text-[11px] sm:text-xs border border-[#854d0e] bg-[#422006]/35 text-[#f5c451] hover:border-[#f5c451] hover:bg-[#f5c451]/15 cursor-pointer font-bold tabular-nums inline-flex items-center gap-1 active:scale-[0.98]"
+              >
+                <UiIcon kind="gem" className="w-3.5 h-3.5 text-[#f5c451]" />
+                <span>{passport.signedIn && passport.profile ? passport.profile.gems_balance : 0}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setPassportTab("BOUNTIES");
+                }}
+                title="Weekly Quests, Bounties & Season Pass"
+                aria-label="Quests and Weekly Bounties"
+                className={`whitespace-nowrap shrink-0 px-2 py-1.5 text-[11px] sm:text-xs border cursor-pointer font-bold inline-flex items-center gap-1 active:scale-[0.98] ${
+                  claimableQuests > 0
+                    ? "border-[#4ade80] bg-[#052e16]/45 text-[#4ade80] hover:bg-[#052e16]/75"
+                    : "border-[#2e2e2e] bg-[#070707] text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451]"
+                }`}
+              >
+                <UiIcon kind="quest" className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">QUESTS</span>
+                {claimableQuests > 0 && (
+                  <span className="px-1 text-[9px] bg-[#4ade80] text-[#070707] font-bold tabular-nums">
+                    {claimableQuests}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setPassportTab("LEADERBOARD");
+                }}
+                title="Global Daily & Ranked ELO Leaderboards"
+                aria-label="Global Ranks and Leaderboards"
+                className="whitespace-nowrap shrink-0 px-2 py-1.5 text-[11px] sm:text-xs border border-[#2e2e2e] bg-[#070707] text-[#a3a3a3] hover:border-[#38bdf8] hover:text-[#38bdf8] cursor-pointer font-bold inline-flex items-center gap-1 active:scale-[0.98]"
+              >
+                <UiIcon kind="trophy" className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">RANKS</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setPassportTab("SHOP");
+                }}
+                title="Obsidian Shop & Collector Sets"
+                className="whitespace-nowrap shrink-0 px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs border border-[#2e2e2e] bg-[#070707] text-[#f5c451] hover:border-[#f5c451] hover:bg-[#f5c451]/10 cursor-pointer font-bold active:scale-[0.98]"
               >
                 [ ◈ SHOP ]
               </button>
             </div>
 
-            <div className="inline-flex flex-wrap items-center border border-[#242424] bg-[#070707] divide-x divide-[#242424] max-w-full">
+            <div className="inline-flex items-center justify-between md:justify-end border border-[#242424] bg-[#070707] divide-x divide-[#242424] max-w-full overflow-x-auto">
               <button
                 type="button"
                 onClick={() => {
@@ -334,10 +406,11 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                   sfx.click();
                   setShowSettings(true);
                 }}
+                aria-label="Settings"
                 className="whitespace-nowrap px-2 sm:px-2.5 py-1.5 text-[11px] text-[#a3a3a3] hover:bg-[#141414] hover:text-[#ededed] cursor-pointer inline-flex items-center gap-1 transition-colors"
               >
                 <UiIcon kind="settings" className="w-3 h-3" />
-                <span>SETTINGS</span>
+                <span className="hidden sm:inline">SETTINGS</span>
               </button>
               <button
                 type="button"
@@ -345,9 +418,11 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                   sfx.click();
                   setShowDownloads(true);
                 }}
+                aria-label="[ ↓ DOWNLOADS ]"
                 className="whitespace-nowrap px-2 sm:px-2.5 py-1.5 text-[11px] font-bold text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] transition-colors cursor-pointer"
               >
-                [ ↓ DOWNLOADS ]
+                <span className="sm:hidden">↓ APPS</span>
+                <span className="hidden sm:inline">[ ↓ DOWNLOADS ]</span>
               </button>
               <button
                 type="button"
@@ -355,9 +430,11 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                   sfx.click();
                   setShowRules(true);
                 }}
+                aria-label="[ ? RULES ]"
                 className="whitespace-nowrap px-2 sm:px-2.5 py-1.5 text-[11px] text-[#d4d4d4] hover:bg-[#141414] hover:text-[#f5c451] cursor-pointer transition-colors"
               >
-                [ ? RULES ]
+                <span className="sm:hidden">? RULES</span>
+                <span className="hidden sm:inline">[ ? RULES ]</span>
               </button>
             </div>
           </div>
