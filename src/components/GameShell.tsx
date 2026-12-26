@@ -602,7 +602,7 @@ export function GameShell({
               }}
               className="px-2 sm:px-2.5 py-1.5 min-h-[32px] text-[11px] sm:text-xs border border-[#2e2e2e] hover:border-[#ededed] text-[#a3a3a3] hover:text-[#ededed] transition-colors cursor-pointer active:scale-[0.98] shrink-0 whitespace-nowrap"
             >
-              [ ← INKWELL ]
+              ← Inkwell
             </button>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
@@ -637,7 +637,7 @@ export function GameShell({
                   className="px-2 py-1.5 text-[11px] text-[#a3a3a3] hover:bg-[#141414] hover:text-[#ededed] cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
                 >
                   <UiIcon kind={showKeys ? "close" : "keys"} className="w-3 h-3" />
-                  <span>KEYS</span>
+                  <span>Keys</span>
                 </button>
               )}
               <button
@@ -648,7 +648,7 @@ export function GameShell({
                 }}
                 className="px-2 py-1.5 text-[11px] text-[#a3a3a3] hover:bg-[#141414] hover:text-[#ededed] cursor-pointer whitespace-nowrap"
               >
-                [ ? RULES ]
+                Rules
               </button>
               <button
                 type="button"
@@ -685,7 +685,7 @@ export function GameShell({
                     : "text-[#ededed] hover:bg-[#141414] hover:text-[#f5c451]"
                 }`}
               >
-                <span>{prefs.musicMuted ? "♪ OFF" : "♪ ON"}</span>
+                <span>{prefs.musicMuted ? "♪ Off" : "♪ On"}</span>
               </button>
               <button
                 type="button"
@@ -702,7 +702,7 @@ export function GameShell({
                 }`}
               >
                 <UiIcon kind={expandedBoard ? "compact" : "expand"} className="w-3 h-3" />
-                <span>{expandedBoard ? "COMPACT" : "ENLARGE"}</span>
+                <span>{expandedBoard ? "Compact" : "Enlarge"}</span>
               </button>
               <button
                 type="button"
@@ -713,7 +713,7 @@ export function GameShell({
                 className="px-2 py-1.5 text-[11px] text-[#a3a3a3] hover:bg-[#141414] hover:text-[#ededed] cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
               >
                 <UiIcon kind="settings" className="w-3 h-3" />
-                <span>SETTINGS</span>
+                <span>Settings</span>
               </button>
             </div>
 
@@ -728,7 +728,7 @@ export function GameShell({
                   }}
                   className="px-2.5 py-1.5 text-[11px] font-bold border border-[#f5c451]/70 text-[#f5c451] hover:bg-[#f5c451]/10 cursor-pointer active:scale-[0.98] whitespace-nowrap"
                 >
-                  [ ↻ RETRY SEED ]
+                  ↻ Retry Seed
                 </button>
               )}
               {(!remote || remote.role === "host") && (
@@ -742,7 +742,7 @@ export function GameShell({
                   className="px-2.5 sm:px-3 py-1.5 text-[11px] font-bold border transition-colors cursor-pointer hover:bg-white/5 active:scale-[0.98] whitespace-nowrap"
                   style={{ borderColor: game.palette.primary, color: game.palette.primary }}
                 >
-                  {runMode?.kind === "duel" ? "[ ↻ NEW SEED ]" : "[ ↻ NEW MATCH ]"}
+                  {runMode?.kind === "duel" ? "↻ New Seed" : "↻ New Match"}
                 </button>
               )}
               {remote && remote.role === "host" && remote.endRoom && (
@@ -754,7 +754,7 @@ export function GameShell({
                   }}
                   className="px-2 sm:px-2.5 py-1.5 text-[11px] border border-[#7f1d1d] text-[#f87171] hover:bg-[#7f1d1d]/20 cursor-pointer whitespace-nowrap"
                 >
-                  [ × END ROOM ]
+                  × End Room
                 </button>
               )}
             </div>
@@ -1153,13 +1153,13 @@ export function GameShell({
             }}
           />
 
-          {/* Top Cabinet Telemetry Header Strip */}
+          {/* Subtle Stage Label */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-2 inset-x-5 flex items-center justify-between text-[10px] tracking-[0.14em] select-none"
+            className="pointer-events-none absolute top-2 inset-x-5 flex items-center justify-between text-[10px] tracking-wider select-none"
           >
-            <span className="truncate pr-2" style={{ color: `${trimAccent}dd` }}>
-              {frame.ruleGlyph} {frame.badge} · {GAME_CABINET_LABEL[game.id]}
+            <span className="truncate pr-2 text-[#737373]">
+              {GAME_CABINET_LABEL[game.id]}
             </span>
             <span className="flex items-center gap-1.5 shrink-0">
               {prefs.feltTheme !== "obsidian" && (
@@ -1170,9 +1170,7 @@ export function GameShell({
                   {feltStyle.label}
                 </span>
               )}
-              <span style={{ color: stageAccent }}>●</span>
-              <span style={{ color: trimAccent }}>●</span>
-              <span className="text-[#858585]">#{game.code}</span>
+              <span className="text-[#666666]">#{game.code}</span>
             </span>
           </div>
 

@@ -64,7 +64,7 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     await expect(p2.getByText(/P2 @/)).toBeVisible();
 
     // Cleanly end room from Host
-    await host.getByRole("button", { name: "[ × END ROOM ]" }).click();
+    await host.getByRole("button", { name: "× End Room" }).click();
     await expect(host.getByRole("button", { name: "[ HOST ROOM ]" })).toBeVisible();
     await expect(host.getByRole("button", { name: /QUICK MATCH/i }).first()).toBeVisible();
     await context.close();
@@ -88,8 +88,8 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     await expect(host.locator("header").getByText("CHESS")).toBeVisible();
     await expect(p3.getByText(/SPECTATOR · P3/)).toBeVisible();
 
-    // Host returns to lobby via [ ← INKWELL ] -> Guests follow
-    await host.getByRole("button", { name: "[ ← INKWELL ]" }).click();
+    // Host returns to lobby via ← Inkwell -> Guests follow
+    await host.getByRole("button", { name: "← Inkwell" }).click();
     await expect(host.getByRole("button", { name: /ONLINE P2P/i })).toBeVisible();
     await expect(p2.getByText(`ROOM: ${roomCode}`)).toBeVisible();
 
@@ -129,7 +129,7 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     page,
   }) => {
     await page.goto("/");
-    await expect(page.getByText(/TODAY'S DAILY/i).first()).toBeVisible();
+    await expect(page.getByText(/Daily Challenge/i).first()).toBeVisible();
     await expect(page.getByRole("button", { name: /SEED ALL/i })).toBeVisible();
 
     await page.goto("/?game=game2048&seed=DUEL77&target=120&by=RIVAL");
@@ -143,15 +143,15 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     const initialBoard = await gridCells.allInnerTexts();
 
     // Retrying the seed deals the exact same starting board
-    await page.getByRole("button", { name: "[ ↻ RETRY SEED ]" }).click();
+    await page.getByRole("button", { name: "↻ Retry Seed" }).click();
     const retriedBoard = await gridCells.allInnerTexts();
     expect(retriedBoard).toEqual(initialBoard);
 
     // Exiting cleanly returns to Launcher and reload stays on Launcher
-    await page.getByRole("button", { name: "[ ← INKWELL ]" }).click();
-    await expect(page.getByText(/TODAY'S DAILY/i).first()).toBeVisible();
+    await page.getByRole("button", { name: "← Inkwell" }).click();
+    await expect(page.getByText(/Daily Challenge/i).first()).toBeVisible();
     await page.reload();
-    await expect(page.getByText(/TODAY'S DAILY/i).first()).toBeVisible();
+    await expect(page.getByText(/Daily Challenge/i).first()).toBeVisible();
   });
 
   test("Rules modal Escape close & Downloads modal offline GitHub API fallback", async ({
@@ -162,12 +162,12 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     );
 
     await page.goto("/");
-    await page.getByRole("button", { name: "[ ? RULES ]" }).click();
+    await page.getByRole("button", { name: "Rules", exact: true }).click();
     await expect(page.getByRole("dialog", { name: /Inkwell Rules Manual/i })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: /Inkwell Rules Manual/i })).toHaveCount(0);
 
-    await page.getByRole("banner").getByRole("button", { name: "[ ↓ DOWNLOADS ]" }).click();
+    await page.getByRole("banner").getByRole("button", { name: "Downloads", exact: true }).click();
     await expect(
       page.getByText(/GITHUB RELEASES API RATE-LIMITED OR OFFLINE/i),
     ).toBeVisible();
@@ -206,7 +206,7 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     ).toBeVisible({ timeout: 8000 });
     await expect(p2.getByText(/R1\/20/).first()).toBeVisible();
 
-    await host.getByRole("button", { name: "[ × END ROOM ]" }).click();
+    await host.getByRole("button", { name: "× End Room" }).click();
     await context.close();
   });
 
@@ -232,7 +232,7 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     await host.keyboard.press("Space");
     await expect(p2.getByText(/TURN|SAFE|FOUL|ON RED|NOMINATE/i).first()).toBeVisible({ timeout: 10_000 });
 
-    await host.getByRole("button", { name: "[ × END ROOM ]" }).click();
+    await host.getByRole("button", { name: "× End Room" }).click();
     await context.close();
   });
 
@@ -282,7 +282,7 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     await expect(page.getByText("ROUND 1/13", { exact: true })).toBeVisible({ timeout: 10_000 });
     await page.keyboard.press("Space");
     await expect(page.getByText(/2 ROLLS LEFT|1 ROLL LEFT|PICK A CATEGORY/i).first()).toBeVisible({ timeout: 8_000 });
-    await page.getByRole("button", { name: "[ ← INKWELL ]" }).click();
+    await page.getByRole("button", { name: "← Inkwell" }).click();
 
     await page.getByRole("button", { name: /501 DARTS.*Double-Out/i }).click();
     await expect(page.locator("canvas[aria-label='501 Bristle Dartboard canvas']")).toBeVisible({ timeout: 10_000 });
@@ -300,7 +300,7 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     await expect(page.getByText(/YOUR HAND \(13 CARDS\)/)).toBeVisible({ timeout: 10_000 });
     await page.getByRole("button", { name: "3", exact: true }).first().click();
     await expect(page.getByText(/BID 3|TRICKS: 0\/3/i).first()).toBeVisible({ timeout: 8_000 });
-    await page.getByRole("button", { name: "[ ← INKWELL ]" }).click();
+    await page.getByRole("button", { name: "← Inkwell" }).click();
 
     await page.getByRole("button", { name: /TEXAS HOLD'EM.*No-Limit/i }).click();
     await expect(page.getByText(/HAND #1 · BLINDS 10\/20/)).toBeVisible({ timeout: 10_000 });
@@ -317,12 +317,12 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     await page.goto("/");
     await page.getByRole("button", { name: /STRIKER HOCKEY.*60Hz Air Table/i }).click();
     await expect(page.locator("canvas[aria-label='Striker Hockey ice rink canvas']")).toBeVisible({ timeout: 10_000 });
-    await page.getByRole("button", { name: "[ ← INKWELL ]" }).click();
+    await page.getByRole("button", { name: "← Inkwell" }).click();
 
     await page.getByRole("button", { name: /WORD CLUSTERS.*4×4 Connections/i }).click();
     await expect(page.getByText(/MISTAKES LEFT:/)).toBeVisible({ timeout: 10_000 });
     await page.getByRole("button", { name: /SHUFFLE/i }).click();
-    await page.getByRole("button", { name: "[ ← INKWELL ]" }).click();
+    await page.getByRole("button", { name: "← Inkwell" }).click();
 
     await page.getByRole("button", { name: /SOLITAIRE.*Klondike Draw/i }).click();
     await expect(page.getByText(/DRAW-1/).first()).toBeVisible({ timeout: 10_000 });
@@ -334,54 +334,57 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     page.on("pageerror", (err) => consoleErrors.push(err.message));
 
     await page.goto("/");
-    await page.getByRole("button", { name: "[ ◈ SHOP ]" }).click();
+    await page.getByRole("button", { name: "◈ Shop" }).click();
     const dialog = page.getByRole("dialog", { name: /Inkwell Passport and Obsidian Shop/i });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText("CRIMSON VELVET")).toBeVisible();
     await expect(dialog.getByText("SOLAR FLARE FX")).toBeVisible();
     await expect(dialog.getByText("TACTILE KEYSWITCH SFX")).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Preview", exact: true }).first().click();
+    await expect(dialog.getByText(/Previewing CRIMSON VELVET/i)).toBeVisible();
+
+    await dialog.getByRole("button", { name: /^Sets/i }).click();
     await expect(dialog.getByText("PARLOR ROYALE COLLECTION")).toBeVisible();
 
-    await dialog.getByRole("button", { name: "[ PREVIEW ]" }).first().click();
-    await expect(dialog.getByText(/PREVIEWING:/i)).toBeVisible();
-
-    const comingSoonBtns = dialog.getByRole("button", { name: /COMING SOON/i });
+    await dialog.getByRole("button", { name: "Gem Packs", exact: true }).click();
+    const comingSoonBtns = dialog.getByRole("button", { name: /Coming Soon/i });
     await expect(comingSoonBtns).toHaveCount(3);
     await expect(comingSoonBtns.first()).toBeDisabled();
 
-    await dialog.getByRole("button", { name: "BOUNTIES", exact: true }).click();
+    await dialog.getByRole("button", { name: "Quests", exact: true }).click();
     await expect(dialog.getByText("TRIPLE VICTORY")).toBeVisible();
 
-    await dialog.getByRole("button", { name: "SEASON", exact: true }).click();
-    await expect(dialog.getByText(/MONTHLY INKWELL PASS/i)).toBeVisible();
+    await dialog.getByRole("button", { name: "Season", exact: true }).click();
+    await expect(dialog.getByText(/Season Pass/i)).toBeVisible();
 
-    await dialog.getByRole("button", { name: "FRIENDS", exact: true }).click();
-    await expect(dialog.getByText(/FRIENDS & RIVALS ROSTER/i)).toBeVisible();
+    await dialog.getByRole("button", { name: "Friends", exact: true }).click();
+    await expect(dialog.getByText("Friends", { exact: true }).first()).toBeVisible();
 
-    await dialog.getByRole("button", { name: "LEADERBOARD", exact: true }).click();
-    await expect(dialog.getByText(/GLOBAL STANDINGS/i)).toBeVisible();
+    await dialog.getByRole("button", { name: "Ranks", exact: true }).click();
+    await expect(dialog.getByText(/Global Leaderboards/i)).toBeVisible();
 
-    await dialog.getByRole("button", { name: "PASSPORT", exact: true }).click();
-    await expect(dialog.getByRole("button", { name: /CONTINUE WITH GOOGLE/i })).toBeVisible();
+    await dialog.getByRole("button", { name: "Profile", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: /Continue with Google/i })).toBeVisible();
 
-    // Standard Issue Loadout works instantaneously for both Guest and Signed-In sessions
+    // Free Themes & Audio works instantaneously for both Guest and Signed-In sessions
     await dialog.getByRole("button", { name: "EMERALD FELT", exact: true }).click();
-    await expect(dialog.getByText(/LIVE TABLE PREVIEW · EMERALD FELT/i)).toBeVisible();
+    await expect(dialog.getByText(/Table: EMERALD FELT/i)).toBeVisible();
     await expect(dialog.getByRole("button", { name: /✓ EMERALD FELT/i })).toBeVisible();
-    await dialog.getByRole("button", { name: /RESET ALL TO STANDARD/i }).click();
-    await expect(dialog.getByText(/LIVE TABLE PREVIEW · OBSIDIAN/i)).toBeVisible();
+    await dialog.getByRole("button", { name: "Reset Defaults", exact: true }).click();
+    await expect(dialog.getByText(/Table: OBSIDIAN/i)).toBeVisible();
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
 
-    // Verify top-bar Quests & Ranks shortcut icons open directly to Bounties & Leaderboard
-    await page.getByRole("button", { name: /QUESTS/i }).click();
-    await expect(dialog.getByText(/WEEKLY BOUNTIES/i)).toBeVisible();
+    // Verify top-bar Quests & Ranks shortcut icons open directly to Quests & Leaderboards
+    await page.getByRole("button", { name: "Quests", exact: true }).click();
+    await expect(dialog.getByText(/Weekly Quests/i)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
 
-    await page.getByRole("button", { name: /RANKS/i }).click();
-    await expect(dialog.getByText(/GLOBAL STANDINGS/i)).toBeVisible();
+    await page.getByRole("button", { name: "Ranks", exact: true }).click();
+    await expect(dialog.getByText(/Global Leaderboards/i)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
 
@@ -440,5 +443,76 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
       });
       expect(clippedButtons, `GameShell clipped buttons at ${vp.width}px`).toEqual([]);
     }
+  });
+
+  test("renders Founder account (kaizzcer@gmail.com) with ∞ Gems, all-items unlocked & Founder Crest controls", async ({
+    page,
+  }) => {
+    await page.route("**/api/passport", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          configured: true,
+          signedIn: true,
+          schemaReady: true,
+          isFounder: true,
+          weekKey: "2026-W52",
+          monthKey: "2026-12",
+          userEmail: "kaizzcer@gmail.com",
+          profile: {
+            id: "founder-uid",
+            handle: "KAIZZCER",
+            public_code: "INK-F7E5",
+            signet: "♔",
+            equipped_felt: "gilded_obsidian",
+            equipped_fx: "solar_flare",
+            equipped_frame: "founder_crest",
+            equipped_title: "FOUNDER",
+            equipped_sound_pack: "parlor_wood",
+            is_founder: true,
+            gems_balance: 60,
+            elo_rating: 1200,
+            ranked_wins: 0,
+            ranked_losses: 0,
+            ranked_draws: 0,
+            total_wins: 1,
+            total_played: 2,
+            daily_streak: 3,
+            best_daily_streak: 3,
+            last_daily_date: "2026-12-26",
+            last_shield_date: null,
+            extra_shields: 0,
+            guest_migrated_at: "2026-12-25T18:55:06Z",
+          },
+          inventory: [],
+          claimedBounties: [],
+          bountyProgress: {},
+          seasonXp: 120,
+          seasonTier: 1,
+          claimedSeasonTiers: [],
+          friends: [],
+          ledger: [],
+        }),
+      }),
+    );
+
+    await page.goto("/");
+    await expect(page.getByRole("button", { name: "Gems balance and Shop" })).toContainText("∞");
+    await expect(page.getByRole("button", { name: "Player Profile and Passport" })).toContainText("❖ KAIZZCER ❖");
+
+    await page.getByRole("button", { name: "◈ Shop" }).click();
+    const dialog = page.getByRole("dialog", { name: /Inkwell Passport and Obsidian Shop/i });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("◈ ∞")).toBeVisible();
+    await expect(dialog.getByText("FOUNDER", { exact: true }).first()).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Sets (3/3)" })).toBeVisible();
+    await expect(dialog.getByText("✓ ∞ Active")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /^Buy /i })).toHaveCount(0);
+
+    await dialog.getByRole("button", { name: "Profile", exact: true }).click();
+    await expect(dialog.getByText(/Founder Access · kaizzcer@gmail\.com/i)).toBeVisible();
+    await expect(dialog.getByText(/Earned Gems: 60 ◈/i)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /Equip Full Founder Crest/i })).toBeVisible();
   });
 });

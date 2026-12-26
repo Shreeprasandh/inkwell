@@ -1,5 +1,6 @@
 import {
   computeSeasonXpFromReceipts,
+  getUnlockableShopSkus,
   getUtcMonthKey,
   getUtcWeekKey,
   WEEKLY_BOUNTIES,
@@ -31,6 +32,7 @@ export async function GET() {
       configured: false,
       signedIn: false,
       schemaReady: false,
+      isFounder: false,
       weekKey,
       monthKey,
       profile: null,
@@ -59,6 +61,7 @@ export async function GET() {
       configured: true,
       signedIn: false,
       schemaReady: true,
+      isFounder: false,
       weekKey,
       monthKey,
       profile: null,
@@ -169,15 +172,29 @@ export async function GET() {
     }
   }
 
+  const isFounder =
+    Boolean((profile as { is_founder?: boolean } | null)?.is_founder) ||
+    user.email?.toLowerCase() === "kaizzcer@gmail.com";
+
+  if (isFounder && profile && !(profile as { is_founder?: boolean }).is_founder && admin) {
+    await admin.from("profiles").update({ is_founder: true }).eq("id", user.id).then(() => {}, () => {});
+  }
+
+  const dbInventory = (invRes.data ?? []).map((r) => r.sku as string);
+  const inventory = isFounder
+    ? Array.from(new Set([...dbInventory, ...getUnlockableShopSkus()]))
+    : dbInventory;
+
   return apiPrivateJson({
     configured: true,
     signedIn: true,
     schemaReady: true,
+    isFounder,
     weekKey,
     monthKey,
     userEmail: user.email ?? null,
-    profile,
-    inventory: (invRes.data ?? []).map((r) => r.sku as string),
+    profile: profile ? { ...profile, is_founder: isFounder } : null,
+    inventory,
     claimedBounties: (claimRes.data ?? []).map((r) => r.bounty_id as string),
     bountyProgress,
     seasonXp: season.xp,

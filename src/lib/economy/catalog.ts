@@ -16,8 +16,25 @@ export type ExtendedFeltTheme =
   | "royal_violet";
 
 export type FxSkinId = "default" | "solar_flare" | "cyber_cascade" | "synth_arc";
-export type ProfileFrameId = "default" | "double_gold" | "crown_sigil" | "arcade_crt";
+export type ProfileFrameId = "default" | "double_gold" | "crown_sigil" | "arcade_crt" | "founder_crest";
 export type SoundPackId = "standard" | "mechanical" | "parlor_wood" | "chiptune_8bit";
+
+export const FOUNDER_EXCLUSIVE = {
+  title: "FOUNDER",
+  frame: "founder_crest" as ProfileFrameId,
+  signet: "♔",
+} as const;
+
+export function getUnlockableShopSkus(): string[] {
+  return SHOP_CATALOG.filter(
+    (item) => !item.isComingSoon && item.category !== "gem_pack" && item.category !== "utility",
+  ).map((item) => item.sku);
+}
+
+export function formatGemDisplay(gemsBalance: number | null | undefined, isFounder: boolean): string {
+  if (isFounder) return "∞";
+  return String(typeof gemsBalance === "number" ? gemsBalance : 0);
+}
 
 export const FREE_SOUND_PACKS: ReadonlyArray<{
   id: SoundPackId;
@@ -58,7 +75,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "felt_crimson_velvet",
     category: "felt",
     title: "CRIMSON VELVET",
-    description: "Oxblood parlor backdrop with rose-gold highlight framing across all 59 titles.",
+    description: "Oxblood velvet table & rose trim.",
     gemPrice: 140,
     fiatUsdCents: null,
     gemGrant: null,
@@ -70,7 +87,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "felt_midnight_blueprint",
     category: "felt",
     title: "MIDNIGHT BLUEPRINT",
-    description: "Architectural cobalt drafting stage with crisp cyan borders across all games.",
+    description: "Cobalt drafting grid & cyan trim.",
     gemPrice: 180,
     fiatUsdCents: null,
     gemGrant: null,
@@ -82,7 +99,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "felt_gilded_obsidian",
     category: "felt",
     title: "GILDED OBSIDIAN",
-    description: "Tournament gold-leaf stage felt crafted for high-stakes parlor runs.",
+    description: "Tournament gold leaf table felt.",
     gemPrice: 320,
     fiatUsdCents: null,
     gemGrant: null,
@@ -94,7 +111,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "felt_royal_violet",
     category: "felt",
     title: "VOID AMETHYST",
-    description: "Twilight obsidian felt with crisp lilac accent highlights.",
+    description: "Dark amethyst table & violet trim.",
     gemPrice: 240,
     fiatUsdCents: null,
     gemGrant: null,
@@ -106,7 +123,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "fx_solar_flare",
     category: "fx",
     title: "SOLAR FLARE FX",
-    description: "Radiant amber supernova rings & gold ASCII ember bursts on every win.",
+    description: "Amber ember bursts when you win.",
     gemPrice: 160,
     fiatUsdCents: null,
     gemGrant: null,
@@ -119,7 +136,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "fx_cyber_cascade",
     category: "fx",
     title: "CYBER MATRIX FX",
-    description: "Cyan/emerald digital glyph rain on match victories and combos.",
+    description: "Cyan & emerald victory glyph rain.",
     gemPrice: 200,
     fiatUsdCents: null,
     gemGrant: null,
@@ -132,7 +149,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "fx_synth_arc",
     category: "fx",
     title: "NEON SYNTH FX",
-    description: "Prism magenta & cyan firework bursts on victories and streak clears.",
+    description: "Magenta & cyan firework win bursts.",
     gemPrice: 280,
     fiatUsdCents: null,
     gemGrant: null,
@@ -145,7 +162,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "frame_double_gold",
     category: "frame",
     title: "╔══ GOLD CABINET ══╗",
-    description: "Double-line gold ASCII nameplate frame across leaderboards & lobbies.",
+    description: "Double gold border for your name.",
     gemPrice: 120,
     fiatUsdCents: null,
     gemGrant: null,
@@ -158,7 +175,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "frame_crown_sigil",
     category: "frame",
     title: "♛══ GRANDMASTER ══♛",
-    description: "Crowned tournament frame displayed on match receipts and lobbies.",
+    description: "Crowned nameplate on leaderboards.",
     gemPrice: 260,
     fiatUsdCents: null,
     gemGrant: null,
@@ -171,7 +188,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "signet_crown",
     category: "signet",
     title: "♛ CROWN SIGNET",
-    description: "Equippable sovereign crown glyph next to your handle.",
+    description: "Crown badge beside your handle.",
     gemPrice: 90,
     fiatUsdCents: null,
     gemGrant: null,
@@ -184,7 +201,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "signet_nova",
     category: "signet",
     title: "✦ NOVA SIGNET",
-    description: "Equippable four-point star signet glyph.",
+    description: "Four-point star beside your name.",
     gemPrice: 90,
     fiatUsdCents: null,
     gemGrant: null,
@@ -197,7 +214,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "signet_bolt",
     category: "signet",
     title: "» VOLT SIGNET",
-    description: "Equippable twin-chevron signet for fast 60fps arcade challengers.",
+    description: "Fast twin-chevron arcade badge.",
     gemPrice: 90,
     fiatUsdCents: null,
     gemGrant: null,
@@ -210,7 +227,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "title_parlor_shark",
     category: "title",
     title: "PARLOR SHARK",
-    description: "Equip the veteran Inkwell strategist title on your Passport.",
+    description: "Veteran strategist player title.",
     gemPrice: 110,
     fiatUsdCents: null,
     gemGrant: null,
@@ -222,7 +239,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "title_architect",
     category: "title",
     title: "THE ARCHITECT",
-    description: "Equip the Grand Obsidian title across profiles & receipts.",
+    description: "Grand Obsidian player title.",
     gemPrice: 350,
     fiatUsdCents: null,
     gemGrant: null,
@@ -234,7 +251,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "utility_streak_shield",
     category: "utility",
     title: "EXTRA STREAK SHIELD",
-    description: "One-time backup Daily Streak shield auto-consumed when your 7-day free shield is cooling down.",
+    description: "Saves your Daily streak if you miss a day.",
     gemPrice: 150,
     fiatUsdCents: null,
     gemGrant: null,
@@ -246,7 +263,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "sound_mechanical",
     category: "sound",
     title: "TACTILE KEYSWITCH SFX",
-    description: "Crisp dual-click mechanical switches, PBT keycap thocks, and spring chimes across all 59 games.",
+    description: "Clicky switches & PBT keycap thocks.",
     gemPrice: 130,
     fiatUsdCents: null,
     gemGrant: null,
@@ -259,7 +276,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "sound_parlor_wood",
     category: "sound",
     title: "PARLOR WOOD & IVORY SFX",
-    description: "Warm mahogany piece knocks, domino ivory clacks, and acoustic marimba fanfares.",
+    description: "Mahogany knocks & ivory domino clacks.",
     gemPrice: 150,
     fiatUsdCents: null,
     gemGrant: null,
@@ -272,7 +289,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "sound_chiptune_8bit",
     category: "sound",
     title: "8-BIT FAMICOM CHIP SFX",
-    description: "Retro 25% pulse-wave arpeggios, crisp hardware noise bursts, and classic coin fanfares.",
+    description: "Retro pulse-wave blips & coin arpeggios.",
     gemPrice: 170,
     fiatUsdCents: null,
     gemGrant: null,
@@ -285,7 +302,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "frame_arcade_crt",
     category: "frame",
     title: "░[ PHOSPHOR CRT ]░",
-    description: "Retro arcade marquee bracket frame displayed on receipts, lobbies & global boards.",
+    description: "Retro phosphor bracket nameplate.",
     gemPrice: 140,
     fiatUsdCents: null,
     gemGrant: null,
@@ -298,7 +315,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "pack_pouch_500",
     category: "gem_pack",
     title: "STARTER POUCH · 500 ◈",
-    description: "Top up 500 Inkwell Gems via real-money checkout.",
+    description: "500 Gems pack.",
     gemPrice: null,
     fiatUsdCents: 199,
     gemGrant: 500,
@@ -310,7 +327,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "pack_chest_1400",
     category: "gem_pack",
     title: "PARLOR CHEST · 1,400 ◈",
-    description: "1,400 Inkwell Gems for instant full felt + FX loadouts.",
+    description: "1,400 Gems pack.",
     gemPrice: null,
     fiatUsdCents: 499,
     gemGrant: 1400,
@@ -322,7 +339,7 @@ export const SHOP_CATALOG: readonly ShopCatalogItem[] = [
     sku: "pack_vault_3500",
     category: "gem_pack",
     title: "GRANDMASTER VAULT · 3,500 ◈",
-    description: "3,500 Inkwell Gems · Full collection bundle.",
+    description: "3,500 Gems pack.",
     gemPrice: null,
     fiatUsdCents: 999,
     gemGrant: 3500,
@@ -536,6 +553,7 @@ export function formatFramedHandle(handle: string, frame: string | undefined): s
   if (frame === "double_gold") return `╔ ${handle} ╗`;
   if (frame === "crown_sigil") return `♛ ${handle} ♛`;
   if (frame === "arcade_crt") return `░[ ${handle} ]░`;
+  if (frame === "founder_crest") return `❖ ${handle} ❖`;
   return `@${handle}`;
 }
 

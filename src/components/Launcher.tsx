@@ -10,7 +10,7 @@ import {
   type OpponentType,
 } from "@/lib/ai/types";
 import { fetchOllamaStatus, type OllamaStatus } from "@/lib/ai/ollamaClient";
-import { getDailyGameId, getDailySeed, getUtcDateKey, isSoloChallengeGame, SOLO_CHALLENGE_GAMES } from "@/lib/games/daily";
+import { getDailyGameId, getUtcDateKey, isSoloChallengeGame, SOLO_CHALLENGE_GAMES } from "@/lib/games/daily";
 import { GAMES, getGameMeta } from "@/lib/games/registry";
 import type { PeerRoomController } from "@/lib/net/peerSession";
 import {
@@ -33,7 +33,12 @@ import { PassportModal, type PassportTab } from "@/components/PassportModal";
 import { RulesModal } from "@/components/RulesModal";
 import { SettingsModal } from "@/components/SettingsModal";
 import { LegalModal, type LegalTab } from "@/components/LegalModal";
-import { formatFramedHandle, SEASON_MILESTONES, WEEKLY_BOUNTIES } from "@/lib/economy/catalog";
+import {
+  formatFramedHandle,
+  formatGemDisplay,
+  SEASON_MILESTONES,
+  WEEKLY_BOUNTIES,
+} from "@/lib/economy/catalog";
 import { useCloudPassport } from "@/lib/economy/passportStore";
 import { audioBus } from "@/lib/sound/audioBus";
 import { music } from "@/lib/sound/music";
@@ -195,7 +200,6 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
   const hoveredGame = useMemo(() => (activeId ? getGameMeta(activeId) : null), [activeId]);
   const dailyGameId = dailyDateKey ? getDailyGameId(dailyDateKey) : "tetris";
   const dailyMeta = useMemo(() => getGameMeta(dailyGameId), [dailyGameId]);
-  const dailySeed = dailyDateKey ? getDailySeed(dailyDateKey) : "DAILY-TODAY";
   const featuredDailyAttempt = dailyDateKey ? dailyStats.history[`${dailyDateKey}:${dailyGameId}`] : undefined;
   const dailyStreakState = dailyDateKey ? getDailyStreakState(dailyStats, dailyDateKey) : null;
   const resumeId = prefs.recent[0] ?? "wingbeat";
@@ -233,7 +237,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
       />
       {prefs.crtScanlines && <div className="fixed inset-0 z-30 crt-scanlines" />}
 
-      <header className="relative z-10 border-b border-[#242424] bg-[#0d0d0d]/92">
+      <header className="relative z-10 border-b border-[#242424] bg-[#0a0a0a]">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-4">
           {/* Brand & Status Identity */}
           <div className="flex items-center gap-3 min-w-0">
@@ -242,31 +246,20 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
             </div>
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className="flex items-center flex-wrap gap-x-2 gap-y-1">
-                <h1 className="text-lg sm:text-2xl font-bold tracking-[0.18em] text-[#f5c451] shrink-0">
+                <h1 className="text-lg sm:text-2xl font-bold tracking-[0.16em] text-[#f5c451] shrink-0">
                   INKWELL
                 </h1>
-                <span className="text-[10px] px-1.5 py-0.5 border border-[#2e2e2e] text-[#a3a3a3] tracking-widest shrink-0">
-                  ASCII ARCADE v1.2
+                <span className="text-[10px] px-1.5 py-0.5 border border-[#262626] text-[#858585] tabular-nums shrink-0">
+                  {GAMES.length} GAMES
                 </span>
                 {aggregateStats.played > 0 && (
                   <span className="text-[10px] px-1.5 py-0.5 border border-[#1e3a2e] text-[#4ade80] tabular-nums shrink-0">
-                    {aggregateStats.wins}W / {aggregateStats.played} PLAYED
+                    {aggregateStats.wins}W · {aggregateStats.played} PLAYED
                   </span>
                 )}
               </div>
-              <p className="text-[11px] sm:text-xs text-[#a3a3a3] leading-snug truncate">
-                {GAMES.length} ASCII classics ·{" "}
-                <span className="text-[#ededed]">Luna</span>
-                {canUseOllama && (
-                  <>
-                    {" · "}
-                    <span className="text-[#ededed]">Ollama</span>
-                  </>
-                )}
-                {" · "}
-                <span className="text-[#ededed]">Pass &amp; Play</span>
-                {" · "}
-                <span className="text-[#ededed]">Online P2P</span>
+              <p className="text-[11px] sm:text-xs text-[#858585] leading-snug">
+                Classic board, card &amp; arcade games — Solo, Pass &amp; Play, Online.
               </p>
             </div>
           </div>
@@ -280,22 +273,18 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                   sfx.click();
                   setPassportTab("PASSPORT");
                 }}
-                title="Cloud Passport, Google Login & Loadout"
-                className="min-w-0 flex-1 sm:flex-initial max-w-[175px] sm:max-w-[230px] px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs border border-[#f5c451]/60 bg-[#f5c451]/10 text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer tabular-nums inline-flex items-center gap-1.5 active:scale-[0.98]"
+                title="Player Profile, Google Login & Themes"
+                aria-label="Player Profile and Passport"
+                className="min-w-0 flex-1 sm:flex-initial max-w-[175px] sm:max-w-[220px] px-2.5 py-1.5 text-[11px] sm:text-xs border border-[#2e2e2e] bg-[#101010] text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer tabular-nums inline-flex items-center gap-1.5 active:scale-[0.98]"
               >
                 <span
                   className={`inline-block w-1.5 h-1.5 shrink-0 ${
                     passport.signedIn ? "bg-[#4ade80]" : "bg-[#f5c451]"
                   }`}
                 />
-                <span className="text-[#f5c451] font-bold truncate">
+                <span className="text-[#ededed] font-bold truncate">
                   {prefs.signet} {formatFramedHandle(prefs.playerName, prefs.profileFrame)}
                 </span>
-                {!passport.signedIn && (
-                  <span className="hidden sm:inline text-[9px] text-[#a3a3a3] border-l border-[#f5c451]/30 pl-1.5 shrink-0">
-                    PASSPORT
-                  </span>
-                )}
               </button>
 
               <button
@@ -304,12 +293,16 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                   sfx.click();
                   setPassportTab("SHOP");
                 }}
-                title="Inkwell Gems Balance & Obsidian Shop"
+                title={passport.isFounder ? "Founder Account · Unlimited Gems" : "Gems Balance & Shop"}
                 aria-label="Gems balance and Shop"
-                className="whitespace-nowrap shrink-0 px-2 py-1.5 text-[11px] sm:text-xs border border-[#854d0e] bg-[#422006]/35 text-[#f5c451] hover:border-[#f5c451] hover:bg-[#f5c451]/15 cursor-pointer font-bold tabular-nums inline-flex items-center gap-1 active:scale-[0.98]"
+                className={`whitespace-nowrap shrink-0 px-2 py-1.5 text-[11px] sm:text-xs border cursor-pointer font-bold tabular-nums inline-flex items-center gap-1 active:scale-[0.98] ${
+                  passport.isFounder
+                    ? "border-[#f5c451] bg-[#f5c451]/15 text-[#f5c451]"
+                    : "border-[#854d0e]/70 bg-[#141008] text-[#f5c451] hover:border-[#f5c451] hover:bg-[#f5c451]/15"
+                }`}
               >
                 <UiIcon kind="gem" className="w-3.5 h-3.5 text-[#f5c451]" />
-                <span>{passport.signedIn && passport.profile ? passport.profile.gems_balance : 0}</span>
+                <span>{passport.signedIn ? formatGemDisplay(passport.profile?.gems_balance, passport.isFounder) : 0}</span>
               </button>
 
               <button
@@ -318,16 +311,16 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                   sfx.click();
                   setPassportTab("BOUNTIES");
                 }}
-                title="Weekly Quests, Bounties & Season Pass"
-                aria-label="Quests and Weekly Bounties"
-                className={`whitespace-nowrap shrink-0 px-2 py-1.5 text-[11px] sm:text-xs border cursor-pointer font-bold inline-flex items-center gap-1 active:scale-[0.98] ${
+                title="Weekly Quests & Season Pass"
+                aria-label="Quests"
+                className={`whitespace-nowrap shrink-0 px-2.5 py-1.5 text-[11px] sm:text-xs border cursor-pointer font-bold inline-flex items-center gap-1.5 active:scale-[0.98] ${
                   claimableQuests > 0
                     ? "border-[#4ade80] bg-[#052e16]/45 text-[#4ade80] hover:bg-[#052e16]/75"
-                    : "border-[#2e2e2e] bg-[#070707] text-[#ededed] hover:border-[#f5c451] hover:text-[#f5c451]"
+                    : "border-[#262626] bg-[#0d0d0d] text-[#d4d4d4] hover:border-[#f5c451] hover:text-[#f5c451]"
                 }`}
               >
                 <UiIcon kind="quest" className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">QUESTS</span>
+                <span className="hidden sm:inline">Quests</span>
                 {claimableQuests > 0 && (
                   <span className="px-1 text-[9px] bg-[#4ade80] text-[#070707] font-bold tabular-nums">
                     {claimableQuests}
@@ -341,12 +334,12 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                   sfx.click();
                   setPassportTab("LEADERBOARD");
                 }}
-                title="Global Daily & Ranked ELO Leaderboards"
-                aria-label="Global Ranks and Leaderboards"
-                className="whitespace-nowrap shrink-0 px-2 py-1.5 text-[11px] sm:text-xs border border-[#2e2e2e] bg-[#070707] text-[#a3a3a3] hover:border-[#38bdf8] hover:text-[#38bdf8] cursor-pointer font-bold inline-flex items-center gap-1 active:scale-[0.98]"
+                title="Global Leaderboards"
+                aria-label="Ranks"
+                className="whitespace-nowrap shrink-0 px-2.5 py-1.5 text-[11px] sm:text-xs border border-[#262626] bg-[#0d0d0d] text-[#a3a3a3] hover:border-[#38bdf8] hover:text-[#38bdf8] cursor-pointer font-bold inline-flex items-center gap-1.5 active:scale-[0.98]"
               >
                 <UiIcon kind="trophy" className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">RANKS</span>
+                <span className="hidden sm:inline">Ranks</span>
               </button>
 
               <button
@@ -355,14 +348,14 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                   sfx.click();
                   setPassportTab("SHOP");
                 }}
-                title="Obsidian Shop & Collector Sets"
-                className="whitespace-nowrap shrink-0 px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs border border-[#2e2e2e] bg-[#070707] text-[#f5c451] hover:border-[#f5c451] hover:bg-[#f5c451]/10 cursor-pointer font-bold active:scale-[0.98]"
+                title="Cosmetics & Audio Shop"
+                className="whitespace-nowrap shrink-0 px-2.5 py-1.5 text-[11px] sm:text-xs border border-[#f5c451]/60 bg-[#f5c451]/10 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] cursor-pointer font-bold active:scale-[0.98] transition-colors"
               >
-                [ ◈ SHOP ]
+                ◈ Shop
               </button>
             </div>
 
-            <div className="inline-flex items-center justify-between md:justify-end border border-[#242424] bg-[#070707] divide-x divide-[#242424] max-w-full overflow-x-auto">
+            <div className="inline-flex items-center justify-between md:justify-end border border-[#222222] bg-[#070707] divide-x divide-[#222222] max-w-full overflow-x-auto">
               <button
                 type="button"
                 onClick={() => {
@@ -375,8 +368,8 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                 title="Toggle sound effects (SFX)"
                 className={`whitespace-nowrap px-2 sm:px-2.5 py-1.5 text-[11px] cursor-pointer inline-flex items-center gap-1 transition-colors ${
                   prefs.sfxMuted
-                    ? "text-[#707070]"
-                    : "text-[#ededed] hover:bg-[#141414] hover:text-[#f5c451]"
+                    ? "text-[#666666]"
+                    : "text-[#d4d4d4] hover:bg-[#141414] hover:text-[#f5c451]"
                 }`}
               >
                 <UiIcon kind={prefs.sfxMuted ? "sound-off" : "sound-on"} className="w-3 h-3" />
@@ -394,11 +387,11 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                 title="Toggle background synth music"
                 className={`whitespace-nowrap px-2 sm:px-2.5 py-1.5 text-[11px] cursor-pointer inline-flex items-center gap-1 transition-colors ${
                   prefs.musicMuted
-                    ? "text-[#707070]"
-                    : "text-[#ededed] hover:bg-[#141414] hover:text-[#f5c451]"
+                    ? "text-[#666666]"
+                    : "text-[#d4d4d4] hover:bg-[#141414] hover:text-[#f5c451]"
                 }`}
               >
-                <span>{prefs.musicMuted ? "♪ OFF" : "♪ ON"}</span>
+                <span>{prefs.musicMuted ? "♪ Off" : "♪ On"}</span>
               </button>
               <button
                 type="button"
@@ -410,7 +403,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                 className="whitespace-nowrap px-2 sm:px-2.5 py-1.5 text-[11px] text-[#a3a3a3] hover:bg-[#141414] hover:text-[#ededed] cursor-pointer inline-flex items-center gap-1 transition-colors"
               >
                 <UiIcon kind="settings" className="w-3 h-3" />
-                <span className="hidden sm:inline">SETTINGS</span>
+                <span className="hidden sm:inline">Settings</span>
               </button>
               <button
                 type="button"
@@ -418,11 +411,11 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                   sfx.click();
                   setShowDownloads(true);
                 }}
-                aria-label="[ ↓ DOWNLOADS ]"
+                aria-label="Downloads"
                 className="whitespace-nowrap px-2 sm:px-2.5 py-1.5 text-[11px] font-bold text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] transition-colors cursor-pointer"
               >
-                <span className="sm:hidden">↓ APPS</span>
-                <span className="hidden sm:inline">[ ↓ DOWNLOADS ]</span>
+                <span className="sm:hidden">↓ Apps</span>
+                <span className="hidden sm:inline">↓ Downloads</span>
               </button>
               <button
                 type="button"
@@ -430,27 +423,27 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                   sfx.click();
                   setShowRules(true);
                 }}
-                aria-label="[ ? RULES ]"
-                className="whitespace-nowrap px-2 sm:px-2.5 py-1.5 text-[11px] text-[#d4d4d4] hover:bg-[#141414] hover:text-[#f5c451] cursor-pointer transition-colors"
+                aria-label="Rules"
+                className="whitespace-nowrap px-2 sm:px-2.5 py-1.5 text-[11px] text-[#a3a3a3] hover:bg-[#141414] hover:text-[#ededed] cursor-pointer transition-colors"
               >
-                <span className="sm:hidden">? RULES</span>
-                <span className="hidden sm:inline">[ ? RULES ]</span>
+                <span className="sm:hidden">? Rules</span>
+                <span className="hidden sm:inline">Rules</span>
               </button>
             </div>
           </div>
         </div>
       </header>
 
-      <section className="relative z-10 border-b border-[#242424] bg-[#0a0a0a]/94">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+      <section className="relative z-10 border-b border-[#1e1e1e] bg-[#090909]">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2 sm:py-2.5 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <span className="text-[11px] text-[#858585] mr-1 tracking-wider">OPPONENT:</span>
+            <span className="text-[11px] text-[#737373] mr-1">Mode</span>
             {(
               [
-                { id: "luna", label: "LUNA ENGINE" },
-                ...(canUseOllama ? [{ id: "ollama" as const, label: "LOCAL OLLAMA" }] : []),
-                { id: "friend", label: "PASS & PLAY" },
-                { id: "remote", label: "ONLINE P2P" },
+                { id: "luna", label: "Solo vs Luna" },
+                ...(canUseOllama ? [{ id: "ollama" as const, label: "Local Ollama" }] : []),
+                { id: "friend", label: "Pass & Play" },
+                { id: "remote", label: "Online P2P" },
               ] as const
             ).map((opt) => {
               const active = config.opponent === opt.id;
@@ -459,15 +452,15 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                   key={opt.id}
                   type="button"
                   onClick={() => setOpponent(opt.id)}
-                  className={`px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs border transition-colors cursor-pointer ${
+                  className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs border transition-colors cursor-pointer ${
                     active
                       ? opt.id === "remote"
                         ? "border-[#ededed] bg-[#ededed]/10 text-[#ededed] font-bold"
                         : "border-[#f5c451] bg-[#f5c451]/10 text-[#f5c451] font-bold"
-                      : "border-[#242424] text-[#a3a3a3] hover:border-[#404040] hover:text-[#ededed]"
+                      : "border-[#222222] text-[#a3a3a3] hover:border-[#3c3c3c] hover:text-[#ededed]"
                   }`}
                 >
-                  {active ? `> ${opt.label}` : opt.label}
+                  {opt.label}
                 </button>
               );
             })}
@@ -515,7 +508,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
 
           {(config.opponent === "luna" || config.opponent === "ollama") && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-[#858585] mr-1 tracking-wider">DIFFICULTY:</span>
+              <span className="text-[11px] text-[#737373] mr-1">AI</span>
               {(["casual", "tactical", "ruthless"] as const).map((d) => {
                 const active = config.difficulty === d;
                 return (
@@ -523,13 +516,13 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                     key={d}
                     type="button"
                     onClick={() => setDifficulty(d)}
-                    className={`px-2.5 py-1 text-[11px] uppercase border transition-colors cursor-pointer ${
+                    className={`px-2.5 py-1 text-[11px] capitalize border transition-colors cursor-pointer ${
                       active
                         ? "border-[#ededed] bg-[#ededed]/10 text-[#ededed] font-bold"
-                        : "border-[#242424] text-[#a3a3a3] hover:text-[#ededed]"
+                        : "border-[#222222] text-[#a3a3a3] hover:text-[#ededed]"
                     }`}
                   >
-                    {d}
+                    {d === "ruthless" ? "Hard" : d}
                   </button>
                 );
               })}
@@ -544,13 +537,13 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
         </div>
       )}
 
-      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-3 sm:px-4 py-3 sm:py-5">
-        {/* Rule of 3 Quick-Start Hero (beats 59-game Hick's Law paralysis on first visit) */}
+      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-3 sm:px-4 py-3 sm:py-4">
+        {/* Clean Gamer Quick-Start Row */}
         <section
           aria-label="Quick start actions"
           className="grid grid-cols-1 md:grid-cols-3 gap-2.5 mb-4"
         >
-          {/* 1. Resume Last or Quick 2-Min Pick */}
+          {/* 1. Continue / Quick Pick */}
           <button
             type="button"
             disabled={
@@ -564,37 +557,37 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
               sfx.click();
               triggerLaunch(resumeMeta.id);
             }}
-            className="text-left border border-[#2e2e2e] bg-[#0a0a0a]/95 hover:border-[#ededed] p-3 flex flex-col justify-between gap-2 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-1 focus-visible:outline-[#f5c451]"
+            className="text-left border border-[#242424] bg-[#0c0c0c] hover:border-[#ededed]/70 p-3 flex flex-col justify-between gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-1 focus-visible:outline-[#f5c451]"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-bold tracking-[0.16em] text-[#a3a3a3]">
-                {hasRecent ? "01 · RESUME LAST" : "01 · QUICK 2-MIN PICK"}
+              <span className="text-[10px] font-bold tracking-wider text-[#858585] uppercase">
+                {hasRecent ? "Jump Back In" : "Quick Pick"}
               </span>
-              <span className="text-[10px] text-[#858585] tabular-nums">#{resumeMeta.code}</span>
+              <span className="text-[10px] text-[#737373]">{resumeMeta.players}</span>
             </div>
             <div className="flex items-center gap-2 font-bold text-sm" style={{ color: resumeMeta.palette.primary }}>
               <GameGlyph id={resumeMeta.id} className="w-4 h-4 shrink-0" />
               <span className="truncate">{resumeMeta.title}</span>
             </div>
-            <div className="flex items-center justify-between gap-2 text-[10px] text-[#858585] tabular-nums">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-[#858585] tabular-nums">
               <span className="truncate">
                 {stats[resumeMeta.id]?.bestScore !== null && stats[resumeMeta.id]?.bestScore !== undefined
-                  ? `BEST ${stats[resumeMeta.id]!.bestScore} PTS`
+                  ? `Best ${stats[resumeMeta.id]!.bestScore} pts`
                   : resumeMeta.subtitle}
               </span>
-              <span className="text-[#ededed] shrink-0 font-bold">[ PLAY → ]</span>
+              <span className="text-[#ededed] shrink-0 font-bold">Play →</span>
             </div>
           </button>
 
-          {/* 2. Today's UTC Daily Challenge + Streak Shield */}
+          {/* 2. Daily Challenge */}
           {onLaunchDaily && (
-            <div className="border border-[#854d0e]/80 bg-[#0a0a0a]/95 p-3 flex flex-col justify-between gap-2">
+            <div className="border border-[#854d0e]/70 bg-[#0c0c0c] hover:border-[#f5c451]/70 p-3 flex flex-col justify-between gap-1.5 transition-colors">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-[10px] font-bold tracking-[0.16em] text-[#f5c451] inline-flex items-center gap-1">
+                <span className="text-[10px] font-bold tracking-wider text-[#f5c451] uppercase inline-flex items-center gap-1">
                   <UiIcon kind="star-filled" className="w-2.5 h-2.5" />
-                  <span>02 · TODAY&apos;S DAILY</span>
+                  <span>Daily Challenge</span>
                 </span>
-                <span className="text-[10px] text-[#858585] tabular-nums">{dailyDateKey || "UTC"}</span>
+                <span className="text-[10px] text-[#737373] tabular-nums">{dailyDateKey || "Today"}</span>
               </div>
               <button
                 type="button"
@@ -609,24 +602,22 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                   <GameGlyph id={dailyMeta.id} className="w-4 h-4 shrink-0" />
                   <span className="truncate">{dailyMeta.title}</span>
                 </span>
-                <span className="text-[10px] font-bold text-[#f5c451] shrink-0">
+                <span className="text-[11px] font-bold text-[#f5c451] shrink-0">
                   {featuredDailyAttempt?.bestScore !== null && featuredDailyAttempt?.bestScore !== undefined
-                    ? `${featuredDailyAttempt.bestScore} PTS`
-                    : "[ PLAY → ]"}
+                    ? `${featuredDailyAttempt.bestScore} pts`
+                    : "Play →"}
                 </span>
               </button>
               <div className="flex items-center justify-between gap-1.5 flex-wrap text-[10px] tabular-nums">
                 <span className="text-[#858585] truncate">
                   {dailyStreakState && dailyStreakState.displayStreak > 0
-                    ? `${dailyStreakState.displayStreak}D STREAK`
-                    : `SEED ${dailySeed}`}
+                    ? `${dailyStreakState.displayStreak}d streak`
+                    : dailyMeta.subtitle}
                   {dailyStreakState?.savedActiveGap
-                    ? " · ◈ SAVE TODAY"
+                    ? " · Shield active"
                     : dailyStreakState?.shieldReady && dailyStreakState.displayStreak > 0
-                      ? " · ◈ 1/WK SHIELD"
-                      : dailyStreakState && !dailyStreakState.shieldReady
-                        ? ` · ◈ ${dailyStreakState.shieldCooldownDays}D`
-                        : ""}
+                      ? " · Shield ready"
+                      : ""}
                 </span>
                 <button
                   type="button"
@@ -635,26 +626,26 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                     setDailyModeActive((v) => !v);
                   }}
                   aria-pressed={dailyModeActive}
-                  title={`Apply today's Daily Seed to all ${SOLO_CHALLENGE_GAMES.length} solo challenge games`}
+                  title={`Apply today's Daily Seed across all ${SOLO_CHALLENGE_GAMES.length} solo games`}
                   className={`px-1.5 py-0.5 border cursor-pointer ${
                     dailyModeActive
                       ? "border-[#4ade80] text-[#4ade80]"
                       : "border-[#242424] text-[#858585] hover:text-[#ededed]"
                   }`}
                 >
-                  {dailyModeActive ? "SEED ALL: ON" : "SEED ALL: OFF"}
+                  {dailyModeActive ? "Daily Seed: On" : "Seed All: Off"}
                 </button>
               </div>
             </div>
           )}
 
-          {/* 3. Quick Duel / 2-4P Party Room */}
-          <div className="text-left border border-[#14532d]/90 bg-[#0a0a0a]/95 hover:border-[#4ade80] p-3 flex flex-col justify-between gap-2 transition-colors">
+          {/* 3. Multiplayer */}
+          <div className="text-left border border-[#14532d]/80 bg-[#0c0c0c] hover:border-[#4ade80]/70 p-3 flex flex-col justify-between gap-1.5 transition-colors">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-bold tracking-[0.16em] text-[#4ade80]">
-                03 · QUICK DUEL / PARTY
+              <span className="text-[10px] font-bold tracking-wider text-[#4ade80] uppercase">
+                Online Arena
               </span>
-              <span className="text-[10px] text-[#858585] tabular-nums">GLOBAL 2–4P</span>
+              <span className="text-[10px] text-[#737373] tabular-nums">2–4 Players</span>
             </div>
             <button
               type="button"
@@ -676,12 +667,12 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
               className="text-left font-bold text-sm text-[#ededed] hover:text-[#f5c451] truncate cursor-pointer"
             >
               {peerRoom.status === "connected"
-                ? `ROOM ${peerRoom.roomCode} · ${peerRoom.seats.filter((s) => s.connected).length}/${peerRoom.maxSeats} SEATED`
+                ? `Room ${peerRoom.roomCode} · ${peerRoom.seats.filter((s) => s.connected).length}/${peerRoom.maxSeats} in lobby`
                 : peerRoom.quickMatchStatus === "searching"
-                  ? "» Searching Global Queue..."
-                  : "Find Quick Duel or Host Room"}
+                  ? "Searching for a match..."
+                  : "Play Online with Friends"}
             </button>
-            <div className="flex items-center justify-between gap-2 text-[10px] text-[#858585]">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-[#858585]">
               <button
                 type="button"
                 onClick={() => {
@@ -696,7 +687,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                 }}
                 className="text-[#f5c451] font-bold hover:underline cursor-pointer"
               >
-                {peerRoom.quickMatchStatus === "searching" ? "[ CANCEL QUEUE ]" : "[ » QUICK MATCH ]"}
+                {peerRoom.quickMatchStatus === "searching" ? "Cancel Search" : "Quick Match"}
               </button>
               <button
                 type="button"
@@ -713,7 +704,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                 }}
                 className="text-[#4ade80] shrink-0 font-bold hover:underline cursor-pointer"
               >
-                {peerRoom.status === "connected" ? "[ FILTER → ]" : "[ HOST ROOM → ]"}
+                {peerRoom.status === "connected" ? "Show Online Games" : "Host Room →"}
               </button>
             </div>
           </div>
@@ -855,22 +846,11 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                   key={game.id}
                   onMouseEnter={() => setActiveId(game.id)}
                   onMouseLeave={() => setActiveId(null)}
-                  className="group relative border border-[#242424] bg-[#0d0d0d]/88 hover:bg-[#141414]/94 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col"
+                  className="group relative border border-[#222222] bg-[#0b0b0b] hover:bg-[#121212] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col"
                   style={{
                     borderColor: isActive ? game.palette.primary : undefined,
-                    boxShadow: isActive ? `0 10px 28px -12px ${game.palette.primary}66` : undefined,
                   }}
                 >
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 text-[9px] tracking-[0.14em] border bg-[#070707]/90 select-none"
-                    style={{
-                      borderColor: `${game.palette.primary}44`,
-                      color: game.palette.primary,
-                    }}
-                  >
-                    {game.category}
-                  </span>
                   <button
                     type="button"
                     aria-label={isFav ? `Remove ${game.title} from saved` : `Save ${game.title}`}
@@ -879,7 +859,9 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                       sfx.click();
                       toggleFavoriteGame(game.id);
                     }}
-                    className="absolute top-1 right-1 z-10 min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center text-xs border bg-[#070707]/90 cursor-pointer transition-colors focus-visible:outline-1 focus-visible:outline-[#f5c451] focus-visible:outline-offset-2"
+                    className={`absolute top-1.5 right-1.5 z-10 min-w-[34px] min-h-[34px] flex items-center justify-center text-xs border bg-[#070707]/85 cursor-pointer transition-opacity focus-visible:outline-1 focus-visible:outline-[#f5c451] focus-visible:outline-offset-2 ${
+                      isFav ? "opacity-100" : "opacity-60 sm:opacity-0 sm:group-hover:opacity-100"
+                    }`}
                     style={{
                       borderColor: isFav ? "#facc15" : "#2e2e2e",
                       color: isFav ? "#facc15" : "#858585",
@@ -906,43 +888,42 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                     }`}
                   >
                     <CartridgePreview game={game} hovered={isActive} />
-                    <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-2.5 w-full">
+                    <div className="p-3.5 flex-1 flex flex-col justify-between gap-2 w-full">
                       <div>
                         <div className="flex items-center justify-between gap-2">
                           <span
-                            className="inline-flex items-center gap-1.5 text-sm font-bold tracking-wider"
+                            className="inline-flex items-center gap-1.5 text-sm font-bold tracking-wide"
                             style={{ color: game.palette.primary }}
                           >
                             <GameGlyph id={game.id} className="w-3.5 h-3.5" />
                             <span>{game.title}</span>
                           </span>
-                          <span className="text-[10px] text-[#858585] border border-[#242424] px-1.5 py-0.5 tabular-nums">
+                        </div>
+                        <p className="text-xs text-[#a3a3a3] mt-0.5">{game.subtitle}</p>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-2 border-t border-[#181818] text-[10px] text-[#737373] tabular-nums">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span>{game.category}</span>
+                          <span>·</span>
+                          <span>
                             {isRemoteDuelSupported(game.id) && config.opponent === "remote"
                               ? getMaxRemoteSeats(game.id) === 4
                                 ? "2–4P"
                                 : "2P"
-                              : `#${game.code}`}
+                              : game.players}
                           </span>
-                        </div>
-                        <p className="text-xs text-[#a3a3a3] mt-1">{game.subtitle}</p>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-2 border-t border-[#1c1c1c] text-[10px] text-[#858585] tabular-nums">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span>{game.category}</span>
-                          <span>·</span>
-                          <span>{game.players}</span>
                           {stat && stat.played > 0 && (
                             <>
                               <span>·</span>
                               <span className="text-[#d4d4d4]">
-                                {stat.bestScore !== null ? `BEST ${stat.bestScore}` : `${stat.wins}W·${stat.losses}L`}
+                                {stat.bestScore !== null ? `Best ${stat.bestScore}` : `${stat.wins}W·${stat.losses}L`}
                               </span>
                             </>
                           )}
                         </div>
                         <span
-                          className="font-bold opacity-80 group-hover:opacity-100 transition-opacity shrink-0"
+                          className="font-bold opacity-75 group-hover:opacity-100 transition-opacity shrink-0"
                           style={{
                             color:
                               config.opponent === "remote" && !isRemoteDuelSupported(game.id)
@@ -951,15 +932,15 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                           }}
                         >
                           {config.opponent === "remote" && !isRemoteDuelSupported(game.id)
-                            ? "[ LOCAL ONLY ]"
+                            ? "Local only"
                             : config.opponent === "remote" && peerRoom.status !== "connected"
-                              ? "[ LINK FIRST ]"
+                              ? "Link room"
                               : config.opponent === "remote" && peerRoom.role === "guest"
-                                ? "[ HOST PICKS ]"
+                                ? "Host picks"
                                 : config.opponent === "remote" &&
                                     peerRoom.seats.filter((s) => s.connected).length > getMaxRemoteSeats(game.id)
-                                  ? "[ 2P · P3+ WATCH ]"
-                                  : "[ PLAY → ]"}
+                                  ? "2P · Watch"
+                                  : "Play →"}
                         </span>
                       </div>
                     </div>

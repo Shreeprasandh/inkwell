@@ -3,10 +3,13 @@
 import { useEffect, useState } from "react";
 import {
   formatFramedHandle,
+  formatGemDisplay,
+  FOUNDER_EXCLUSIVE,
   FREE_FELT_THEMES,
   FREE_SOUND_PACKS,
   getCollectorSetProgress,
   getEloTierLabel,
+  getUnlockableShopSkus,
   resolveFeltStageStyle,
   SEASON_MAX_TIER,
   SEASON_MILESTONES,
@@ -68,7 +71,9 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
   const [lbData, setLbData] = useState<LeaderboardData | null>(null);
 
   const isDesktop = typeof window !== "undefined" && isDesktopApp();
-  const ownedSet = new Set(passport.inventory);
+  const ownedSet = new Set(
+    passport.isFounder ? [...passport.inventory, ...getUnlockableShopSkus()] : passport.inventory,
+  );
   const claimedSet = new Set(passport.claimedBounties);
   const profile = passport.profile;
   const handleInput = draftHandle ?? profile?.handle ?? "";
@@ -208,7 +213,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
     return true;
   });
   const packItems = SHOP_CATALOG.filter((i) => i.category === "gem_pack");
-  const collectorSets = getCollectorSetProgress(passport.inventory);
+  const collectorSets = getCollectorSetProgress(ownedSet);
 
   const activeHandle = profile?.handle ?? prefs.playerName;
   const previewFelt =
@@ -244,12 +249,18 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
         {/* Top Bar */}
         <div className="px-4 py-3 border-b border-[#242424] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 flex-wrap">
-            <span className="text-xs font-bold tracking-widest text-[#f5c451]">
-              INKWELL PASSPORT
+            <span className="text-xs font-bold tracking-wider text-[#f5c451]">
+              Profile
             </span>
-            <span className="text-[11px] px-2 py-0.5 border border-[#854d0e] bg-[#422006]/35 text-[#f5c451] font-bold tabular-nums">
-              ◈ {profile ? profile.gems_balance : 0} GEMS
+            <span className="text-[11px] px-2 py-0.5 border border-[#854d0e]/70 bg-[#141008] text-[#f5c451] font-bold tabular-nums">
+              ◈ {passport.signedIn ? formatGemDisplay(profile?.gems_balance, passport.isFounder) : 0}
             </span>
+            {passport.isFounder && (
+              <span className="text-[10px] px-2 py-0.5 border border-[#f5c451] bg-[#f5c451]/15 text-[#f5c451] font-bold inline-flex items-center gap-1">
+                <UiIcon kind="crown" className="w-3 h-3" />
+                <span>FOUNDER</span>
+              </span>
+            )}
             {profile && (
               <span
                 className="text-[10px] px-2 py-0.5 border tabular-nums font-bold"
@@ -265,30 +276,40 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
               sfx.click();
               onClose();
             }}
+            aria-label="Close"
             className="px-2.5 py-1 text-xs border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer"
           >
-            [ ESC / CLOSE ]
+            Close
           </button>
         </div>
 
         {/* Navigation Tabs */}
-        <div className="px-4 pt-2.5 border-b border-[#1f1f1f] flex flex-wrap items-center gap-1.5 bg-[#070707]">
-          {(["PASSPORT", "SHOP", "BOUNTIES", "SEASON", "FRIENDS", "LEADERBOARD"] as const).map((t) => (
+        <div className="px-4 pt-2 border-b border-[#1f1f1f] flex flex-wrap items-center gap-1.5 bg-[#070707]">
+          {(
+            [
+              { id: "PASSPORT", label: "Profile" },
+              { id: "SHOP", label: "Shop" },
+              { id: "BOUNTIES", label: "Quests" },
+              { id: "SEASON", label: "Season" },
+              { id: "FRIENDS", label: "Friends" },
+              { id: "LEADERBOARD", label: "Ranks" },
+            ] as const
+          ).map((t) => (
             <button
-              key={t}
+              key={t.id}
               type="button"
               onClick={() => {
                 sfx.click();
                 setPreviewItem(null);
-                setTab(t);
+                setTab(t.id);
               }}
-              className={`px-2.5 py-1.5 text-[11px] font-bold tracking-wider border-b-2 transition-colors cursor-pointer ${
-                tab === t
+              className={`px-2.5 py-1.5 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
+                tab === t.id
                   ? "border-[#f5c451] text-[#f5c451]"
                   : "border-transparent text-[#858585] hover:text-[#ededed]"
               }`}
             >
-              {t === "SHOP" ? "OBSIDIAN SHOP" : t}
+              {t.label}
             </button>
           ))}
         </div>
@@ -318,8 +339,8 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                   <>
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="space-y-1">
-                        <div className="text-[10px] tracking-[0.18em] text-[#4ade80] font-bold">
-                          ● GOOGLE CLOUD PASSPORT LINKED
+                        <div className="text-[10px] tracking-wider text-[#4ade80] font-bold uppercase">
+                          Google Connected
                         </div>
                         <div className="text-base font-bold text-[#f5c451] tracking-wide">
                           {prefs.signet} {formatFramedHandle(profile.handle, profile.equipped_frame)}
@@ -395,21 +416,89 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                       <div className="border border-[#1f1f1f] bg-[#070707] px-2.5 py-2">
                         <div className="text-[10px] text-[#858585]">EXTRA SHIELDS</div>
                         <div className="text-sm font-bold text-[#38bdf8] tabular-nums">
-                          {profile.extra_shields} READY
+                          {passport.isFounder ? "∞" : `${profile.extra_shields} READY`}
                         </div>
                       </div>
                       <div className="border border-[#1f1f1f] bg-[#070707] px-2.5 py-2">
                         <div className="text-[10px] text-[#858585]">UNLOCKED ITEMS</div>
                         <div className="text-sm font-bold text-[#ededed] tabular-nums">
-                          {passport.inventory.length} ITEMS
+                          {passport.isFounder ? `ALL (${ownedSet.size})` : `${ownedSet.size} ITEMS`}
                         </div>
                       </div>
                     </div>
 
+                    {passport.isFounder && (
+                      <div className="border border-[#f5c451]/50 bg-[#141008] p-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#f5c451]">
+                            <UiIcon kind="crown" className="w-3.5 h-3.5" />
+                            <span>Founder Access · kaizzcer@gmail.com</span>
+                          </div>
+                          <span className="text-[10px] text-[#a3a3a3] tabular-nums">
+                            Earned Gems: {profile.gems_balance} ◈ · All + Future Items Unlocked
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleEquipStandard("Founder Full Crest", {
+                                signet: FOUNDER_EXCLUSIVE.signet,
+                                frame: FOUNDER_EXCLUSIVE.frame,
+                                title: FOUNDER_EXCLUSIVE.title,
+                              })
+                            }
+                            className="px-2.5 py-1 text-[10px] font-bold border border-[#f5c451] bg-[#f5c451]/15 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] active:scale-[0.97] cursor-pointer"
+                          >
+                            Equip Full Founder Crest (♔ ❖ FOUNDER ❖)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleEquipStandard("Founder Frame", { frame: FOUNDER_EXCLUSIVE.frame })
+                            }
+                            className={`px-2 py-1 text-[10px] border cursor-pointer ${
+                              prefs.profileFrame === FOUNDER_EXCLUSIVE.frame
+                                ? "border-[#4ade80] text-[#4ade80] font-bold"
+                                : "border-[#2e2e2e] text-[#d4d4d4] hover:border-[#f5c451]"
+                            }`}
+                          >
+                            {prefs.profileFrame === FOUNDER_EXCLUSIVE.frame ? "✓ Frame" : "❖ Frame"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleEquipStandard("Founder Title", { title: FOUNDER_EXCLUSIVE.title })
+                            }
+                            className={`px-2 py-1 text-[10px] border cursor-pointer ${
+                              prefs.profileTitle === FOUNDER_EXCLUSIVE.title
+                                ? "border-[#4ade80] text-[#4ade80] font-bold"
+                                : "border-[#2e2e2e] text-[#d4d4d4] hover:border-[#f5c451]"
+                            }`}
+                          >
+                            {prefs.profileTitle === FOUNDER_EXCLUSIVE.title ? "✓ FOUNDER Title" : "FOUNDER Title"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleEquipStandard("Founder Signet", { signet: FOUNDER_EXCLUSIVE.signet })
+                            }
+                            className={`px-2 py-1 text-[10px] border cursor-pointer ${
+                              prefs.signet === FOUNDER_EXCLUSIVE.signet
+                                ? "border-[#4ade80] text-[#4ade80] font-bold"
+                                : "border-[#2e2e2e] text-[#d4d4d4] hover:border-[#f5c451]"
+                            }`}
+                          >
+                            {prefs.signet === FOUNDER_EXCLUSIVE.signet ? "✓ ♔ Signet" : "♔ Signet"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {passport.ledger.length > 0 && (
                       <div className="pt-2 border-t border-[#1f1f1f] space-y-1">
-                        <div className="text-[10px] tracking-[0.16em] text-[#858585] font-bold">
-                          RECENT GEM LEDGER (SERVER VERIFIED)
+                        <div className="text-[10px] tracking-wider text-[#858585] font-bold uppercase">
+                          Recent Gems
                         </div>
                         <div className="max-h-28 overflow-y-auto space-y-1">
                           {passport.ledger.slice(0, 6).map((row) => (
@@ -431,11 +520,11 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <div className="text-[10px] tracking-[0.18em] text-[#f5c451] font-bold">
-                          GUEST MODE · ZERO LOGIN WALL
+                        <div className="text-[10px] tracking-wider text-[#f5c451] font-bold uppercase">
+                          Guest Mode
                         </div>
                         <p className="text-[11px] text-[#a3a3a3] mt-1">
-                          Play all 59 games anonymously anytime. Link Google to earn server-verified Gems, unlock Shop cosmetics, claim Weekly Bounties, and rank on Global Leaderboards.
+                          Play all 59 games right away. Sign in with Google to save progress, earn Gems, and climb global leaderboards.
                         </p>
                       </div>
                     </div>
@@ -453,7 +542,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                           onClick={handleGoogleSignIn}
                           className="px-4 py-2 min-h-[38px] text-xs font-bold border border-[#f5c451] bg-[#f5c451]/14 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] transition-colors cursor-pointer active:scale-[0.98]"
                         >
-                          {busyKey === "google-login" ? "[ REDIRECTING TO GOOGLE... ]" : "[ G · CONTINUE WITH GOOGLE ]"}
+                          {busyKey === "google-login" ? "Connecting to Google..." : "Continue with Google"}
                         </button>
                         {!passport.configured && (
                           <span className="text-[10px] text-[#858585]">
@@ -500,22 +589,22 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                 )}
               </section>
 
-              {/* Standard Issue Quick Reset (Instant Optimistic for Guests & Cloud Passports) */}
+              {/* Free Themes & Audio */}
               <section className="border border-[#242424] bg-[#0d0d0d] p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="text-[10px] tracking-[0.18em] text-[#f5c451] font-bold">
-                      STANDARD ISSUE LOADOUT (FREE · INSTANT)
+                    <div className="text-xs text-[#ededed] font-bold">
+                      Free Themes &amp; Audio
                     </div>
-                    <p className="text-[10px] text-[#858585]">
-                      Applies immediately across all 59 stages{passport.signedIn ? " & syncs to Cloud Passport" : " (local guest mode)"}.
+                    <p className="text-[11px] text-[#858585]">
+                      Instant preview across all 59 games.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() =>
                       void handleEquipStandard(
-                        "Standard Issue Defaults",
+                        "Standard Defaults",
                         {
                           felt: "obsidian",
                           fx: "default",
@@ -527,9 +616,9 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                         "standard",
                       )
                     }
-                    className="px-2.5 py-1 text-[10px] font-bold border border-[#2e2e2e] text-[#d4d4d4] hover:border-[#f5c451] hover:text-[#f5c451] active:scale-[0.97] cursor-pointer"
+                    className="px-2.5 py-1 text-[10px] font-bold border border-[#2e2e2e] text-[#a3a3a3] hover:border-[#f5c451] hover:text-[#f5c451] active:scale-[0.97] cursor-pointer"
                   >
-                    [ ↺ RESET ALL TO STANDARD ]
+                    Reset Defaults
                   </button>
                 </div>
 
@@ -544,8 +633,8 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                   }}
                 >
                   <div className="space-y-0.5 min-w-0">
-                    <div className="text-[9px] tracking-[0.16em] text-[#a3a3a3]">
-                      LIVE TABLE PREVIEW · {previewStage.label}
+                    <div className="text-[10px] text-[#a3a3a3]">
+                      Table: {previewStage.label}
                     </div>
                     <div className="text-xs font-bold text-[#f5c451] truncate">
                       {previewSignet} {formatFramedHandle(activeHandle, previewFrame)}
@@ -558,14 +647,14 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                   </div>
                   <div className="flex items-center gap-1.5 text-[10px]">
                     <span className="px-2 py-0.5 border border-[#2e2e2e] bg-[#070707]/85 text-[#ededed]">
-                      ♪ {previewSound.replace(/_/g, " ").toUpperCase()}
+                      ♪ {previewSound.replace(/_/g, " ")}
                     </span>
                     <button
                       type="button"
                       onClick={() => sfx.previewPack(previewSound)}
                       className="px-2 py-0.5 border border-[#f5c451]/60 bg-[#070707]/85 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] active:scale-[0.97] cursor-pointer font-bold"
                     >
-                      [ ▶ TEST SFX ]
+                      ▶ Test Sound
                     </button>
                   </div>
                 </div>
@@ -646,14 +735,13 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
             <section className="space-y-3">
               <div className="flex items-center justify-between border border-[#1f1f1f] bg-[#0d0d0d] px-3.5 py-2.5">
                 <div>
-                  <div className="text-[10px] tracking-[0.18em] text-[#f5c451] font-bold">
-                    WEEKLY BOUNTIES · {passport.weekKey || "ACTIVE WEEK"}
+                  <div className="text-xs text-[#f5c451] font-bold">
+                    Weekly Quests · {passport.weekKey || "Active Week"}
                   </div>
                   <p className="text-[11px] text-[#858585]">
-                    Server-verified objectives across all 59 games. Resets every Monday 00:00 UTC.
+                    Play any game to fill weekly goals. Resets every Monday.
                   </p>
                 </div>
-                <span className="text-[10px] text-[#4ade80] font-bold">ANTI-CHEAT LOCKED</span>
               </div>
 
               {WEEKLY_BOUNTIES.map((b) => {
@@ -714,25 +802,17 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
           )}
 
           {tab === "SHOP" && (
-            <section className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border border-[#1f1f1f] bg-[#0d0d0d] px-3.5 py-2.5">
-                <div>
-                  <div className="text-[10px] tracking-[0.18em] text-[#f5c451] font-bold">
-                    OBSIDIAN EXCHANGE · LIVE PREVIEW &amp; AUDIO SHOP
-                  </div>
-                  <p className="text-[11px] text-[#858585]">
-                    Zero Pay-to-Win: Unlock live Felt tables, playable Web Audio SFX packs, frames, FX &amp; collector sets.
-                  </p>
-                </div>
+            <section className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1">
                   {(
                     [
-                      { id: "ALL", label: "ALL" },
-                      { id: "AUDIO", label: "AUDIO" },
-                      { id: "FELTS", label: "FELTS" },
-                      { id: "FX_FRAMES", label: "FX & FRAMES" },
-                      { id: "SETS", label: "SETS" },
-                      { id: "PACKS", label: "PACKS" },
+                      { id: "ALL", label: "All" },
+                      { id: "AUDIO", label: "Audio" },
+                      { id: "FELTS", label: "Tables" },
+                      { id: "FX_FRAMES", label: "FX & Frames" },
+                      { id: "SETS", label: `Sets (${collectorSets.filter((s) => s.complete).length}/${collectorSets.length})` },
+                      { id: "PACKS", label: "Gem Packs" },
                     ] as const
                   ).map((f) => (
                     <button
@@ -742,7 +822,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                         sfx.click();
                         setShopFilter(f.id);
                       }}
-                      className={`px-2 py-1 text-[10px] border active:scale-[0.97] cursor-pointer ${
+                      className={`px-2.5 py-1 text-[11px] border active:scale-[0.97] cursor-pointer ${
                         shopFilter === f.id
                           ? "border-[#f5c451] bg-[#f5c451]/12 text-[#f5c451] font-bold"
                           : "border-[#242424] text-[#858585] hover:text-[#ededed]"
@@ -752,71 +832,69 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                     </button>
                   ))}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => sfx.previewPack(previewSound)}
+                  className="px-2 py-1 text-[10px] font-bold border border-[#2e2e2e] text-[#a3a3a3] hover:border-[#f5c451] hover:text-[#f5c451] cursor-pointer"
+                >
+                  ▶ Test {previewSound.replace(/_/g, " ")}
+                </button>
               </div>
 
-              {/* Interactive Live Shop Preview Bar */}
-              <div
-                className="border p-3 flex flex-wrap items-center justify-between gap-2 transition-colors"
-                style={{
-                  backgroundColor: previewStage.backgroundColor,
-                  backgroundImage: previewStage.backgroundImage,
-                  backgroundSize: "100% 100%, 20px 20px, 20px 20px",
-                  borderColor: previewStage.borderTint ?? "#2e2e2e",
-                }}
-              >
-                <div className="space-y-0.5 min-w-0">
-                  <div className="text-[9px] tracking-[0.16em] text-[#a3a3a3]">
-                    {previewItem ? `PREVIEWING: ${previewItem.title}` : `EQUIPPED STAGE: ${previewStage.label}`}
+              {/* Compact Live Preview Strip (Shown cleanly when previewing or subtle status) */}
+              {previewItem && (
+                <div
+                  className="border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 transition-colors"
+                  style={{
+                    backgroundColor: previewStage.backgroundColor,
+                    backgroundImage: previewStage.backgroundImage,
+                    backgroundSize: "100% 100%, 20px 20px, 20px 20px",
+                    borderColor: previewStage.borderTint ?? "#2e2e2e",
+                  }}
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-[10px] text-[#a3a3a3]">
+                      Previewing {previewItem.title}
+                    </div>
+                    <div className="text-xs font-bold text-[#f5c451] truncate">
+                      {previewSignet} {formatFramedHandle(activeHandle, previewFrame)}
+                      {previewTitle ? (
+                        <span className="ml-2 text-[10px] text-[#d4d4d4] font-normal">
+                          · {previewTitle}
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
-                  <div className="text-xs font-bold text-[#f5c451] truncate">
-                    {previewSignet} {formatFramedHandle(activeHandle, previewFrame)}
-                    {previewTitle ? (
-                      <span className="ml-2 text-[10px] text-[#d4d4d4] font-normal">
-                        · {previewTitle}
-                      </span>
-                    ) : null}
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => sfx.previewPack(previewSound)}
-                    className="px-2 py-1 text-[10px] font-bold border border-[#f5c451]/60 bg-[#070707]/85 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] active:scale-[0.97] cursor-pointer"
+                    onClick={() => {
+                      sfx.click();
+                      setPreviewItem(null);
+                    }}
+                    className="px-2 py-1 text-[10px] border border-[#2e2e2e] bg-[#070707]/85 text-[#a3a3a3] hover:text-white cursor-pointer"
                   >
-                    [ ▶ TEST {previewSound.replace(/_/g, " ").toUpperCase()} ]
+                    Clear Preview
                   </button>
-                  {previewItem && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        sfx.click();
-                        setPreviewItem(null);
-                      }}
-                      className="px-2 py-1 text-[10px] border border-[#2e2e2e] bg-[#070707]/85 text-[#a3a3a3] hover:text-white cursor-pointer"
-                    >
-                      [ CLEAR PREVIEW ]
-                    </button>
-                  )}
                 </div>
-              </div>
+              )}
 
-              {(shopFilter === "SETS" || shopFilter === "ALL") && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {shopFilter === "SETS" && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   {collectorSets.map((setDef) => (
                     <div
                       key={setDef.id}
-                      className="border border-[#242424] bg-[#0b0b0b] p-2.5 space-y-1.5"
+                      className="border border-[#242424] bg-[#0b0b0b] p-3 space-y-2"
                       style={setDef.complete ? { borderColor: `${setDef.accent}99` } : undefined}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="text-[10px] font-bold truncate" style={{ color: setDef.accent }}>
+                        <span className="text-[11px] font-bold truncate" style={{ color: setDef.accent }}>
                           {setDef.title}
                         </span>
                         <span className="text-[10px] font-bold tabular-nums text-[#ededed] shrink-0">
                           {setDef.ownedCount}/{setDef.total}
                         </span>
                       </div>
-                      <p className="text-[10px] text-[#858585] leading-snug">{setDef.subtitle}</p>
+                      <p className="text-[11px] text-[#858585] leading-snug">{setDef.subtitle}</p>
                       <div className="w-full h-1 bg-[#161616] overflow-hidden">
                         <div
                           className="h-full transition-all duration-300"
@@ -826,8 +904,8 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                           }}
                         />
                       </div>
-                      <div className="text-[9px] tracking-wider font-bold text-[#a3a3a3]">
-                        {setDef.complete ? `✓ UNLOCKED: ${setDef.rewardBadge}` : `SET REWARD: ${setDef.rewardBadge}`}
+                      <div className="text-[10px] font-bold text-[#a3a3a3]">
+                        {setDef.complete ? `✓ ${setDef.rewardBadge}` : `Unlocks: ${setDef.rewardBadge}`}
                       </div>
                     </div>
                   ))}
@@ -841,11 +919,12 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                     const equipped = owned && isEquipped(item);
                     const isPreviewing = previewItem?.sku === item.sku;
                     const deficit =
-                      profile && item.gemPrice !== null
-                        ? Math.max(0, item.gemPrice - profile.gems_balance)
-                        : 0;
+                      passport.isFounder || !profile || item.gemPrice === null
+                        ? 0
+                        : Math.max(0, item.gemPrice - profile.gems_balance);
                     const canAfford = Boolean(
-                      profile && item.gemPrice !== null && profile.gems_balance >= item.gemPrice,
+                      passport.isFounder ||
+                        (profile && item.gemPrice !== null && profile.gems_balance >= item.gemPrice),
                     );
                     const previewable =
                       item.category === "felt" ||
@@ -882,11 +961,15 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
 
                         <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-[#181818]">
                           <span className="text-[11px] font-bold text-[#f5c451] tabular-nums">
-                            {owned
-                              ? item.category === "utility"
-                                ? `${item.gemPrice} ◈ EACH`
-                                : "OWNED"
-                              : `◈ ${item.gemPrice} GEMS`}
+                            {passport.isFounder && item.category === "utility"
+                              ? "∞ UNLIMITED"
+                              : owned
+                                ? item.category === "utility"
+                                  ? `${item.gemPrice} ◈ EACH`
+                                  : "OWNED"
+                                : passport.isFounder
+                                  ? "UNLOCKED"
+                                  : `◈ ${item.gemPrice} GEMS`}
                           </span>
 
                           <div className="flex items-center gap-1">
@@ -899,7 +982,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                                 }}
                                 className="px-2 py-1 text-[10px] font-bold border border-[#2e2e2e] text-[#38bdf8] hover:border-[#38bdf8] active:scale-[0.97] cursor-pointer"
                               >
-                                [ ▶ HEAR ]
+                                ▶ Hear
                               </button>
                             )}
                             {previewable && item.category !== "sound" && (
@@ -915,7 +998,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                                     : "border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed]"
                                 }`}
                               >
-                                {isPreviewing ? "[ VIEWING ]" : "[ PREVIEW ]"}
+                                {isPreviewing ? "Viewing" : "Preview"}
                               </button>
                             )}
 
@@ -930,7 +1013,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                                     : "border-[#f5c451]/70 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707]"
                                 }`}
                               >
-                                {equipped ? "[ ✓ EQUIPPED ]" : "[ EQUIP ]"}
+                                {equipped ? "✓ Equipped" : "Equip"}
                               </button>
                             ) : passport.signedIn && !canAfford && deficit > 0 ? (
                               <button
@@ -943,11 +1026,15 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                                     setTab("BOUNTIES");
                                   }
                                 }}
-                                title="Short on Gems — jump to Daily (+35 ◈) or Bounties"
+                                title="Short on Gems — play Daily (+35 ◈)"
                                 className="px-2 py-1 text-[10px] font-bold border border-[#854d0e] bg-[#422006]/25 text-[#fde68a] hover:border-[#f5c451] hover:text-[#f5c451] active:scale-[0.97] cursor-pointer"
                               >
-                                {onLaunchDaily ? `[ NEED +${deficit} ◈ · PLAY DAILY ]` : `[ NEED +${deficit} ◈ ]`}
+                                {onLaunchDaily ? `Need +${deficit} ◈ · Play Daily` : `Need +${deficit} ◈`}
                               </button>
+                            ) : passport.isFounder && item.sku === "utility_streak_shield" ? (
+                              <span className="px-2.5 py-1 text-[10px] font-bold border border-[#14532d] bg-[#052e16]/40 text-[#4ade80]">
+                                ✓ ∞ Active
+                              </span>
                             ) : (
                               <button
                                 type="button"
@@ -956,10 +1043,10 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                                 className="px-2.5 py-1 text-[10px] font-bold border border-[#f5c451] bg-[#f5c451]/12 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] active:scale-[0.97] cursor-pointer"
                               >
                                 {busyKey === item.sku
-                                  ? "[ BUYING... ]"
+                                  ? "Buying..."
                                   : item.category === "utility" && profile && profile.extra_shields > 0
-                                    ? `[ BUY +1 (${profile.extra_shields} HELD) ]`
-                                    : `[ BUY ${item.gemPrice} ◈ ]`}
+                                    ? `Buy +1 (${profile.extra_shields})`
+                                    : `Buy ${item.gemPrice} ◈`}
                               </button>
                             )}
                           </div>
@@ -972,9 +1059,9 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
 
               {(shopFilter === "PACKS" || shopFilter === "ALL") && (
                 <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between text-[10px] tracking-[0.16em] text-[#858585] font-bold">
-                    <span>REAL-MONEY GEM PACKS</span>
-                    <span className="text-[#707070]">PAYMENTS OPENING SOON</span>
+                  <div className="flex items-center justify-between text-[11px] text-[#858585] font-bold">
+                    <span>Gem Packs</span>
+                    <span className="text-[10px] text-[#707070]">Opening soon</span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     {packItems.map((pack) => (
@@ -995,7 +1082,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                           aria-disabled="true"
                           className="w-full py-1.5 text-[10px] font-bold border border-[#242424] bg-[#121212] text-[#737373] cursor-not-allowed"
                         >
-                          [ COMING SOON · ${((pack.fiatUsdCents ?? 0) / 100).toFixed(2)} ]
+                          Coming Soon · ${((pack.fiatUsdCents ?? 0) / 100).toFixed(2)}
                         </button>
                       </div>
                     ))}
@@ -1009,15 +1096,15 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
             <section className="space-y-3">
               <div className="border border-[#1f1f1f] bg-[#0d0d0d] p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] tracking-[0.18em] text-[#f5c451] font-bold">
-                    MONTHLY INKWELL PASS · {passport.monthKey || "CURRENT SEASON"}
+                  <span className="text-xs text-[#f5c451] font-bold">
+                    Season Pass · {passport.monthKey || "Active Month"}
                   </span>
                   <span className="text-xs font-bold text-[#4ade80] tabular-nums">
-                    TIER {passport.seasonTier}/{SEASON_MAX_TIER} · {passport.seasonXp} XP
+                    Tier {passport.seasonTier}/{SEASON_MAX_TIER} · {passport.seasonXp} XP
                   </span>
                 </div>
                 <p className="text-[11px] text-[#858585]">
-                  Free seasonal track earned automatically across all 59 titles (+120 XP Win · +45 XP Play · +80 XP Daily Bonus).
+                  Earn XP automatically from every match (+120 Win · +45 Play · +80 Daily).
                 </p>
                 <div className="w-full h-2 bg-[#161616] border border-[#242424] overflow-hidden">
                   <div
@@ -1046,7 +1133,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                           </span>
                         </div>
                         <div className="text-[10px] text-[#858585] tabular-nums">
-                          Requires {m.xpRequired} XP (Current: {passport.seasonXp} XP)
+                          {m.xpRequired} XP needed · {passport.seasonXp} XP earned
                         </div>
                       </div>
                       <button
@@ -1076,7 +1163,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                               : "border-[#242424] text-[#707070] cursor-not-allowed"
                         }`}
                       >
-                        {claimed ? "[ ✓ CLAIMED ]" : unlocked ? `[ CLAIM +${m.gemReward} ◈ ]` : "[ LOCKED ]"}
+                        {claimed ? "✓ Claimed" : unlocked ? `Claim +${m.gemReward} ◈` : "Locked"}
                       </button>
                     </div>
                   );
@@ -1090,11 +1177,11 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
               <div className="border border-[#1f1f1f] bg-[#0d0d0d] p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="text-[10px] tracking-[0.18em] text-[#f5c451] font-bold">
-                      FRIENDS &amp; RIVALS ROSTER
+                    <div className="text-xs text-[#f5c451] font-bold">
+                      Friends
                     </div>
                     <p className="text-[11px] text-[#858585]">
-                      Add players by their #INK public tag or Cloud handle to track ELO &amp; streaks.
+                      Add friends by #INK code or handle to compare ELO and streaks.
                     </p>
                   </div>
                   {profile && (
@@ -1103,12 +1190,12 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                       onClick={async () => {
                         sfx.click();
                         if (await copyTextWithFallback(profile.public_code)) {
-                          setNotice({ kind: "ok", text: `Copied your tag ${profile.public_code}.` });
+                          setNotice({ kind: "ok", text: `Copied tag ${profile.public_code}.` });
                         }
                       }}
                       className="px-2.5 py-1 text-[10px] font-bold border border-[#f5c451]/60 text-[#f5c451] hover:bg-[#f5c451]/15 cursor-pointer tabular-nums"
                     >
-                      MY TAG: {profile.public_code} [ COPY ]
+                      {profile.public_code} · Copy
                     </button>
                   )}
                 </div>
@@ -1118,7 +1205,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                     e.preventDefault();
                     sfx.click();
                     if (!passport.signedIn) {
-                      setNotice({ kind: "err", text: "Sign in with Google to track rivals & friends." });
+                      setNotice({ kind: "err", text: "Sign in with Google to add friends." });
                       setTab("PASSPORT");
                       return;
                     }
@@ -1127,7 +1214,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                     setBusyKey(null);
                     if (res.ok) {
                       setFriendCodeInput("");
-                      setNotice({ kind: "ok", text: "Added to your Rivals & Friends roster." });
+                      setNotice({ kind: "ok", text: "Friend added." });
                     } else {
                       setNotice({ kind: "err", text: res.error ?? "Player not found." });
                     }
@@ -1139,7 +1226,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                     maxLength={24}
                     value={friendCodeInput}
                     onChange={(e) => setFriendCodeInput(e.target.value.toUpperCase())}
-                    placeholder="ENTER #INK-CODE OR HANDLE"
+                    placeholder="Enter #INK code or handle"
                     className="flex-1 min-w-[180px] px-2.5 py-1.5 bg-[#070707] border border-[#2e2e2e] text-base sm:text-xs font-bold text-[#f2f2f2] uppercase focus:outline-none focus:border-[#f5c451]"
                   />
                   <button
@@ -1147,14 +1234,14 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                     disabled={busyKey === "add-friend"}
                     className="px-3 py-1.5 text-[11px] font-bold border border-[#f5c451] text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] cursor-pointer"
                   >
-                    {busyKey === "add-friend" ? "[ ADDING... ]" : "[ + ADD RIVAL ]"}
+                    {busyKey === "add-friend" ? "Adding..." : "+ Add Friend"}
                   </button>
                 </form>
               </div>
 
               {passport.friends.length === 0 ? (
                 <div className="border border-[#1a1a1a] bg-[#080808] py-8 text-center text-[11px] text-[#707070]">
-                  No rivals saved yet. Share your {profile?.public_code ?? "#INK tag"} or add a friend above.
+                  No friends yet. Share {profile?.public_code ?? "your #INK code"} above.
                 </div>
               ) : (
                 <div className="space-y-1.5">
@@ -1169,7 +1256,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                           <span className="text-[#707070] ml-2 font-normal">{fr.publicCode}</span>
                         </div>
                         <div className="text-[10px] text-[#858585]">
-                          {fr.eloRating} ELO · {fr.rankedWins} RANKED WINS · {fr.dailyStreak}D STREAK
+                          {fr.eloRating} ELO · {fr.rankedWins} wins · {fr.dailyStreak}d streak
                         </div>
                       </div>
                       <button
@@ -1180,7 +1267,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                         }}
                         className="px-2 py-1 text-[10px] border border-[#2e2e2e] text-[#858585] hover:text-[#f87171] hover:border-[#7f1d1d] cursor-pointer"
                       >
-                        [ REMOVE ]
+                        Remove
                       </button>
                     </div>
                   ))}
@@ -1193,19 +1280,19 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
             <section className="space-y-4">
               <div className="flex items-center justify-between border border-[#1f1f1f] bg-[#0d0d0d] px-3.5 py-2.5">
                 <div>
-                  <div className="text-[10px] tracking-[0.18em] text-[#f5c451] font-bold">
-                    GLOBAL STANDINGS · EDGE CACHED
+                  <div className="text-xs text-[#f5c451] font-bold">
+                    Global Leaderboards
                   </div>
                   <p className="text-[11px] text-[#858585]">
-                    Only server-verified runs from signed-in Passports appear here.
+                    Daily high scores and ranked online ELO standings.
                   </p>
                 </div>
                 <UiIcon kind="trophy" className="w-4 h-4 text-[#f5c451]" />
               </div>
 
               {lbLoading ? (
-                <div className="py-10 text-center text-[#858585] tracking-[0.2em]">
-                  [ FETCHING STANDINGS... ]
+                <div className="py-10 text-center text-[#858585]">
+                  Loading standings...
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

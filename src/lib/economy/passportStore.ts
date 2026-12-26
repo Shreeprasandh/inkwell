@@ -26,6 +26,7 @@ export interface CloudProfile {
   equipped_frame: ProfileFrameId;
   equipped_title: string | null;
   equipped_sound_pack?: SoundPackId;
+  is_founder?: boolean;
   gems_balance: number;
   elo_rating: number;
   ranked_wins: number;
@@ -67,6 +68,7 @@ export interface CloudPassportState {
   configured: boolean;
   signedIn: boolean;
   schemaReady: boolean;
+  isFounder: boolean;
   weekKey: string;
   monthKey: string;
   userEmail: string | null;
@@ -88,6 +90,7 @@ const INITIAL_STATE: CloudPassportState = {
   configured: false,
   signedIn: false,
   schemaReady: false,
+  isFounder: false,
   weekKey: "",
   monthKey: "",
   userEmail: null,
@@ -141,12 +144,14 @@ export async function refreshCloudPassport(): Promise<CloudPassportState> {
     }
     const data = (await res.json()) as Partial<CloudPassportState>;
     const profile = (data.profile ?? null) as CloudProfile | null;
+    const isFounder = Boolean(data.isFounder) || Boolean(profile?.is_founder);
     setState({
       loaded: true,
       loading: false,
       configured: Boolean(data.configured),
       signedIn: Boolean(data.signedIn),
       schemaReady: Boolean(data.schemaReady),
+      isFounder,
       weekKey: data.weekKey ?? "",
       monthKey: data.monthKey ?? "",
       userEmail: data.userEmail ?? null,
@@ -252,6 +257,7 @@ export async function signOutPassport(): Promise<void> {
   mergeAttemptedForUid = null;
   setState({
     signedIn: false,
+    isFounder: false,
     userEmail: null,
     profile: null,
     inventory: [],

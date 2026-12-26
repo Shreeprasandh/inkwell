@@ -352,7 +352,8 @@ function safeReadPrefs(): { prefs: InkwellPrefs; needsSave: boolean } {
     const profileFrame: ProfileFrameId =
       parsed.profileFrame === "double_gold" ||
       parsed.profileFrame === "crown_sigil" ||
-      parsed.profileFrame === "arcade_crt"
+      parsed.profileFrame === "arcade_crt" ||
+      parsed.profileFrame === "founder_crest"
         ? parsed.profileFrame
         : "default";
     const profileTitle =

@@ -4,8 +4,6 @@ import { useEffect, useRef } from "react";
 import {
   AsciiCanvasField,
   INK_GLOW,
-  INK_LIT,
-  INK_SHIMMER,
   pickRandomBurstShape,
   pickRandomFxPalette,
   type RGB,
@@ -45,11 +43,8 @@ interface Shockwave {
   color: RGB;
 }
 
-const KOI_RIGHT = "><((º>";
-const KOI_LEFT = "<º))><";
 const ICON_POOL = ["K", "S", "H", "D", "C", "+", "#", "*", "6", "◈", "$"];
 const CONTOUR_RAMP = " ·:;+*";
-const MATRIX_GLYPHS = "01+*◈#=:";
 
 export function LauncherBackground({
   hoverColors,
@@ -188,69 +183,39 @@ export function LauncherBackground({
         const waveCol = hc?.[0] ?? [120, 120, 120];
         const secCol = hc?.[1] ?? [168, 168, 168];
 
-        // Layer 1: Topographic harmonic contour waves + Codegrid cursor scatter
+        // Layer 1: Subtle ambient halftone contour field (never competes with foreground cards)
         for (let r = 1; r < rows; r += 2) {
           for (let c = 1; c < cols; c += 3) {
-            const wave = Math.sin(c * 0.085 + t * 0.85) * Math.cos(r * 0.14 - t * 0.6);
-            if (wave > 0.32) {
+            const wave = Math.sin(c * 0.085 + t * 0.65) * Math.cos(r * 0.14 - t * 0.45);
+            if (wave > 0.46) {
               let drawC = c;
               let drawR = r;
-              let alpha = 0.035 + (wave - 0.32) * 0.095;
+              let alpha = 0.02 + (wave - 0.46) * 0.045;
               if (field.pointerActive) {
                 const d = Math.hypot(c - pc, r - pr);
-                if (d < 10 && d > 0.1) {
-                  const push = (1 - d / 10) ** 2 * 2.8;
+                if (d < 9 && d > 0.1) {
+                  const push = (1 - d / 9) ** 2 * 1.8;
                   drawC += ((c - pc) / d) * push;
                   drawR += ((r - pr) / d) * push * 0.7;
-                  alpha = Math.min(0.24, alpha + 0.1);
+                  alpha = Math.min(0.11, alpha + 0.05);
                 }
               }
-              const idx = Math.min(CONTOUR_RAMP.length - 1, Math.floor((wave - 0.3) * 7));
-              const ch = hg && wave > 0.84 ? hg : CONTOUR_RAMP[idx];
-              putCell(drawC, drawR, ch, wave > 0.7 ? secCol : waveCol, INK_GLOW, alpha);
+              const idx = Math.min(CONTOUR_RAMP.length - 1, Math.floor((wave - 0.3) * 6));
+              const ch = hg && wave > 0.88 ? hg : CONTOUR_RAMP[idx];
+              putCell(drawC, drawR, ch, wave > 0.75 ? secCol : waveCol, INK_GLOW, alpha);
             }
           }
         }
 
-        // Layer 2: Peripheral digital cascade streaks
-        for (const st of streaks) {
-          const streakCol = (st.col % Math.max(10, cols));
-          const colRgb = hc ? (st.tintIdx % 2 === 0 ? hc[0] : hc[1]) : palette[st.tintIdx];
-          for (let k = 0; k < st.len; k++) {
-            const ry = Math.floor(st.y - k);
-            if (ry < 0 || ry >= rows) continue;
-            const ch = MATRIX_GLYPHS[(ry + Math.floor(t * 14) + k) % MATRIX_GLYPHS.length];
-            const isHead = k === 0;
-            putCell(streakCol, ry, ch, colRgb, isHead ? INK_SHIMMER : INK_GLOW, isHead ? 0.32 : 0.14 * (1 - k / st.len));
-          }
-        }
-
-        // Layer 3: Expanding shockwave rings
+        // Layer 2: Expanding click ripple rings (quiet monochrome pulse)
         for (const sw of shockwaves) {
-          const alpha = Math.max(0, 1 - sw.radius / sw.maxRadius) * 0.55;
-          const pts = Math.max(14, Math.floor(sw.radius * 3));
+          const alpha = Math.max(0, 1 - sw.radius / sw.maxRadius) * 0.28;
+          const pts = Math.max(12, Math.floor(sw.radius * 2.5));
           for (let a = 0; a < pts; a++) {
             const ang = (a / pts) * Math.PI * 2;
             const rc = sw.col + Math.cos(ang) * sw.radius;
             const rr = sw.row + Math.sin(ang) * sw.radius * 0.55;
-            putCell(rc, rr, a % 2 === 0 ? "*" : "·", sw.color, INK_SHIMMER, alpha);
-          }
-        }
-
-        // Layer 4: Orbital Koi & Arcade Artifacts with damped spring offsets
-        for (let idx = 0; idx < swimmers.length; idx++) {
-          const s = swimmers[idx];
-          const col = hc ? (idx % 2 === 0 ? hc[0] : hc[1]) : s.color;
-          const px = s.x + s.dx;
-          const py = s.y + s.dy;
-          if (s.kind === "koi") {
-            const str = s.dir >= 0 ? KOI_RIGHT : KOI_LEFT;
-            for (let i = 0; i < str.length; i++) {
-              putCell(px + i, py, str[i], col, i === 2 ? INK_LIT : INK_SHIMMER, 0.58);
-            }
-          } else {
-            const ch = hg && idx % 3 === 0 ? hg : s.ch;
-            putCell(px, py, ch, col, idx % 4 === 0 ? INK_SHIMMER : INK_GLOW, 0.42);
+            putCell(rc, rr, "·", sw.color, INK_GLOW, alpha);
           }
         }
       });

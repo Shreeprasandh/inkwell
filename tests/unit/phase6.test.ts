@@ -4,8 +4,11 @@ import {
   computeMatchGemReward,
   computeSeasonXpFromReceipts,
   formatFramedHandle,
+  formatGemDisplay,
+  FOUNDER_EXCLUSIVE,
   getCollectorSetProgress,
   getEloTierLabel,
+  getUnlockableShopSkus,
   resolveFeltStageStyle,
   resolveFxPalette,
   SEASON_MILESTONES,
@@ -126,6 +129,14 @@ describe("Phase 6: Shop Catalog, Live Cosmetics & Economy Invariants", () => {
     expect(partialSets[0].complete).toBe(false);
     const fullSets = getCollectorSetProgress(["felt_crimson_velvet", "frame_double_gold", "sound_parlor_wood"]);
     expect(fullSets[0].complete).toBe(true);
+
+    // Founder account formatting, exclusive frame, and dynamic future-proof catalog unlock
+    expect(formatGemDisplay(60, true)).toBe("∞");
+    expect(formatGemDisplay(60, false)).toBe("60");
+    expect(formatFramedHandle("KAIZZCER", FOUNDER_EXCLUSIVE.frame)).toBe("❖ KAIZZCER ❖");
+    const founderSkus = getUnlockableShopSkus();
+    expect(founderSkus.length).toBeGreaterThanOrEqual(17);
+    expect(getCollectorSetProgress(founderSkus).every((s) => s.complete)).toBe(true);
     expect(resolveFxPalette("solar_flare")).toBe("solar");
     expect(formatFramedHandle("SHREE", "crown_sigil")).toBe("♛ SHREE ♛");
     expect(getEloTierLabel(1850).label).toBe("OBSIDIAN");
