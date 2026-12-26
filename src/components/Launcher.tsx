@@ -184,18 +184,20 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
     return { wins, played };
   }, [stats]);
 
-  const claimableQuests = useMemo(() => {
-    if (!passport.signedIn) return 0;
+  const { readyBounties, readySeason, claimableQuests } = useMemo(() => {
+    if (!passport.signedIn) return { readyBounties: 0, readySeason: 0, claimableQuests: 0 };
     const claimedBounties = new Set(passport.claimedBounties);
-    const readyBounties = WEEKLY_BOUNTIES.filter(
+    const bounties = WEEKLY_BOUNTIES.filter(
       (b) => !claimedBounties.has(b.id) && (passport.bountyProgress[b.id] ?? 0) >= b.target,
     ).length;
     const claimedSeason = new Set(passport.claimedSeasonTiers);
-    const readySeason = SEASON_MILESTONES.filter(
+    const season = SEASON_MILESTONES.filter(
       (m) => !claimedSeason.has(m.id) && passport.seasonXp >= m.xpRequired,
     ).length;
-    return readyBounties + readySeason;
+    return { readyBounties: bounties, readySeason: season, claimableQuests: bounties + season };
   }, [passport.signedIn, passport.claimedBounties, passport.bountyProgress, passport.claimedSeasonTiers, passport.seasonXp]);
+
+  const incomingFriendCount = passport.signedIn ? passport.incomingFriendRequests.length : 0;
 
   const hoveredGame = useMemo(() => (activeId ? getGameMeta(activeId) : null), [activeId]);
   const dailyGameId = dailyDateKey ? getDailyGameId(dailyDateKey) : "tetris";
@@ -285,6 +287,14 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                 <span className="text-[#ededed] font-bold truncate">
                   {prefs.signet} {formatFramedHandle(prefs.playerName, prefs.profileFrame)}
                 </span>
+                {incomingFriendCount > 0 && (
+                  <span
+                    title={`${incomingFriendCount} incoming friend request${incomingFriendCount > 1 ? "s" : ""}`}
+                    className="px-1 text-[9px] bg-[#4ade80] text-[#070707] font-bold tabular-nums shrink-0"
+                  >
+                    +{incomingFriendCount}
+                  </span>
+                )}
               </button>
 
               <button
@@ -309,7 +319,7 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                 type="button"
                 onClick={() => {
                   sfx.click();
-                  setPassportTab("BOUNTIES");
+                  setPassportTab(readyBounties === 0 && readySeason > 0 ? "SEASON" : "BOUNTIES");
                 }}
                 title="Weekly Quests & Season Pass"
                 aria-label="Quests"

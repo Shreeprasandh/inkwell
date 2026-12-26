@@ -43,6 +43,8 @@ export async function GET() {
       seasonTier: 1,
       claimedSeasonTiers: [],
       friends: [],
+      incomingFriendRequests: [],
+      outgoingFriendRequests: [],
       ledger: [],
     });
   }
@@ -72,6 +74,8 @@ export async function GET() {
       seasonTier: 1,
       claimedSeasonTiers: [],
       friends: [],
+      incomingFriendRequests: [],
+      outgoingFriendRequests: [],
       ledger: [],
     });
   }
@@ -185,6 +189,19 @@ export async function GET() {
     ? Array.from(new Set([...dbInventory, ...getUnlockableShopSkus()]))
     : dbInventory;
 
+  const rawFriends = friendsRes.error ? null : friendsRes.data;
+  const friendList = Array.isArray(rawFriends)
+    ? rawFriends
+    : Array.isArray((rawFriends as { friends?: unknown } | null)?.friends)
+      ? ((rawFriends as { friends: unknown[] }).friends ?? [])
+      : [];
+  const incomingFriendRequests = Array.isArray((rawFriends as { incomingRequests?: unknown } | null)?.incomingRequests)
+    ? ((rawFriends as { incomingRequests: unknown[] }).incomingRequests ?? [])
+    : [];
+  const outgoingFriendRequests = Array.isArray((rawFriends as { outgoingRequests?: unknown } | null)?.outgoingRequests)
+    ? ((rawFriends as { outgoingRequests: unknown[] }).outgoingRequests ?? [])
+    : [];
+
   return apiPrivateJson({
     configured: true,
     signedIn: true,
@@ -200,7 +217,9 @@ export async function GET() {
     seasonXp: season.xp,
     seasonTier: season.tier,
     claimedSeasonTiers: (seasonClaimRes.data ?? []).map((r) => r.bounty_id as string),
-    friends: friendsRes.error ? [] : (friendsRes.data ?? []),
+    friends: friendList,
+    incomingFriendRequests,
+    outgoingFriendRequests,
     ledger: ledgerRes.data ?? [],
   });
 }

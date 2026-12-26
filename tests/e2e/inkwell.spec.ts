@@ -492,6 +492,23 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
           seasonTier: 1,
           claimedSeasonTiers: [],
           friends: [],
+          incomingFriendRequests: [
+            {
+              friendId: "req-1",
+              handle: "CODE",
+              publicCode: "INK-A46A",
+              signet: "◈",
+              equippedFrame: "default",
+              equippedTitle: null,
+              eloRating: 1200,
+              rankedWins: 0,
+              totalWins: 0,
+              dailyStreak: 0,
+              isFounder: false,
+              gemsBalance: 0,
+            },
+          ],
+          outgoingFriendRequests: [],
           ledger: [],
         }),
       }),
@@ -500,6 +517,7 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     await page.goto("/");
     await expect(page.getByRole("button", { name: "Gems balance and Shop" })).toContainText("∞");
     await expect(page.getByRole("button", { name: "Player Profile and Passport" })).toContainText("❖ KAIZZCER ❖");
+    await expect(page.getByRole("button", { name: "Player Profile and Passport" })).toContainText("+1");
 
     await page.getByRole("button", { name: "◈ Shop" }).click();
     const dialog = page.getByRole("dialog", { name: /Inkwell Passport and Obsidian Shop/i });
@@ -511,8 +529,122 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     await expect(dialog.getByRole("button", { name: /^Buy /i })).toHaveCount(0);
 
     await dialog.getByRole("button", { name: "Profile", exact: true }).click();
+    await expect(dialog.getByText(/1 pending friend request waiting for your approval/i)).toBeVisible();
     await expect(dialog.getByText(/Founder Access · kaizzcer@gmail\.com/i)).toBeVisible();
     await expect(dialog.getByText(/Earned Gems: 60 ◈/i)).toBeVisible();
     await expect(dialog.getByRole("button", { name: /Equip Full Founder Crest/i })).toBeVisible();
+
+    await dialog.getByRole("button", { name: /Review in Friends/i }).click();
+    await expect(dialog.getByText("Incoming Requests (1)")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Accept", exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Decline", exact: true })).toBeVisible();
+  });
+
+  test("routes Season-only claim badge straight to Season tab and renders mutual Founder friend badge + ∞ Gems cleanly", async ({
+    page,
+  }) => {
+    await page.route("**/api/passport", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          configured: true,
+          signedIn: true,
+          schemaReady: true,
+          isFounder: false,
+          weekKey: "2026-W52",
+          monthKey: "2026-12",
+          userEmail: "shreecode.service@gmail.com",
+          profile: {
+            id: "code-uid",
+            handle: "CODE",
+            public_code: "INK-A46A",
+            signet: "◈",
+            equipped_felt: "obsidian",
+            equipped_fx: "default",
+            equipped_frame: "default",
+            equipped_title: null,
+            is_founder: false,
+            gems_balance: 0,
+            elo_rating: 1200,
+            ranked_wins: 0,
+            ranked_losses: 0,
+            ranked_draws: 0,
+            total_wins: 0,
+            total_played: 11,
+            daily_streak: 0,
+            best_daily_streak: 0,
+            last_daily_date: null,
+            last_shield_date: null,
+            extra_shields: 0,
+            guest_migrated_at: "2026-12-25T17:55:00Z",
+          },
+          inventory: [],
+          claimedBounties: [],
+          bountyProgress: { weekly_triple_spark: 0, weekly_daily_runner: 0, weekly_arcade_sprint: 0 },
+          seasonXp: 495,
+          seasonTier: 3,
+          claimedSeasonTiers: [],
+          friends: [
+            {
+              friendId: "founder-uid",
+              handle: "KAIZZCER",
+              publicCode: "INK-F7E5",
+              signet: "♔",
+              equippedFrame: "founder_crest",
+              equippedTitle: "FOUNDER",
+              eloRating: 1200,
+              rankedWins: 0,
+              totalWins: 0,
+              dailyStreak: 0,
+              isFounder: true,
+              gemsBalance: 60,
+            },
+          ],
+          incomingFriendRequests: [],
+          outgoingFriendRequests: [
+            {
+              friendId: "pending-uid",
+              handle: "RIVAL",
+              publicCode: "INK-9999",
+              signet: "◈",
+              equippedFrame: "default",
+              equippedTitle: null,
+              eloRating: 1250,
+              rankedWins: 2,
+              totalWins: 4,
+              dailyStreak: 1,
+              isFounder: false,
+              gemsBalance: 45,
+            },
+          ],
+          ledger: [],
+        }),
+      }),
+    );
+
+    await page.goto("/");
+    const questsBtn = page.getByRole("button", { name: /Quests/i });
+    await expect(questsBtn).toContainText("1");
+    await questsBtn.click();
+
+    const dialog = page.getByRole("dialog", { name: /Inkwell Passport and Obsidian Shop/i });
+    await expect(dialog).toBeVisible();
+    // Should open directly to Season tab where Tier 3 (+40 Gems) is ready
+    await expect(dialog.getByText(/Season Pass · 2026-12/i)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /Claim \+40 ◈/i })).toBeVisible();
+
+    // Switching to Quests shows clear banner pointing to Season
+    await dialog.getByRole("button", { name: /^Quests/i }).click();
+    await expect(dialog.getByText(/1 Season Pass reward ready to claim!/i)).toBeVisible();
+
+    // Friends shows Founder tag + ∞ Gems + separate #INK pill + Pending outgoing request
+    await dialog.getByRole("button", { name: /^Friends/i }).click();
+    await expect(dialog.getByText("Mutual Friends (1)")).toBeVisible();
+    await expect(dialog.getByText("FOUNDER", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("INK-F7E5", { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/1200 ELO · 0 wins · 0d streak · ◈ ∞/i)).toBeVisible();
+    await expect(dialog.getByText("Sent · Waiting Approval (1)")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
   });
 });

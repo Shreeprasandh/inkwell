@@ -59,7 +59,11 @@ export interface CloudFriend {
   equippedTitle: string | null;
   eloRating: number;
   rankedWins: number;
+  totalWins?: number;
   dailyStreak: number;
+  isFounder?: boolean;
+  gemsBalance?: number;
+  createdAt?: string;
 }
 
 export interface CloudPassportState {
@@ -80,6 +84,8 @@ export interface CloudPassportState {
   seasonTier: number;
   claimedSeasonTiers: string[];
   friends: CloudFriend[];
+  incomingFriendRequests: CloudFriend[];
+  outgoingFriendRequests: CloudFriend[];
   ledger: GemLedgerRow[];
   lastError: string | null;
 }
@@ -102,6 +108,8 @@ const INITIAL_STATE: CloudPassportState = {
   seasonTier: 1,
   claimedSeasonTiers: [],
   friends: [],
+  incomingFriendRequests: [],
+  outgoingFriendRequests: [],
   ledger: [],
   lastError: null,
 };
@@ -163,6 +171,8 @@ export async function refreshCloudPassport(): Promise<CloudPassportState> {
       seasonTier: typeof data.seasonTier === "number" ? data.seasonTier : 1,
       claimedSeasonTiers: Array.isArray(data.claimedSeasonTiers) ? data.claimedSeasonTiers : [],
       friends: Array.isArray(data.friends) ? data.friends : [],
+      incomingFriendRequests: Array.isArray(data.incomingFriendRequests) ? data.incomingFriendRequests : [],
+      outgoingFriendRequests: Array.isArray(data.outgoingFriendRequests) ? data.outgoingFriendRequests : [],
       ledger: Array.isArray(data.ledger) ? data.ledger : [],
     });
 
@@ -476,23 +486,53 @@ export async function claimSeasonMilestone(
 
 export async function addFriendByCode(
   code: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; status?: string; handle?: string; error?: string }> {
   const res = await fetch("/api/friends", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ code }),
   });
-  const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+  const body = (await res.json().catch(() => ({}))) as {
+    status?: string;
+    handle?: string;
+    error?: { message?: string };
+  };
   if (!res.ok) {
-    return { ok: false, error: body.error?.message ?? "Could not add friend." };
+    return { ok: false, error: body.error?.message ?? "Could not send friend request." };
   }
   await refreshCloudPassport();
-  return { ok: true };
+  return { ok: true, status: body.status ?? "pending", handle: body.handle };
+}
+
+export async function respondFriendRequest(
+  requesterId: string,
+  accept: boolean,
+): Promise<{ ok: boolean; status?: string; error?: string }> {
+  const prevIncoming = state.incomingFriendRequests;
+  setState({
+    incomingFriendRequests: prevIncoming.filter((r) => r.friendId !== requesterId),
+  });
+  const res = await fetch("/api/friends", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ requesterId, accept }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { status?: string; error?: { message?: string } };
+  if (!res.ok) {
+    setState({ incomingFriendRequests: prevIncoming });
+    return { ok: false, error: body.error?.message ?? "Could not update friend request." };
+  }
+  await refreshCloudPassport();
+  return { ok: true, status: body.status };
 }
 
 export async function removeFriend(friendId: string): Promise<{ ok: boolean; error?: string }> {
   const prevFriends = state.friends;
-  setState({ friends: prevFriends.filter((f) => f.friendId !== friendId) });
+  const prevOutgoing = state.outgoingFriendRequests;
+  setState({
+    friends: prevFriends.filter((f) => f.friendId !== friendId),
+    outgoingFriendRequests: prevOutgoing.filter((f) => f.friendId !== friendId),
+  });
   const res = await fetch("/api/friends", {
     method: "DELETE",
     headers: { "Content-Type": "application/json" },
@@ -500,7 +540,7 @@ export async function removeFriend(friendId: string): Promise<{ ok: boolean; err
   });
   const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
   if (!res.ok) {
-    setState({ friends: prevFriends });
+    setState({ friends: prevFriends, outgoingFriendRequests: prevOutgoing });
     return { ok: false, error: body.error?.message ?? "Could not remove friend." };
   }
   return { ok: true };
@@ -569,7 +609,9 @@ export interface LeaderboardData {
     equipped_title: string | null;
     elo_rating: number;
     ranked_wins: number;
+    total_wins?: number;
     daily_streak: number;
+    is_founder?: boolean;
   }>;
   dailyTop: Array<{
     game_id: string;

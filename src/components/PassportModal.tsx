@@ -31,6 +31,7 @@ import {
   purchaseShopItem,
   refreshCloudPassport,
   removeFriend,
+  respondFriendRequest,
   signInWithGoogle,
   signOutPassport,
   useCloudPassport,
@@ -204,6 +205,17 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
   };
 
   const eloInfo = getEloTierLabel(profile?.elo_rating ?? 1200);
+  const readyBountiesCount = passport.signedIn
+    ? WEEKLY_BOUNTIES.filter(
+        (b) => !claimedSet.has(b.id) && (passport.bountyProgress[b.id] ?? 0) >= b.target,
+      ).length
+    : 0;
+  const readySeasonCount = passport.signedIn
+    ? SEASON_MILESTONES.filter(
+        (m) => !passport.claimedSeasonTiers.includes(m.id) && passport.seasonXp >= m.xpRequired,
+      ).length
+    : 0;
+  const incomingRequestsCount = passport.signedIn ? passport.incomingFriendRequests.length : 0;
   const cosmeticItems = SHOP_CATALOG.filter((i) => !i.isComingSoon && i.category !== "gem_pack");
   const filteredCosmetics = cosmeticItems.filter((item) => {
     if (shopFilter === "FELTS") return item.category === "felt";
@@ -287,12 +299,12 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
         <div className="px-4 pt-2 border-b border-[#1f1f1f] flex flex-wrap items-center gap-1.5 bg-[#070707]">
           {(
             [
-              { id: "PASSPORT", label: "Profile" },
-              { id: "SHOP", label: "Shop" },
-              { id: "BOUNTIES", label: "Quests" },
-              { id: "SEASON", label: "Season" },
-              { id: "FRIENDS", label: "Friends" },
-              { id: "LEADERBOARD", label: "Ranks" },
+              { id: "PASSPORT", label: "Profile", badge: 0 },
+              { id: "SHOP", label: "Shop", badge: 0 },
+              { id: "BOUNTIES", label: "Quests", badge: readyBountiesCount },
+              { id: "SEASON", label: "Season", badge: readySeasonCount },
+              { id: "FRIENDS", label: "Friends", badge: incomingRequestsCount },
+              { id: "LEADERBOARD", label: "Ranks", badge: 0 },
             ] as const
           ).map((t) => (
             <button
@@ -303,13 +315,18 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                 setPreviewItem(null);
                 setTab(t.id);
               }}
-              className={`px-2.5 py-1.5 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
+              className={`px-2.5 py-1.5 text-xs font-bold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
                 tab === t.id
                   ? "border-[#f5c451] text-[#f5c451]"
                   : "border-transparent text-[#858585] hover:text-[#ededed]"
               }`}
             >
-              {t.label}
+              <span>{t.label}</span>
+              {t.badge > 0 && (
+                <span className="px-1 text-[9px] bg-[#4ade80] text-[#070707] font-bold tabular-nums">
+                  {t.badge}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -333,6 +350,23 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs flex-1">
           {tab === "PASSPORT" && (
             <>
+              {incomingRequestsCount > 0 && (
+                <div className="border border-[#14532d] bg-[#052e16]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[#4ade80]">
+                    {incomingRequestsCount} pending friend request{incomingRequestsCount > 1 ? "s" : ""} waiting for your approval
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sfx.click();
+                      setTab("FRIENDS");
+                    }}
+                    className="px-2.5 py-1 text-[10px] font-bold border border-[#4ade80] text-[#4ade80] hover:bg-[#4ade80] hover:text-[#070707] cursor-pointer"
+                  >
+                    Review in Friends
+                  </button>
+                </div>
+              )}
               {/* Auth Card */}
               <section className="border border-[#242424] bg-[#0d0d0d] p-4 space-y-3">
                 {passport.signedIn && profile ? (
@@ -733,6 +767,23 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
 
           {tab === "BOUNTIES" && (
             <section className="space-y-3">
+              {readySeasonCount > 0 && (
+                <div className="border border-[#14532d] bg-[#052e16]/35 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-[#4ade80] font-bold">
+                    {readySeasonCount} Season Pass reward{readySeasonCount > 1 ? "s" : ""} ready to claim!
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sfx.click();
+                      setTab("SEASON");
+                    }}
+                    className="px-2.5 py-1 text-[10px] font-bold border border-[#4ade80] text-[#4ade80] hover:bg-[#4ade80] hover:text-[#070707] cursor-pointer"
+                  >
+                    Open Season
+                  </button>
+                </div>
+              )}
               <div className="flex items-center justify-between border border-[#1f1f1f] bg-[#0d0d0d] px-3.5 py-2.5">
                 <div>
                   <div className="text-xs text-[#f5c451] font-bold">
@@ -1181,7 +1232,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                       Friends
                     </div>
                     <p className="text-[11px] text-[#858585]">
-                      Add friends by #INK code or handle to compare ELO and streaks.
+                      Send mutual friend requests by #INK code or handle. Both players appear once accepted.
                     </p>
                   </div>
                   {profile && (
@@ -1214,7 +1265,19 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                     setBusyKey(null);
                     if (res.ok) {
                       setFriendCodeInput("");
-                      setNotice({ kind: "ok", text: "Friend added." });
+                      const targetLabel = res.handle ? `@${res.handle}` : "player";
+                      if (res.status === "accepted") {
+                        setNotice({ kind: "ok", text: `You and ${targetLabel} are now mutual friends!` });
+                      } else if (res.status === "already_friends") {
+                        setNotice({ kind: "ok", text: `Already mutual friends with ${targetLabel}.` });
+                      } else if (res.status === "already_pending") {
+                        setNotice({ kind: "ok", text: `Friend request already sent to ${targetLabel}.` });
+                      } else {
+                        setNotice({
+                          kind: "ok",
+                          text: `Friend request sent to ${targetLabel} — waiting for approval.`,
+                        });
+                      }
                     } else {
                       setNotice({ kind: "err", text: res.error ?? "Player not found." });
                     }
@@ -1234,29 +1297,119 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                     disabled={busyKey === "add-friend"}
                     className="px-3 py-1.5 text-[11px] font-bold border border-[#f5c451] text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] cursor-pointer"
                   >
-                    {busyKey === "add-friend" ? "Adding..." : "+ Add Friend"}
+                    {busyKey === "add-friend" ? "Sending..." : "+ Send Request"}
                   </button>
                 </form>
               </div>
 
+              {passport.incomingFriendRequests.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[10px] tracking-wider text-[#4ade80] font-bold uppercase">
+                    Incoming Requests ({passport.incomingFriendRequests.length})
+                  </div>
+                  {passport.incomingFriendRequests.map((reqItem) => (
+                    <div
+                      key={reqItem.friendId}
+                      className="border border-[#14532d] bg-[#052e16]/25 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="font-bold text-[#f2f2f2] flex flex-wrap items-center gap-1.5">
+                          <span>{reqItem.signet} {formatFramedHandle(reqItem.handle, reqItem.equippedFrame)}</span>
+                          {reqItem.isFounder && (
+                            <span className="text-[9px] px-1.5 py-0.5 border border-[#f5c451] bg-[#f5c451]/15 text-[#f5c451] font-bold">
+                              FOUNDER
+                            </span>
+                          )}
+                          <span className="text-[10px] px-1.5 py-0.5 border border-[#242424] bg-[#070707] text-[#858585] font-normal">
+                            {reqItem.publicCode}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-[#858585]">
+                          {reqItem.eloRating} ELO · {reqItem.totalWins ?? reqItem.rankedWins} wins · {reqItem.dailyStreak}d streak · ◈{" "}
+                          {formatGemDisplay(reqItem.gemsBalance ?? 0, Boolean(reqItem.isFounder))}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={busyKey === `req:${reqItem.friendId}`}
+                          onClick={async () => {
+                            sfx.click();
+                            setBusyKey(`req:${reqItem.friendId}`);
+                            const res = await respondFriendRequest(reqItem.friendId, true);
+                            setBusyKey(null);
+                            setNotice(
+                              res.ok
+                                ? { kind: "ok", text: `Accepted @${reqItem.handle} as a mutual friend.` }
+                                : { kind: "err", text: res.error ?? "Could not accept request." },
+                            );
+                          }}
+                          className="px-2.5 py-1 text-[10px] font-bold border border-[#4ade80] bg-[#4ade80]/15 text-[#4ade80] hover:bg-[#4ade80] hover:text-[#070707] cursor-pointer"
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyKey === `req:${reqItem.friendId}`}
+                          onClick={async () => {
+                            sfx.click();
+                            setBusyKey(`req:${reqItem.friendId}`);
+                            const res = await respondFriendRequest(reqItem.friendId, false);
+                            setBusyKey(null);
+                            setNotice(
+                              res.ok
+                                ? { kind: "ok", text: `Declined request from @${reqItem.handle}.` }
+                                : { kind: "err", text: res.error ?? "Could not decline request." },
+                            );
+                          }}
+                          className="px-2 py-1 text-[10px] border border-[#2e2e2e] text-[#858585] hover:text-[#f87171] hover:border-[#7f1d1d] cursor-pointer"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {passport.friends.length === 0 ? (
-                <div className="border border-[#1a1a1a] bg-[#080808] py-8 text-center text-[11px] text-[#707070]">
-                  No friends yet. Share {profile?.public_code ?? "your #INK code"} above.
+                <div className="border border-[#1a1a1a] bg-[#080808] py-7 text-center text-[11px] text-[#707070]">
+                  No mutual friends yet. Share {profile?.public_code ?? "your #INK code"} above.
                 </div>
               ) : (
                 <div className="space-y-1.5">
+                  <div className="text-[10px] tracking-wider text-[#858585] font-bold uppercase">
+                    Mutual Friends ({passport.friends.length})
+                  </div>
                   {passport.friends.map((fr) => (
                     <div
                       key={fr.friendId}
-                      className="border border-[#242424] bg-[#0d0d0d] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums"
+                      className={`border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums ${
+                        fr.isFounder
+                          ? "border-[#f5c451]/50 bg-[#141008]"
+                          : "border-[#242424] bg-[#0d0d0d]"
+                      }`}
                     >
                       <div className="space-y-0.5 min-w-0">
-                        <div className="font-bold text-[#f2f2f2] truncate">
-                          {fr.signet} {formatFramedHandle(fr.handle, fr.equippedFrame)}
-                          <span className="text-[#707070] ml-2 font-normal">{fr.publicCode}</span>
+                        <div className="font-bold text-[#f2f2f2] flex flex-wrap items-center gap-1.5">
+                          <span className={fr.isFounder ? "text-[#f5c451]" : undefined}>
+                            {fr.signet} {formatFramedHandle(fr.handle, fr.equippedFrame)}
+                          </span>
+                          {fr.isFounder && (
+                            <span className="text-[9px] px-1.5 py-0.5 border border-[#f5c451] bg-[#f5c451]/15 text-[#f5c451] font-bold inline-flex items-center gap-1">
+                              <UiIcon kind="crown" className="w-2.5 h-2.5" />
+                              <span>FOUNDER</span>
+                            </span>
+                          )}
+                          <span className="text-[10px] px-1.5 py-0.5 border border-[#242424] bg-[#070707] text-[#858585] font-normal">
+                            {fr.publicCode}
+                          </span>
                         </div>
                         <div className="text-[10px] text-[#858585]">
-                          {fr.eloRating} ELO · {fr.rankedWins} wins · {fr.dailyStreak}d streak
+                          {fr.eloRating} ELO · {fr.totalWins ?? fr.rankedWins} wins · {fr.dailyStreak}d streak · ◈{" "}
+                          <span className={fr.isFounder ? "text-[#f5c451] font-bold" : undefined}>
+                            {formatGemDisplay(fr.gemsBalance ?? 0, Boolean(fr.isFounder))}
+                          </span>
                         </div>
                       </div>
                       <button
@@ -1268,6 +1421,47 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                         className="px-2 py-1 text-[10px] border border-[#2e2e2e] text-[#858585] hover:text-[#f87171] hover:border-[#7f1d1d] cursor-pointer"
                       >
                         Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {passport.outgoingFriendRequests.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="text-[10px] tracking-wider text-[#858585] font-bold uppercase">
+                    Sent · Waiting Approval ({passport.outgoingFriendRequests.length})
+                  </div>
+                  {passport.outgoingFriendRequests.map((out) => (
+                    <div
+                      key={out.friendId}
+                      className="border border-[#242424] bg-[#090909] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="font-bold text-[#d4d4d4] flex flex-wrap items-center gap-1.5">
+                          <span>{out.signet} {formatFramedHandle(out.handle, out.equippedFrame)}</span>
+                          {out.isFounder && (
+                            <span className="text-[9px] px-1.5 py-0.5 border border-[#f5c451] bg-[#f5c451]/15 text-[#f5c451] font-bold">
+                              FOUNDER
+                            </span>
+                          )}
+                          <span className="text-[10px] px-1.5 py-0.5 border border-[#242424] bg-[#070707] text-[#858585] font-normal">
+                            {out.publicCode}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-[#707070]">
+                          Waiting for approval · {out.eloRating} ELO
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          sfx.click();
+                          await removeFriend(out.friendId);
+                        }}
+                        className="px-2 py-1 text-[10px] border border-[#2e2e2e] text-[#858585] hover:text-[#f87171] hover:border-[#7f1d1d] cursor-pointer"
+                      >
+                        Cancel
                       </button>
                     </div>
                   ))}
@@ -1337,9 +1531,14 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                             key={`${row.public_code}-${idx}`}
                             className="flex items-center justify-between text-[11px] border border-[#1a1a1a] bg-[#070707] px-2.5 py-1.5 tabular-nums"
                           >
-                            <span className="truncate">
-                              <strong className="text-[#38bdf8] mr-1.5">#{idx + 1}</strong>
-                              {row.signet} {formatFramedHandle(row.handle, row.equipped_frame)}
+                            <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                              <strong className="text-[#38bdf8]">#{idx + 1}</strong>
+                              <span className="truncate">{row.signet} {formatFramedHandle(row.handle, row.equipped_frame)}</span>
+                              {row.is_founder && (
+                                <span className="text-[9px] px-1 border border-[#f5c451] bg-[#f5c451]/15 text-[#f5c451] font-bold shrink-0">
+                                  FOUNDER
+                                </span>
+                              )}
                             </span>
                             <span className="text-[#f5c451] font-bold shrink-0">{row.elo_rating} ELO</span>
                           </div>
