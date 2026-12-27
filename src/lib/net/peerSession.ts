@@ -109,7 +109,7 @@ export interface PeerRoomController {
     fixedCode?: string;
     maxSeats?: 2 | 3 | 4;
     hostToken?: string;
-  }) => Promise<void>;
+  }) => Promise<string>;
   joinRoom: (rawCode: string) => Promise<void>;
   disconnect: () => void;
   kickSeat: (seat: SeatNumber) => void;
@@ -1454,12 +1454,12 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
 
       if (isLoop || code.startsWith("LOCAL-")) {
         startLocalBroadcastChannel(code, "host");
-        return;
+        return code;
       }
 
       if (DEFAULT_RELAY_URL) {
         connectWebSocketRelay(code, "host");
-        return;
+        return code;
       }
 
       setTransportMode("webrtc");
@@ -1519,6 +1519,7 @@ export function usePeerRoom(onPacketExternal?: (pkt: RemotePacket) => void): Pee
         setErrorMsg("Could not initialize WebRTC PeerJS transport.");
         updateStatus("error");
       }
+      return code;
     },
     [
       cleanupTransport,

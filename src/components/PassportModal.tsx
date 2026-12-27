@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { REMOTE_DUEL_GAMES, type GameId } from "@/lib/ai/types";
+import { getGameMeta } from "@/lib/games/registry";
 import {
   formatFramedHandle,
   formatGemDisplay,
@@ -28,14 +30,19 @@ import {
   claimWeeklyBounty,
   equipPassportLoadout,
   fetchGlobalLeaderboards,
+  fetchPlayerCard,
   purchaseShopItem,
   refreshCloudPassport,
   removeFriend,
+  respondFriendChallenge,
   respondFriendRequest,
+  sendFriendChallenge,
   signInWithGoogle,
   signOutPassport,
   useCloudPassport,
+  type CloudFriend,
   type LeaderboardData,
+  type PlayerCardData,
 } from "@/lib/economy/passportStore";
 import { getDailyStreakState, useDailyStats, useGameStats, useInkwellPrefs } from "@/lib/games/stats";
 import { getUtcDateKey } from "@/lib/games/daily";
@@ -48,13 +55,22 @@ export type PassportTab = "PASSPORT" | "SHOP" | "BOUNTIES" | "SEASON" | "FRIENDS
 
 interface PassportModalProps {
   initialTab?: PassportTab;
+  currentRoomCode?: string | null;
+  onChallengeFriend?: (friend: CloudFriend, gameId: GameId) => Promise<string>;
+  onJoinChallengeRoom?: (roomCode: string, gameId: GameId) => void;
   onClose: () => void;
   onLaunchDaily?: () => void;
 }
 
 type ShopFilter = "ALL" | "FELTS" | "AUDIO" | "FX_FRAMES" | "SETS" | "PACKS";
 
-export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily }: PassportModalProps) {
+export function PassportModal({
+  initialTab = "PASSPORT",
+  onChallengeFriend,
+  onJoinChallengeRoom,
+  onClose,
+  onLaunchDaily,
+}: PassportModalProps) {
   const passport = useCloudPassport();
   const prefs = useInkwellPrefs();
   const localStats = useGameStats();
@@ -69,6 +85,13 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [draftHandle, setDraftHandle] = useState<string | null>(null);
   const [friendCodeInput, setFriendCodeInput] = useState("");
+  const [challengeGameId, setChallengeGameId] = useState<GameId>("chess");
+  const [playerCardState, setPlayerCardState] = useState<{
+    loading: boolean;
+    code: string;
+    data?: PlayerCardData;
+    error?: string;
+  } | null>(null);
   const [lbData, setLbData] = useState<LeaderboardData | null>(null);
 
   const isDesktop = typeof window !== "undefined" && isDesktopApp();
@@ -216,6 +239,44 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
       ).length
     : 0;
   const incomingRequestsCount = passport.signedIn ? passport.incomingFriendRequests.length : 0;
+  const incomingChallengesCount = passport.signedIn ? passport.incomingChallenges.length : 0;
+  const friendsBadgeCount = incomingRequestsCount + incomingChallengesCount;
+
+  const openPlayerCard = async (codeOrHandle: string) => {
+    sfx.click();
+    setPlayerCardState({ loading: true, code: codeOrHandle });
+    const res = await fetchPlayerCard(codeOrHandle);
+    setPlayerCardState(
+      res.ok && res.data
+        ? { loading: false, code: codeOrHandle, data: res.data }
+        : { loading: false, code: codeOrHandle, error: res.error ?? "Could not load player card." },
+    );
+  };
+
+  const triggerChallenge = async (friend: CloudFriend, gameId: GameId = challengeGameId) => {
+    sfx.click();
+    if (!passport.signedIn) {
+      setNotice({ kind: "err", text: "Sign in with Google to challenge friends." });
+      setTab("PASSPORT");
+      return;
+    }
+    if (!onChallengeFriend) {
+      setNotice({ kind: "err", text: "Challenge launch unavailable from this screen." });
+      return;
+    }
+    setBusyKey(`challenge:${friend.friendId}`);
+    try {
+      const roomCode = await onChallengeFriend(friend, gameId);
+      const res = await sendFriendChallenge(friend.friendId, roomCode, gameId);
+      if (res.ok) {
+        onClose();
+      } else {
+        setNotice({ kind: "err", text: res.error ?? "Could not send challenge." });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
   const cosmeticItems = SHOP_CATALOG.filter((i) => !i.isComingSoon && i.category !== "gem_pack");
   const filteredCosmetics = cosmeticItems.filter((item) => {
     if (shopFilter === "FELTS") return item.category === "felt";
@@ -303,7 +364,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
               { id: "SHOP", label: "Shop", badge: 0 },
               { id: "BOUNTIES", label: "Quests", badge: readyBountiesCount },
               { id: "SEASON", label: "Season", badge: readySeasonCount },
-              { id: "FRIENDS", label: "Friends", badge: incomingRequestsCount },
+              { id: "FRIENDS", label: "Friends", badge: friendsBadgeCount },
               { id: "LEADERBOARD", label: "Ranks", badge: 0 },
             ] as const
           ).map((t) => (
@@ -313,6 +374,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
               onClick={() => {
                 sfx.click();
                 setPreviewItem(null);
+                setPlayerCardState(null);
                 setTab(t.id);
               }}
               className={`px-2.5 py-1.5 text-xs font-bold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
@@ -348,7 +410,259 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
 
         {/* Body */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs flex-1">
-          {tab === "PASSPORT" && (
+          {playerCardState ? (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    setPlayerCardState(null);
+                  }}
+                  className="px-2.5 py-1 text-[11px] font-bold border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#f5c451] cursor-pointer"
+                >
+                  ← Back
+                </button>
+                <span className="text-[10px] tracking-wider text-[#858585] uppercase font-bold">
+                  Player &amp; Rivalry Card
+                </span>
+              </div>
+
+              {playerCardState.loading ? (
+                <div className="border border-[#242424] bg-[#0d0d0d] py-10 text-center text-[#858585]">
+                  Loading player card...
+                </div>
+              ) : playerCardState.error || !playerCardState.data ? (
+                <div className="border border-[#7f1d1d] bg-[#450a0a]/35 p-4 text-center text-[#fda4af]">
+                  {playerCardState.error ?? "Player card not found."}
+                </div>
+              ) : (
+                (() => {
+                  const card = playerCardState.data;
+                  const p = card.profile;
+                  const cardElo = getEloTierLabel(p.eloRating);
+                  const winPct = p.totalPlayed > 0 ? Math.round((p.totalWins / p.totalPlayed) * 100) : 0;
+                  return (
+                    <div className="space-y-3">
+                      <div
+                        className={`border p-4 space-y-3 ${
+                          p.isFounder ? "border-[#f5c451]/60 bg-[#141008]" : "border-[#242424] bg-[#0d0d0d]"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-1 min-w-0">
+                            <div className="text-base font-bold text-[#f5c451] flex flex-wrap items-center gap-2">
+                              <span>{p.signet} {formatFramedHandle(p.handle, p.equippedFrame)}</span>
+                              {p.isFounder && (
+                                <span className="text-[9px] px-1.5 py-0.5 border border-[#f5c451] bg-[#f5c451]/15 text-[#f5c451] font-bold inline-flex items-center gap-1">
+                                  <UiIcon kind="crown" className="w-2.5 h-2.5" />
+                                  <span>FOUNDER</span>
+                                </span>
+                              )}
+                              <span className="text-[10px] px-1.5 py-0.5 border border-[#242424] bg-[#070707] text-[#858585] font-normal">
+                                {p.publicCode}
+                              </span>
+                            </div>
+                            {p.equippedTitle && (
+                              <div className="text-[10px] tracking-[0.14em] text-[#a3a3a3] uppercase">
+                                {p.equippedTitle}
+                              </div>
+                            )}
+                          </div>
+                          <span
+                            className="text-[10px] px-2 py-0.5 border font-bold tabular-nums shrink-0"
+                            style={{ borderColor: `${cardElo.color}66`, color: cardElo.color }}
+                          >
+                            {cardElo.label} · {p.eloRating} ELO
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 tabular-nums">
+                          <div className="border border-[#1f1f1f] bg-[#070707] px-2.5 py-1.5">
+                            <div className="text-[10px] text-[#858585]">WIN RATE</div>
+                            <div className="text-xs font-bold text-[#4ade80]">
+                              {p.totalWins}/{p.totalPlayed} ({winPct}%)
+                            </div>
+                          </div>
+                          <div className="border border-[#1f1f1f] bg-[#070707] px-2.5 py-1.5">
+                            <div className="text-[10px] text-[#858585]">DAILY STREAK</div>
+                            <div className="text-xs font-bold text-[#f5c451]">
+                              {p.dailyStreak}D (BEST {p.bestDailyStreak}D)
+                            </div>
+                          </div>
+                          <div className="border border-[#1f1f1f] bg-[#070707] px-2.5 py-1.5">
+                            <div className="text-[10px] text-[#858585]">GEMS</div>
+                            <div className="text-xs font-bold text-[#f5c451]">
+                              ◈ {formatGemDisplay(p.gemsBalance, p.isFounder)}
+                            </div>
+                          </div>
+                          <div className="border border-[#1f1f1f] bg-[#070707] px-2.5 py-1.5">
+                            <div className="text-[10px] text-[#858585]">H2H RECORD</div>
+                            <div className="text-xs font-bold text-[#ededed]">
+                              {card.headToHead.played > 0
+                                ? `${card.headToHead.wins}W-${card.headToHead.losses}L-${card.headToHead.draws}D`
+                                : "0 DUELS"}
+                            </div>
+                          </div>
+                        </div>
+
+                        {card.friendshipStatus !== "self" && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#1f1f1f]">
+                            {card.friendshipStatus === "accepted" ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busyKey === `challenge:${p.friendId}`}
+                                  onClick={() =>
+                                    void triggerChallenge(
+                                      {
+                                        friendId: p.friendId,
+                                        handle: p.handle,
+                                        publicCode: p.publicCode,
+                                        signet: p.signet,
+                                        equippedFrame: p.equippedFrame,
+                                        equippedTitle: p.equippedTitle,
+                                        eloRating: p.eloRating,
+                                        rankedWins: p.rankedWins,
+                                        totalWins: p.totalWins,
+                                        dailyStreak: p.dailyStreak,
+                                        isFounder: p.isFounder,
+                                        gemsBalance: p.gemsBalance,
+                                      },
+                                      challengeGameId,
+                                    )
+                                  }
+                                  className="px-3 py-1.5 text-[10px] font-bold border border-[#f5c451] bg-[#f5c451]/15 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] cursor-pointer inline-flex items-center gap-1"
+                                >
+                                  <UiIcon kind="duel" className="w-3 h-3" />
+                                  <span>Challenge to {getGameMeta(challengeGameId)?.title ?? challengeGameId}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    sfx.click();
+                                    await removeFriend(p.friendId);
+                                    void openPlayerCard(p.publicCode);
+                                  }}
+                                  className="px-2.5 py-1.5 text-[10px] border border-[#2e2e2e] text-[#858585] hover:text-[#f87171] hover:border-[#7f1d1d] cursor-pointer"
+                                >
+                                  Remove Friend
+                                </button>
+                              </>
+                            ) : card.friendshipStatus === "pending_in" ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    sfx.click();
+                                    await respondFriendRequest(p.friendId, true);
+                                    void openPlayerCard(p.publicCode);
+                                  }}
+                                  className="px-3 py-1.5 text-[10px] font-bold border border-[#4ade80] bg-[#4ade80]/15 text-[#4ade80] hover:bg-[#4ade80] hover:text-[#070707] cursor-pointer"
+                                >
+                                  Accept Request
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    sfx.click();
+                                    await respondFriendRequest(p.friendId, false);
+                                    void openPlayerCard(p.publicCode);
+                                  }}
+                                  className="px-2.5 py-1.5 text-[10px] border border-[#2e2e2e] text-[#858585] hover:text-[#f87171] cursor-pointer"
+                                >
+                                  Decline
+                                </button>
+                              </>
+                            ) : card.friendshipStatus === "pending_out" ? (
+                              <span className="text-[10px] px-2.5 py-1 border border-[#2e2e2e] text-[#a3a3a3]">
+                                Request Sent · Waiting Approval
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  sfx.click();
+                                  const res = await addFriendByCode(p.publicCode);
+                                  if (res.ok) {
+                                    setNotice({ kind: "ok", text: `Friend request sent to @${p.handle}.` });
+                                    void openPlayerCard(p.publicCode);
+                                  }
+                                }}
+                                className="px-3 py-1.5 text-[10px] font-bold border border-[#f5c451] text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] cursor-pointer"
+                              >
+                                + Send Friend Request
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {card.topGames.length > 0 && (
+                        <div className="border border-[#242424] bg-[#0d0d0d] p-3 space-y-1.5">
+                          <div className="text-[10px] tracking-wider text-[#858585] font-bold uppercase">
+                            Top Games
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            {card.topGames.map((tg) => (
+                              <div
+                                key={tg.gameId}
+                                className="border border-[#1a1a1a] bg-[#070707] px-2.5 py-1.5 flex items-center justify-between text-[11px] tabular-nums"
+                              >
+                                <span className="font-bold text-[#ededed] truncate">
+                                  {getGameMeta(tg.gameId as GameId)?.title ?? tg.gameId.toUpperCase()}
+                                </span>
+                                <span className="text-[#4ade80] shrink-0">
+                                  {tg.wins}W / {tg.played}P
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="border border-[#242424] bg-[#0d0d0d] p-3 space-y-1.5">
+                        <div className="text-[10px] tracking-wider text-[#858585] font-bold uppercase">
+                          Recent Matches
+                        </div>
+                        {card.recentMatches.length === 0 ? (
+                          <div className="text-[11px] text-[#707070] py-2">No verified matches recorded yet.</div>
+                        ) : (
+                          <div className="space-y-1">
+                            {card.recentMatches.map((m) => (
+                              <div
+                                key={m.matchId}
+                                className="border border-[#1a1a1a] bg-[#070707] px-2.5 py-1.5 flex items-center justify-between text-[11px] tabular-nums"
+                              >
+                                <span className="truncate">
+                                  <strong className="text-[#ededed]">
+                                    {getGameMeta(m.gameId as GameId)?.title ?? m.gameId.toUpperCase()}
+                                  </strong>
+                                  <span className="text-[#707070] ml-2 uppercase">{m.mode.replace(/_/g, " ")}</span>
+                                </span>
+                                <span
+                                  className={`font-bold shrink-0 ${
+                                    m.outcome === "win"
+                                      ? "text-[#4ade80]"
+                                      : m.outcome === "draw"
+                                        ? "text-[#f5c451]"
+                                        : "text-[#a3a3a3]"
+                                  }`}
+                                >
+                                  {m.outcome.toUpperCase()}
+                                  {m.score !== null ? ` · ${m.score}` : ""}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()
+              )}
+            </section>
+          ) : tab === "PASSPORT" && (
             <>
               {incomingRequestsCount > 0 && (
                 <div className="border border-[#14532d] bg-[#052e16]/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -525,6 +839,39 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                           >
                             {prefs.signet === FOUNDER_EXCLUSIVE.signet ? "✓ ♔ Signet" : "♔ Signet"}
                           </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {passport.recentMatches.length > 0 && (
+                      <div className="pt-2 border-t border-[#1f1f1f] space-y-1">
+                        <div className="text-[10px] tracking-wider text-[#858585] font-bold uppercase">
+                          Recent Matches
+                        </div>
+                        <div className="max-h-28 overflow-y-auto space-y-1">
+                          {passport.recentMatches.slice(0, 6).map((m) => (
+                            <div
+                              key={m.matchId}
+                              className="flex items-center justify-between text-[11px] bg-[#070707] border border-[#1a1a1a] px-2.5 py-1 tabular-nums"
+                            >
+                              <span className="text-[#d4d4d4] truncate">
+                                {getGameMeta(m.gameId as GameId)?.title ?? m.gameId.toUpperCase()}{" "}
+                                <span className="text-[#707070] uppercase">· {m.mode.replace(/_/g, " ")}</span>
+                              </span>
+                              <span
+                                className={`font-bold shrink-0 ${
+                                  m.outcome === "win"
+                                    ? "text-[#4ade80]"
+                                    : m.outcome === "draw"
+                                      ? "text-[#f5c451]"
+                                      : "text-[#a3a3a3]"
+                                }`}
+                              >
+                                {m.outcome.toUpperCase()}
+                                {m.score !== null ? ` (${m.score})` : ""}
+                              </span>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     )}
@@ -765,7 +1112,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
             </>
           )}
 
-          {tab === "BOUNTIES" && (
+          {!playerCardState && tab === "BOUNTIES" && (
             <section className="space-y-3">
               {readySeasonCount > 0 && (
                 <div className="border border-[#14532d] bg-[#052e16]/35 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
@@ -852,7 +1199,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
             </section>
           )}
 
-          {tab === "SHOP" && (
+          {!playerCardState && tab === "SHOP" && (
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1">
@@ -1143,7 +1490,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
             </section>
           )}
 
-          {tab === "SEASON" && (
+          {!playerCardState && tab === "SEASON" && (
             <section className="space-y-3">
               <div className="border border-[#1f1f1f] bg-[#0d0d0d] p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -1223,7 +1570,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
             </section>
           )}
 
-          {tab === "FRIENDS" && (
+          {!playerCardState && tab === "FRIENDS" && (
             <section className="space-y-3">
               <div className="border border-[#1f1f1f] bg-[#0d0d0d] p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1302,6 +1649,69 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                 </form>
               </div>
 
+              {passport.incomingChallenges.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[10px] tracking-wider text-[#f5c451] font-bold uppercase">
+                    Incoming Duel Invites ({passport.incomingChallenges.length})
+                  </div>
+                  {passport.incomingChallenges.map((ch) => {
+                    const gTitle = getGameMeta(ch.gameId)?.title ?? ch.gameId.toUpperCase();
+                    return (
+                      <div
+                        key={ch.challengeId}
+                        className="border border-[#f5c451] bg-[#141008] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums"
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="font-bold text-[#f2f2f2] flex flex-wrap items-center gap-1.5">
+                            <UiIcon kind="duel" className="w-3 h-3 text-[#f5c451]" />
+                            <span>@{ch.handle} invited you to {gTitle}</span>
+                            <span className="text-[10px] px-1.5 py-0.5 border border-[#854d0e] text-[#fde047]">
+                              {ch.roomCode}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-[#a3a3a3]">
+                            {ch.eloRating} ELO · Online 1v1 Room Ready
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={busyKey === `chal:${ch.challengeId}`}
+                            onClick={async () => {
+                              sfx.click();
+                              setBusyKey(`chal:${ch.challengeId}`);
+                              const res = await respondFriendChallenge(ch.challengeId, true);
+                              setBusyKey(null);
+                              if (res.ok && res.roomCode && onJoinChallengeRoom) {
+                                onJoinChallengeRoom(res.roomCode, ch.gameId);
+                              } else if (!res.ok) {
+                                setNotice({ kind: "err", text: res.error ?? "Challenge expired." });
+                              }
+                            }}
+                            className="px-2.5 py-1 text-[10px] font-bold border border-[#4ade80] bg-[#4ade80]/15 text-[#4ade80] hover:bg-[#4ade80] hover:text-[#070707] cursor-pointer"
+                          >
+                            Accept &amp; Join
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyKey === `chal:${ch.challengeId}`}
+                            onClick={async () => {
+                              sfx.click();
+                              setBusyKey(`chal:${ch.challengeId}`);
+                              await respondFriendChallenge(ch.challengeId, false);
+                              setBusyKey(null);
+                            }}
+                            className="px-2 py-1 text-[10px] border border-[#2e2e2e] text-[#858585] hover:text-[#f87171] cursor-pointer"
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               {passport.incomingFriendRequests.length > 0 && (
                 <div className="space-y-1.5">
                   <div className="text-[10px] tracking-wider text-[#4ade80] font-bold uppercase">
@@ -1378,8 +1788,25 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                 </div>
               ) : (
                 <div className="space-y-1.5">
-                  <div className="text-[10px] tracking-wider text-[#858585] font-bold uppercase">
-                    Mutual Friends ({passport.friends.length})
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] tracking-wider text-[#858585] font-bold uppercase">
+                      Mutual Friends ({passport.friends.length})
+                    </span>
+                    <div className="inline-flex items-center gap-1.5 text-[10px]">
+                      <span className="text-[#707070]">Duel Game:</span>
+                      <select
+                        aria-label="Challenge game"
+                        value={challengeGameId}
+                        onChange={(e) => setChallengeGameId(e.target.value as GameId)}
+                        className="px-2 py-0.5 bg-[#070707] border border-[#2e2e2e] text-[#f5c451] font-bold focus:outline-none cursor-pointer"
+                      >
+                        {REMOTE_DUEL_GAMES.map((gid) => (
+                          <option key={gid} value={gid}>
+                            {getGameMeta(gid)?.title ?? gid.toUpperCase()}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                   {passport.friends.map((fr) => (
                     <div
@@ -1390,9 +1817,13 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                           : "border-[#242424] bg-[#0d0d0d]"
                       }`}
                     >
-                      <div className="space-y-0.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => void openPlayerCard(fr.publicCode)}
+                        className="space-y-0.5 min-w-0 text-left cursor-pointer group"
+                      >
                         <div className="font-bold text-[#f2f2f2] flex flex-wrap items-center gap-1.5">
-                          <span className={fr.isFounder ? "text-[#f5c451]" : undefined}>
+                          <span className={`group-hover:underline ${fr.isFounder ? "text-[#f5c451]" : ""}`}>
                             {fr.signet} {formatFramedHandle(fr.handle, fr.equippedFrame)}
                           </span>
                           {fr.isFounder && (
@@ -1411,16 +1842,64 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                             {formatGemDisplay(fr.gemsBalance ?? 0, Boolean(fr.isFounder))}
                           </span>
                         </div>
+                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void openPlayerCard(fr.publicCode)}
+                          className="px-2 py-1 text-[10px] border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed] hover:border-[#525252] cursor-pointer"
+                        >
+                          Card
+                        </button>
+                        {onChallengeFriend && (
+                          <button
+                            type="button"
+                            disabled={busyKey === `challenge:${fr.friendId}`}
+                            onClick={() => void triggerChallenge(fr, challengeGameId)}
+                            className="px-2.5 py-1 text-[10px] font-bold border border-[#f5c451]/70 bg-[#f5c451]/10 text-[#f5c451] hover:bg-[#f5c451] hover:text-[#070707] cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <UiIcon kind="duel" className="w-3 h-3" />
+                            <span>{busyKey === `challenge:${fr.friendId}` ? "Hosting..." : "Challenge"}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            sfx.click();
+                            await removeFriend(fr.friendId);
+                          }}
+                          className="px-2 py-1 text-[10px] border border-[#2e2e2e] text-[#858585] hover:text-[#f87171] hover:border-[#7f1d1d] cursor-pointer"
+                        >
+                          Remove
+                        </button>
                       </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {passport.outgoingChallenges.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="text-[10px] tracking-wider text-[#f5c451] font-bold uppercase">
+                    Sent Duel Invites ({passport.outgoingChallenges.length})
+                  </div>
+                  {passport.outgoingChallenges.map((oc) => (
+                    <div
+                      key={oc.challengeId}
+                      className="border border-[#242424] bg-[#090909] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums"
+                    >
+                      <span className="text-[#d4d4d4]">
+                        @{oc.handle} · {getGameMeta(oc.gameId)?.title ?? oc.gameId} · Room {oc.roomCode}
+                      </span>
                       <button
                         type="button"
                         onClick={async () => {
                           sfx.click();
-                          await removeFriend(fr.friendId);
+                          await respondFriendChallenge(oc.challengeId, false);
                         }}
-                        className="px-2 py-1 text-[10px] border border-[#2e2e2e] text-[#858585] hover:text-[#f87171] hover:border-[#7f1d1d] cursor-pointer"
+                        className="px-2 py-1 text-[10px] border border-[#2e2e2e] text-[#858585] hover:text-[#f87171] cursor-pointer"
                       >
-                        Remove
+                        Cancel Invite
                       </button>
                     </div>
                   ))}
@@ -1470,7 +1949,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
             </section>
           )}
 
-          {tab === "LEADERBOARD" && (
+          {!playerCardState && tab === "LEADERBOARD" && (
             <section className="space-y-4">
               <div className="flex items-center justify-between border border-[#1f1f1f] bg-[#0d0d0d] px-3.5 py-2.5">
                 <div>
@@ -1501,16 +1980,18 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                     ) : (
                       <div className="space-y-1">
                         {lbData!.dailyTop.slice(0, 12).map((row, idx) => (
-                          <div
+                          <button
+                            type="button"
                             key={`${row.game_id}-${row.handle}-${idx}`}
-                            className="flex items-center justify-between text-[11px] border border-[#1a1a1a] bg-[#070707] px-2.5 py-1.5 tabular-nums"
+                            onClick={() => void openPlayerCard(row.handle)}
+                            className="w-full text-left flex items-center justify-between text-[11px] border border-[#1a1a1a] bg-[#070707] hover:border-[#3c3c3c] px-2.5 py-1.5 tabular-nums cursor-pointer"
                           >
                             <span className="truncate">
                               <strong className="text-[#f5c451] mr-1.5">#{idx + 1}</strong>
                               {row.signet} {formatFramedHandle(row.handle, row.frame)}
                             </span>
                             <span className="text-[#4ade80] font-bold shrink-0">{row.best_score} PTS</span>
-                          </div>
+                          </button>
                         ))}
                       </div>
                     )}
@@ -1527,9 +2008,11 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                     ) : (
                       <div className="space-y-1">
                         {lbData!.eloTop.slice(0, 12).map((row, idx) => (
-                          <div
+                          <button
+                            type="button"
                             key={`${row.public_code}-${idx}`}
-                            className="flex items-center justify-between text-[11px] border border-[#1a1a1a] bg-[#070707] px-2.5 py-1.5 tabular-nums"
+                            onClick={() => void openPlayerCard(row.public_code)}
+                            className="w-full text-left flex items-center justify-between text-[11px] border border-[#1a1a1a] bg-[#070707] hover:border-[#3c3c3c] px-2.5 py-1.5 tabular-nums cursor-pointer"
                           >
                             <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
                               <strong className="text-[#38bdf8]">#{idx + 1}</strong>
@@ -1541,7 +2024,7 @@ export function PassportModal({ initialTab = "PASSPORT", onClose, onLaunchDaily 
                               )}
                             </span>
                             <span className="text-[#f5c451] font-bold shrink-0">{row.elo_rating} ELO</span>
-                          </div>
+                          </button>
                         ))}
                       </div>
                     )}

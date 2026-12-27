@@ -39,7 +39,10 @@ import {
   SEASON_MILESTONES,
   WEEKLY_BOUNTIES,
 } from "@/lib/economy/catalog";
-import { useCloudPassport } from "@/lib/economy/passportStore";
+import {
+  respondFriendChallenge,
+  useCloudPassport,
+} from "@/lib/economy/passportStore";
 import { audioBus } from "@/lib/sound/audioBus";
 import { music } from "@/lib/sound/music";
 import { sfx } from "@/lib/sound/sfx";
@@ -76,6 +79,8 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
   const [passportTab, setPassportTab] = useState<PassportTab | null>(null);
   const [showDownloads, setShowDownloads] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
+  const [pendingDuelLaunch, setPendingDuelLaunch] = useState<{ friendHandle: string; gameId: GameId } | null>(null);
+  const [busyChallengeId, setBusyChallengeId] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -198,6 +203,8 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
   }, [passport.signedIn, passport.claimedBounties, passport.bountyProgress, passport.claimedSeasonTiers, passport.seasonXp]);
 
   const incomingFriendCount = passport.signedIn ? passport.incomingFriendRequests.length : 0;
+  const incomingChallengeCount = passport.signedIn ? passport.incomingChallenges.length : 0;
+  const incomingAlerts = incomingFriendCount + incomingChallengeCount;
 
   const hoveredGame = useMemo(() => (activeId ? getGameMeta(activeId) : null), [activeId]);
   const dailyGameId = dailyDateKey ? getDailyGameId(dailyDateKey) : "tetris";
@@ -287,12 +294,12 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
                 <span className="text-[#ededed] font-bold truncate">
                   {prefs.signet} {formatFramedHandle(prefs.playerName, prefs.profileFrame)}
                 </span>
-                {incomingFriendCount > 0 && (
+                {incomingAlerts > 0 && (
                   <span
-                    title={`${incomingFriendCount} incoming friend request${incomingFriendCount > 1 ? "s" : ""}`}
+                    title={`${incomingAlerts} pending friend/duel notification${incomingAlerts > 1 ? "s" : ""}`}
                     className="px-1 text-[9px] bg-[#4ade80] text-[#070707] font-bold tabular-nums shrink-0"
                   >
-                    +{incomingFriendCount}
+                    +{incomingAlerts}
                   </span>
                 )}
               </button>
@@ -544,6 +551,100 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
       {config.opponent === "remote" && (
         <div className="relative z-20">
           <OnlineLobbyBar peerRoom={peerRoom} onLaunchGame={triggerLaunch} />
+          {pendingDuelLaunch && (peerRoom.status === "hosting" || peerRoom.status === "connected") && (
+            <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-1">
+              <div className="border border-[#f5c451]/60 bg-[#141008] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-[#f5c451] font-bold inline-flex items-center gap-1.5">
+                  <UiIcon kind="duel" className="w-3.5 h-3.5" />
+                  <span>
+                    Duel Invite sent to @{pendingDuelLaunch.friendHandle} · {getGameMeta(pendingDuelLaunch.gameId).title} · Room {peerRoom.roomCode}
+                  </span>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {peerRoom.status === "connected" && peerRoom.role === "host" ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.click();
+                        const gid = pendingDuelLaunch.gameId;
+                        setPendingDuelLaunch(null);
+                        triggerLaunch(gid);
+                      }}
+                      className="px-2.5 py-1 text-[10px] font-bold border border-[#4ade80] bg-[#4ade80] text-[#070707] cursor-pointer"
+                    >
+                      Launch {getGameMeta(pendingDuelLaunch.gameId).title}
+                    </button>
+                  ) : (
+                    <span className="text-[10px] text-[#a3a3a3]">Waiting for @{pendingDuelLaunch.friendHandle} to accept...</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPendingDuelLaunch(null)}
+                    className="px-2 py-0.5 text-[10px] border border-[#2e2e2e] text-[#858585] hover:text-[#ededed] cursor-pointer"
+                  >
+                    Hide
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {passport.signedIn && passport.incomingChallenges.length > 0 && (
+        <div className="relative z-20 max-w-6xl w-full mx-auto px-3 sm:px-4 pt-2">
+          <div className="border border-[#f5c451] bg-[#141008] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs animate-banner-wipe">
+            {(() => {
+              const ch = passport.incomingChallenges[0];
+              const gTitle = getGameMeta(ch.gameId)?.title ?? ch.gameId.toUpperCase();
+              return (
+                <>
+                  <div className="inline-flex items-center gap-2 min-w-0">
+                    <UiIcon kind="duel" className="w-3.5 h-3.5 text-[#f5c451] shrink-0" />
+                    <span className="font-bold text-[#f2f2f2] truncate">
+                      @{ch.handle} challenged you to <span className="text-[#f5c451]">{gTitle}</span>
+                    </span>
+                    <span className="text-[10px] px-1.5 py-0.5 border border-[#854d0e] text-[#fde047] tabular-nums shrink-0">
+                      {ch.roomCode}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={busyChallengeId === ch.challengeId}
+                      onClick={async () => {
+                        audioBus.unlock();
+                        sfx.click();
+                        setBusyChallengeId(ch.challengeId);
+                        const res = await respondFriendChallenge(ch.challengeId, true);
+                        setBusyChallengeId(null);
+                        if (res.ok && res.roomCode) {
+                          onChangeConfig({ ...config, opponent: "remote" });
+                          void peerRoom.joinRoom(res.roomCode);
+                        }
+                      }}
+                      className="px-2.5 py-1 text-[10px] font-bold border border-[#4ade80] bg-[#4ade80]/15 text-[#4ade80] hover:bg-[#4ade80] hover:text-[#070707] cursor-pointer"
+                    >
+                      {busyChallengeId === ch.challengeId ? "Joining..." : "Accept & Join"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyChallengeId === ch.challengeId}
+                      onClick={async () => {
+                        sfx.click();
+                        setBusyChallengeId(ch.challengeId);
+                        await respondFriendChallenge(ch.challengeId, false);
+                        setBusyChallengeId(null);
+                      }}
+                      className="px-2 py-1 text-[10px] border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#f87171] hover:border-[#7f1d1d] cursor-pointer"
+                    >
+                      Decline
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
         </div>
       )}
 
@@ -1029,6 +1130,25 @@ export function Launcher({ config, peerRoom, onChangeConfig, onLaunch, onLaunchD
       {passportTab && (
         <PassportModal
           initialTab={passportTab}
+          currentRoomCode={
+            peerRoom.role === "host" && (peerRoom.status === "hosting" || peerRoom.status === "connected")
+              ? peerRoom.roomCode
+              : null
+          }
+          onChallengeFriend={async (friend, gameId) => {
+            onChangeConfig({ ...config, opponent: "remote" });
+            const roomCode =
+              peerRoom.role === "host" && (peerRoom.status === "hosting" || peerRoom.status === "connected")
+                ? peerRoom.roomCode
+                : await peerRoom.hostRoom({ maxSeats: 2 });
+            setPendingDuelLaunch({ friendHandle: friend.handle, gameId });
+            return roomCode;
+          }}
+          onJoinChallengeRoom={(roomCode) => {
+            onChangeConfig({ ...config, opponent: "remote" });
+            setPassportTab(null);
+            void peerRoom.joinRoom(roomCode);
+          }}
           onClose={() => setPassportTab(null)}
           onLaunchDaily={() => {
             setPassportTab(null);

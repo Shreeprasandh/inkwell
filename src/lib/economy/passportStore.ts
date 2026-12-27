@@ -66,6 +66,70 @@ export interface CloudFriend {
   createdAt?: string;
 }
 
+export interface FriendChallenge {
+  challengeId: string;
+  friendId: string;
+  handle: string;
+  publicCode: string;
+  signet: string;
+  equippedFrame: string;
+  isFounder?: boolean;
+  eloRating: number;
+  roomCode: string;
+  gameId: GameId;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface MatchHistoryEntry {
+  matchId: string;
+  gameId: string;
+  mode: string;
+  outcome: string;
+  score: number | null;
+  durationSec: number;
+  eloDelta: number;
+  settledAt: string;
+}
+
+export interface PlayerCardData {
+  profile: {
+    friendId: string;
+    handle: string;
+    publicCode: string;
+    signet: string;
+    equippedFrame: string;
+    equippedTitle: string | null;
+    isFounder: boolean;
+    gemsBalance: number;
+    eloRating: number;
+    rankedWins: number;
+    rankedLosses: number;
+    rankedDraws: number;
+    totalWins: number;
+    totalPlayed: number;
+    dailyStreak: number;
+    bestDailyStreak: number;
+  };
+  friendshipStatus: "self" | "accepted" | "pending_out" | "pending_in" | "none";
+  topGames: Array<{
+    gameId: string;
+    wins: number;
+    losses: number;
+    draws: number;
+    played: number;
+    bestStreak: number;
+    bestScore: number | null;
+  }>;
+  recentMatches: MatchHistoryEntry[];
+  headToHead: {
+    wins: number;
+    losses: number;
+    draws: number;
+    played: number;
+  };
+}
+
 export interface CloudPassportState {
   loaded: boolean;
   loading: boolean;
@@ -86,6 +150,9 @@ export interface CloudPassportState {
   friends: CloudFriend[];
   incomingFriendRequests: CloudFriend[];
   outgoingFriendRequests: CloudFriend[];
+  incomingChallenges: FriendChallenge[];
+  outgoingChallenges: FriendChallenge[];
+  recentMatches: MatchHistoryEntry[];
   ledger: GemLedgerRow[];
   lastError: string | null;
 }
@@ -110,6 +177,9 @@ const INITIAL_STATE: CloudPassportState = {
   friends: [],
   incomingFriendRequests: [],
   outgoingFriendRequests: [],
+  incomingChallenges: [],
+  outgoingChallenges: [],
+  recentMatches: [],
   ledger: [],
   lastError: null,
 };
@@ -118,6 +188,7 @@ let state: CloudPassportState = INITIAL_STATE;
 const listeners = new Set<() => void>();
 let initStarted = false;
 let mergeAttemptedForUid: string | null = null;
+let lastPassportFetchMs = 0;
 
 function emit() {
   listeners.forEach((fn) => fn());
@@ -143,6 +214,7 @@ function applyCloudLoadoutLocally(profile: CloudProfile | null) {
 
 export async function refreshCloudPassport(): Promise<CloudPassportState> {
   if (typeof window === "undefined") return state;
+  lastPassportFetchMs = Date.now();
   setState({ loading: true, lastError: null });
   try {
     const res = await fetch("/api/passport", { cache: "no-store" });
@@ -173,6 +245,9 @@ export async function refreshCloudPassport(): Promise<CloudPassportState> {
       friends: Array.isArray(data.friends) ? data.friends : [],
       incomingFriendRequests: Array.isArray(data.incomingFriendRequests) ? data.incomingFriendRequests : [],
       outgoingFriendRequests: Array.isArray(data.outgoingFriendRequests) ? data.outgoingFriendRequests : [],
+      incomingChallenges: Array.isArray(data.incomingChallenges) ? data.incomingChallenges : [],
+      outgoingChallenges: Array.isArray(data.outgoingChallenges) ? data.outgoingChallenges : [],
+      recentMatches: Array.isArray(data.recentMatches) ? data.recentMatches : [],
       ledger: Array.isArray(data.ledger) ? data.ledger : [],
     });
 
@@ -224,6 +299,11 @@ export function ensureCloudPassportInit() {
       }
     });
   }
+  window.addEventListener("focus", () => {
+    if (state.signedIn && Date.now() - lastPassportFetchMs >= 15_000) {
+      void refreshCloudPassport();
+    }
+  });
 }
 
 export function useCloudPassport(): CloudPassportState {
@@ -544,6 +624,65 @@ export async function removeFriend(friendId: string): Promise<{ ok: boolean; err
     return { ok: false, error: body.error?.message ?? "Could not remove friend." };
   }
   return { ok: true };
+}
+
+export async function sendFriendChallenge(
+  recipientId: string,
+  roomCode: string,
+  gameId: GameId,
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await fetch("/api/friends/challenge", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ recipientId, roomCode, gameId }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+  if (!res.ok) {
+    return { ok: false, error: body.error?.message ?? "Could not send duel challenge." };
+  }
+  await refreshCloudPassport();
+  return { ok: true };
+}
+
+export async function respondFriendChallenge(
+  challengeId: string,
+  accept: boolean,
+): Promise<{ ok: boolean; roomCode?: string; gameId?: GameId; error?: string }> {
+  const prevIn = state.incomingChallenges;
+  const prevOut = state.outgoingChallenges;
+  setState({
+    incomingChallenges: prevIn.filter((c) => c.challengeId !== challengeId),
+    outgoingChallenges: prevOut.filter((c) => c.challengeId !== challengeId),
+  });
+  const res = await fetch("/api/friends/challenge", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ challengeId, accept }),
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    roomCode?: string;
+    gameId?: GameId;
+    error?: { message?: string };
+  };
+  if (!res.ok) {
+    setState({ incomingChallenges: prevIn, outgoingChallenges: prevOut });
+    return { ok: false, error: body.error?.message ?? "Challenge expired or unavailable." };
+  }
+  await refreshCloudPassport();
+  return { ok: true, roomCode: body.roomCode, gameId: body.gameId };
+}
+
+export async function fetchPlayerCard(code: string): Promise<{ ok: boolean; data?: PlayerCardData; error?: string }> {
+  try {
+    const res = await fetch(`/api/players/card?code=${encodeURIComponent(code)}`, { cache: "no-store" });
+    const body = (await res.json().catch(() => ({}))) as PlayerCardData & { error?: { message?: string } };
+    if (!res.ok || !body.profile) {
+      return { ok: false, error: body.error?.message ?? "Player card unavailable." };
+    }
+    return { ok: true, data: body };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Network error." };
+  }
 }
 
 export async function startVerifiedMatchTicket(params: {

@@ -509,6 +509,9 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
             },
           ],
           outgoingFriendRequests: [],
+          incomingChallenges: [],
+          outgoingChallenges: [],
+          recentMatches: [],
           ledger: [],
         }),
       }),
@@ -540,9 +543,66 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     await expect(dialog.getByRole("button", { name: "Decline", exact: true })).toBeVisible();
   });
 
-  test("routes Season-only claim badge straight to Season tab and renders mutual Founder friend badge + ∞ Gems cleanly", async ({
+  test("routes Season-only claim badge straight to Season tab, renders Rivalry Card, and sends/accepts Duel Challenges", async ({
     page,
   }) => {
+    await page.route("**/api/players/card**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          profile: {
+            friendId: "founder-uid",
+            handle: "KAIZZCER",
+            publicCode: "INK-F7E5",
+            signet: "♔",
+            equippedFrame: "founder_crest",
+            equippedTitle: "FOUNDER",
+            isFounder: true,
+            gemsBalance: 60,
+            eloRating: 1320,
+            rankedWins: 4,
+            rankedLosses: 1,
+            rankedDraws: 0,
+            totalWins: 8,
+            totalPlayed: 10,
+            dailyStreak: 5,
+            bestDailyStreak: 5,
+          },
+          friendshipStatus: "accepted",
+          topGames: [
+            { gameId: "chess", wins: 5, losses: 1, draws: 0, played: 6, bestStreak: 4, bestScore: null },
+          ],
+          recentMatches: [
+            {
+              matchId: "m-1",
+              gameId: "chess",
+              mode: "duel_online",
+              outcome: "win",
+              score: null,
+              durationSec: 85,
+              eloDelta: 16,
+              settledAt: "2026-12-27T09:00:00Z",
+            },
+          ],
+          headToHead: { wins: 1, losses: 2, draws: 0, played: 3 },
+        }),
+      }),
+    );
+
+    await page.route("**/api/friends/challenge", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ok: true,
+          challengeId: "chal-99",
+          roomCode: "CHAL99",
+          gameId: "chess",
+        }),
+      }),
+    );
+
     await page.route("**/api/passport", (route) =>
       route.fulfill({
         status: 200,
@@ -618,33 +678,77 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
               gemsBalance: 45,
             },
           ],
+          incomingChallenges: [
+            {
+              challengeId: "chal-1",
+              friendId: "founder-uid",
+              handle: "KAIZZCER",
+              publicCode: "INK-F7E5",
+              signet: "♔",
+              equippedFrame: "founder_crest",
+              isFounder: true,
+              eloRating: 1320,
+              roomCode: "DUEL77",
+              gameId: "chess",
+              expiresAt: "2099-01-01T00:00:00Z",
+              createdAt: "2026-12-27T09:00:00Z",
+            },
+          ],
+          outgoingChallenges: [],
+          recentMatches: [
+            {
+              matchId: "rm-1",
+              gameId: "tictactoe",
+              mode: "duel_ai",
+              outcome: "draw",
+              score: 50,
+              durationSec: 18,
+              eloDelta: 0,
+              settledAt: "2026-12-25T18:02:00Z",
+            },
+          ],
           ledger: [],
         }),
       }),
     );
 
     await page.goto("/");
+    await expect(page.getByText(/@KAIZZCER challenged you to/i)).toBeVisible();
+    await expect(page.getByRole("button", { name: /Accept & Join/i })).toBeVisible();
+
     const questsBtn = page.getByRole("button", { name: /Quests/i });
     await expect(questsBtn).toContainText("1");
     await questsBtn.click();
 
     const dialog = page.getByRole("dialog", { name: /Inkwell Passport and Obsidian Shop/i });
     await expect(dialog).toBeVisible();
-    // Should open directly to Season tab where Tier 3 (+40 Gems) is ready
     await expect(dialog.getByText(/Season Pass · 2026-12/i)).toBeVisible();
     await expect(dialog.getByRole("button", { name: /Claim \+40 ◈/i })).toBeVisible();
 
-    // Switching to Quests shows clear banner pointing to Season
+    await dialog.getByRole("button", { name: "Profile", exact: true }).click();
+    await expect(dialog.getByText("Recent Matches")).toBeVisible();
+    await expect(dialog.getByText(/DRAW \(50\)/i)).toBeVisible();
+
     await dialog.getByRole("button", { name: /^Quests/i }).click();
     await expect(dialog.getByText(/1 Season Pass reward ready to claim!/i)).toBeVisible();
 
-    // Friends shows Founder tag + ∞ Gems + separate #INK pill + Pending outgoing request
     await dialog.getByRole("button", { name: /^Friends/i }).click();
+    await expect(dialog.getByText("Incoming Duel Invites (1)")).toBeVisible();
     await expect(dialog.getByText("Mutual Friends (1)")).toBeVisible();
-    await expect(dialog.getByText("FOUNDER", { exact: true })).toBeVisible();
-    await expect(dialog.getByText("INK-F7E5", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("FOUNDER", { exact: true }).first()).toBeVisible();
+    await expect(dialog.getByText("INK-F7E5", { exact: true }).first()).toBeVisible();
     await expect(dialog.getByText(/1200 ELO · 0 wins · 0d streak · ◈ ∞/i)).toBeVisible();
     await expect(dialog.getByText("Sent · Waiting Approval (1)")).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Card", exact: true }).click();
+    await expect(dialog.getByText("Player & Rivalry Card")).toBeVisible();
+    await expect(dialog.getByText("8/10 (80%)")).toBeVisible();
+    await expect(dialog.getByText("1W-2L-0D")).toBeVisible();
+    await expect(dialog.getByText("Top Games")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /Challenge to CHESS/i })).toBeVisible();
+    await expect(dialog.getByText("Mutual Friends (1)")).toHaveCount(0);
+
+    await dialog.getByRole("button", { name: /Challenge to CHESS/i }).click();
+    await expect(page.getByText(/Duel Invite sent to @KAIZZCER · CHESS/i)).toBeVisible({ timeout: 8000 });
   });
 });

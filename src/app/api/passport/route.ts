@@ -45,6 +45,9 @@ export async function GET() {
       friends: [],
       incomingFriendRequests: [],
       outgoingFriendRequests: [],
+      incomingChallenges: [],
+      outgoingChallenges: [],
+      recentMatches: [],
       ledger: [],
     });
   }
@@ -76,6 +79,9 @@ export async function GET() {
       friends: [],
       incomingFriendRequests: [],
       outgoingFriendRequests: [],
+      incomingChallenges: [],
+      outgoingChallenges: [],
+      recentMatches: [],
       ledger: [],
     });
   }
@@ -129,7 +135,7 @@ export async function GET() {
   const weekStartIso = getUtcWeekStartIso();
   const monthStartIso = getUtcMonthStartIso();
   const seasonClaimKey = `SEASON-${monthKey}`;
-  const [invRes, claimRes, seasonClaimRes, receiptRes, monthReceiptRes, ledgerRes, friendsRes] = await Promise.all([
+  const [invRes, claimRes, seasonClaimRes, receiptRes, monthReceiptRes, recentMatchesRes, ledgerRes, friendsRes, challengeRes] = await Promise.all([
     db.from("user_inventory").select("sku").eq("user_id", user.id),
     db.from("bounty_claims").select("bounty_id").eq("user_id", user.id).eq("week_key", weekKey),
     db.from("bounty_claims").select("bounty_id").eq("user_id", user.id).eq("week_key", seasonClaimKey),
@@ -144,12 +150,19 @@ export async function GET() {
       .eq("user_id", user.id)
       .gte("settled_at", monthStartIso),
     db
+      .from("match_receipts")
+      .select("match_id, game_id, mode, outcome, score, duration_sec, elo_delta, settled_at")
+      .eq("user_id", user.id)
+      .order("settled_at", { ascending: false })
+      .limit(8),
+    db
       .from("gem_ledger")
       .select("id, delta, balance_after, reason, created_at")
       .eq("user_id", user.id)
       .order("created_at", { ascending: false })
       .limit(12),
     db.rpc("rpc_list_friends", { p_user_id: user.id }),
+    db.rpc("rpc_list_challenges", { p_user_id: user.id }),
   ]);
 
   const season = computeSeasonXpFromReceipts(monthReceiptRes.data ?? []);
@@ -201,6 +214,19 @@ export async function GET() {
   const outgoingFriendRequests = Array.isArray((rawFriends as { outgoingRequests?: unknown } | null)?.outgoingRequests)
     ? ((rawFriends as { outgoingRequests: unknown[] }).outgoingRequests ?? [])
     : [];
+  const rawChallenges = challengeRes.error ? null : (challengeRes.data as { incoming?: unknown[]; outgoing?: unknown[] } | null);
+  const incomingChallenges = Array.isArray(rawChallenges?.incoming) ? rawChallenges.incoming : [];
+  const outgoingChallenges = Array.isArray(rawChallenges?.outgoing) ? rawChallenges.outgoing : [];
+  const recentMatches = (recentMatchesRes.data ?? []).map((r) => ({
+    matchId: r.match_id as string,
+    gameId: r.game_id as string,
+    mode: r.mode as string,
+    outcome: r.outcome as string,
+    score: r.score !== null && r.score !== undefined ? Number(r.score) : null,
+    durationSec: Number(r.duration_sec ?? 0),
+    eloDelta: Number(r.elo_delta ?? 0),
+    settledAt: r.settled_at as string,
+  }));
 
   return apiPrivateJson({
     configured: true,
@@ -220,6 +246,9 @@ export async function GET() {
     friends: friendList,
     incomingFriendRequests,
     outgoingFriendRequests,
+    incomingChallenges,
+    outgoingChallenges,
+    recentMatches,
     ledger: ledgerRes.data ?? [],
   });
 }
