@@ -143,7 +143,7 @@ export function DownloadsModal({ onClose }: DownloadsModalProps) {
             }}
             className="px-2.5 py-1 text-xs border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer shrink-0"
           >
-            [ ESC / CLOSE ]
+            Close
           </button>
         </div>
 

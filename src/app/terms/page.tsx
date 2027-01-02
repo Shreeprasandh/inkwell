@@ -24,7 +24,7 @@ export default function TermsPage() {
         </div>
 
         <p>
-          <strong>Effective Date:</strong> December 25, 2026 ·{" "}
+          <strong>Effective Date:</strong> January 1, 2027 ·{" "}
           <strong>Contact:</strong>{" "}
           <a href="mailto:shreecode.service@gmail.com" className="text-[#f5c451] underline">
             shreecode.service@gmail.com
@@ -34,7 +34,7 @@ export default function TermsPage() {
         <section className="space-y-2">
           <h2 className="text-sm font-bold text-[#f2f2f2]">1. Open-Source License (MIT)</h2>
           <p>
-            INKWELL is open-source software licensed under the <strong>MIT License</strong> (&copy; 2026 Shreeprasandh K). The software is provided &ldquo;AS IS&rdquo;, without warranty of any kind. Classic tabletop mechanics across all {GAMES.length} titles are original implementations without third-party assets or trademark affiliation.
+            INKWELL is open-source software licensed under the <strong>MIT License</strong> (&copy; 2026–2027 Shreeprasandh K). The software is provided &ldquo;AS IS&rdquo;, without warranty of any kind. Classic tabletop mechanics across all {GAMES.length} titles are original implementations without third-party assets or trademark affiliation.
           </p>
         </section>
 

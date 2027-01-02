@@ -71,7 +71,7 @@ export function LegalModal({ tab, onChangeTab, onClose }: LegalModalProps) {
             }}
             className="px-2.5 py-1 text-xs border border-[#2e2e2e] text-[#a3a3a3] hover:text-[#ededed] cursor-pointer"
           >
-            [ ESC / CLOSE ]
+            Close
           </button>
         </div>
 
@@ -80,32 +80,51 @@ export function LegalModal({ tab, onChangeTab, onClose }: LegalModalProps) {
             <>
               <h2 className="text-sm font-bold text-[#f5c451]">INKWELL — PRIVACY POLICY</h2>
               <p>
-                Effective Date: December 2026. INKWELL has no central user accounts, analytics
-                trackers, advertising SDKs, or telemetry. Solo AI and Pass &amp; Play run locally on
-                your device.
+                Effective Date: January 1, 2027 · Operator: Shreeprasandh K (
+                <a href="mailto:shreecode.service@gmail.com" className="text-[#f5c451] underline">
+                  shreecode.service@gmail.com
+                </a>
+                ). INKWELL runs {GAMES.length} classic games with{" "}
+                <strong>
+                  zero third-party advertising SDKs, zero behavioral ad tracking, and zero mandatory
+                  sign-up
+                </strong>
+                . Solo AI and Pass &amp; Play run locally on your device.
               </p>
               <div className="space-y-2">
-                <p className="font-bold text-[#f2f2f2]">1. Local Device Storage</p>
+                <p className="font-bold text-[#f2f2f2]">1. Guest Play &amp; Local Storage</p>
                 <p>
-                  Your player handle, generated player ID, audio/visual preferences, saved favorites,
-                  and match ledger are stored locally in browser{" "}
+                  You may play all {GAMES.length} games as an anonymous guest. Your player handle,
+                  generated player ID, audio/visual preferences, saved favorites, and match ledger
+                  are stored locally in browser{" "}
                   <code className="text-[#f5c451]">localStorage</code> and, in the desktop app, in
                   your OS user-data file (<code className="text-[#f5c451]">inkwell-data.json</code>{" "}
                   under macOS Application Support / Windows AppData). You can export or reset this
                   data anytime in Settings. Pass &amp; Play Privacy Curtains mask hidden hands on
                   your screen without network transmission.
                 </p>
-                <p className="font-bold text-[#f2f2f2]">2. Online Multiplayer Rooms</p>
+                <p className="font-bold text-[#f2f2f2]">2. Optional Google Sign-In (Cloud Passport)</p>
                 <p>
-                  When you choose <strong>ONLINE P2P</strong>, your room code, chosen player handle,
-                  player ID, and live match state are transmitted only to connect you with your
-                  room opponent:
+                  If you explicitly choose <strong>Continue with Google</strong>, INKWELL uses
+                  Google OAuth via Supabase Auth to authenticate your session. We store your unique
+                  user ID, chosen public handle/signet, unlocked cosmetics, non-monetary Inkwell Gem
+                  ledger, mutual friends &amp; duel challenges, Daily streaks, and match receipts in
+                  a secured PostgreSQL database protected by strict Row Level Security. We never
+                  sell, rent, or share your email address with third parties or display it publicly
+                  on leaderboards.
+                </p>
+                <p className="font-bold text-[#f2f2f2]">3. Online Multiplayer Rooms</p>
+                <p>
+                  When you choose <strong>Online P2P</strong>, your room code, chosen player
+                  handle, player ID, and live match state are transmitted only to connect you with
+                  your room opponent:
                 </p>
                 <ul className="list-disc pl-5 space-y-1 text-[#b8b8b8]">
                   <li>
                     <strong>Global WebSocket Relay mode</strong>: messages pass ephemerally through
-                    an edge room relay (<code className="text-[#f5c451]">wss://</code>) in memory
-                    without storing match logs or sharing your IP address with opponents.
+                    an edge room relay (<code className="text-[#f5c451]">wss://</code>) on
+                    Cloudflare Durable Objects in memory without storing match logs or sharing your
+                    IP address with opponents.
                   </li>
                   <li>
                     <strong>Direct WebRTC P2P fallback mode</strong>: uses PeerJS signaling (
@@ -116,16 +135,28 @@ export function LegalModal({ tab, onChangeTab, onClose }: LegalModalProps) {
                     ICE candidates to the connected peer.
                   </li>
                 </ul>
-                <p className="font-bold text-[#f2f2f2]">3. Local Ollama Integration (Desktop / Localhost)</p>
+                <p className="font-bold text-[#f2f2f2]">4. Anti-Bot Integrity &amp; Security</p>
+                <p>
+                  When signed in to Cloud Passport, INKWELL verifies match start/completion
+                  signatures and minimal input telemetry (event trust flags and action timing
+                  jitter) strictly to prevent automated scripts from tampering with leaderboards or
+                  non-monetary Gem balances.
+                </p>
+                <p className="font-bold text-[#f2f2f2]">5. Local Ollama &amp; Procedural Audio</p>
                 <p>
                   When Local Ollama mode is active on desktop or localhost, prompts are sent solely
                   to your own machine at <code className="text-[#f5c451]">127.0.0.1:11434</code>.
-                  Hosted web and mobile builds disable local Ollama calls.
+                  Adaptive music and retro SFX are synthesized live via the Web Audio API with no
+                  microphone permission requested.
                 </p>
-                <p className="font-bold text-[#f2f2f2]">4. Procedural Audio Synthesis</p>
+                <p className="font-bold text-[#f2f2f2]">6. Account &amp; Data Deletion</p>
                 <p>
-                  Adaptive music and retro SFX are synthesized live via the Web Audio API. No audio
-                  files are downloaded or recorded and no microphone permission is requested.
+                  Request deletion of your Cloud Passport account and associated game telemetry
+                  anytime by emailing{" "}
+                  <a href="mailto:shreecode.service@gmail.com" className="text-[#f5c451] underline">
+                    shreecode.service@gmail.com
+                  </a>{" "}
+                  with your Passport handle or public tag.
                 </p>
               </div>
             </>
@@ -140,9 +171,9 @@ export function LegalModal({ tab, onChangeTab, onClose }: LegalModalProps) {
               <div className="space-y-2">
                 <p className="font-bold text-[#f2f2f2]">1. Open-Source License (MIT)</p>
                 <p>
-                  &copy; 2026 Shreeprasandh K. Permission is granted under the MIT License to use,
-                  copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the
-                  Software, subject to retaining the copyright and license notice in{" "}
+                  &copy; 2026–2027 Shreeprasandh K. Permission is granted under the MIT License to
+                  use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+                  the Software, subject to retaining the copyright and license notice in{" "}
                   <code className="text-[#f5c451]">LICENSE</code>. THE SOFTWARE IS PROVIDED &ldquo;AS
                   IS&rdquo;, WITHOUT WARRANTY OF ANY KIND.
                 </p>

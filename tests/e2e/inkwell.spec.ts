@@ -162,7 +162,7 @@ test.describe("Inkwell Multi-Tab Multiplayer, Lifecycle & Solo Modes", () => {
     );
 
     await page.goto("/");
-    await page.getByRole("button", { name: "Rules", exact: true }).click();
+    await page.getByRole("banner").getByRole("button", { name: "Rules", exact: true }).click();
     await expect(page.getByRole("dialog", { name: /Inkwell Rules Manual/i })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: /Inkwell Rules Manual/i })).toHaveCount(0);

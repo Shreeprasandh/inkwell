@@ -24,7 +24,7 @@ export default function PrivacyPolicyPage() {
         </div>
 
         <p>
-          <strong>Effective Date:</strong> December 25, 2026 · <strong>Operator:</strong> Shreeprasandh K ({" "}
+          <strong>Effective Date:</strong> January 1, 2027 · <strong>Operator:</strong> Shreeprasandh K ({" "}
           <a href="mailto:shreecode.service@gmail.com" className="text-[#f5c451] underline">
             shreecode.service@gmail.com
           </a>
@@ -47,7 +47,7 @@ export default function PrivacyPolicyPage() {
         <section className="space-y-2">
           <h2 className="text-sm font-bold text-[#f2f2f2]">2. Optional Google Sign-In (Cloud Passport)</h2>
           <p>
-            If you explicitly choose <strong>Continue with Google</strong>, INKWELL uses Google OAuth via Supabase Auth to authenticate your session. We store your unique user ID, chosen public handle/signet, unlocked cosmetics, non-monetary Inkwell Gem ledger, Daily streaks, and match receipts in a secured PostgreSQL database protected by strict Row Level Security. We never sell, rent, or share your email address with third parties or display it publicly on leaderboards.
+            If you explicitly choose <strong>Continue with Google</strong>, INKWELL uses Google OAuth via Supabase Auth to authenticate your session. We store your unique user ID, chosen public handle/signet, unlocked cosmetics, non-monetary Inkwell Gem ledger, mutual friends &amp; duel challenges, Daily streaks, and match receipts in a secured PostgreSQL database protected by strict Row Level Security. We never sell, rent, or share your email address with third parties or display it publicly on leaderboards.
           </p>
         </section>
 
